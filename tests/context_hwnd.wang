@@ -1,0 +1,82 @@
+// Only post to the probe window and its own hidden child. SetKeyboardState
+// affects the probe thread; never send global input or move the pointer.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn watchdog(){
+    // A timeout in the polling thread would not run inside a native menu.
+    var i:int32=0;
+    while(i<120){Time.SleepMs(100);i+=1;}
+    Ptr.CallVoid(gpu.k("ExitProcess"),124);
+}
+fn post(hwnd:ptr,kind:int64,key:int64,bits:int64){
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),hwnd,kind,key,bits)!=0);
+}
+fn poll(v:gui.Ui,mods:int64,desktop:bool){
+    let saved=Ptr.Alloc(256);let keys=Ptr.Alloc(256);
+    Assert(Ptr.CallI32(gpu.u("GetKeyboardState"),saved)!=0);
+    Ptr.StoreI32(Ptr.Add(keys,16),mods);
+    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),keys)!=0);
+    if(desktop){gui.poll_shift_alt(v,65);}else{gui.poll(v);}
+    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),saved)!=0);
+    Ptr.Free(keys);Ptr.Free(saved);
+    Assert(!v.close && v.text=="" && v.target=="");
+}
+fn sentinel(v:gui.Ui){
+    post(v.host.hwnd,256,113,1);
+    post(v.host.hwnd,257,113,0xc0000001);
+    poll(v,0,true);
+    AssertEq(v.key,113);
+    Assert(!v.host.context_f10 && !v.host.context_apps);
+    poll(v,0,true);
+    AssertEq(v.key,0);
+}
+fn command(v:gui.Ui,kind:int64,key:int64,mods:int64){
+    let w=v.host.hwnd;
+    post(w,kind,key,1);
+    poll(v,mods,true);
+    Assert(v.key==key && !v.ctrl);
+    Assert(v.host.context_f10==(key==121) && v.host.context_apps==(key==93));
+    // Release Shift before the repeated press and key-up, as the Editor
+    // probe does. Neither may generate text or open the native menu.
+    post(w,kind,key,0x40000001);
+    post(w,kind+1,key,0xc0000001);
+    sentinel(v);
+}
+fn main(){
+    let guard:Task=Task.Launch(watchdog);
+    let v=gui.window("Wang GUI / Context keys QA",2000,1200);
+    let w=v.host.hwnd;
+    gui.poll(v);
+    Io.Println("client="+ToString(v.width)+"x"+ToString(v.height));
+    Assert(v.width>=1920 && v.height>=1080);
+    command(v,256,121,128);
+    command(v,260,121,128);
+    command(v,256,93,0);
+    // Interleave two presses, then finish the first with ordinary poll.
+    post(w,256,121,1);poll(v,128,true);
+    post(w,256,93,1);poll(v,0,true);
+    Assert(v.host.context_f10 && v.host.context_apps);
+    post(w,257,121,0xc0000001);poll(v,0,false);
+    Assert(!v.host.context_f10 && v.host.context_apps && v.key==0);
+    post(w,257,93,0xc0000001);sentinel(v);
+
+    let name=gpu.wide("STATIC");
+    let child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
+    Ptr.Free(name);Assert(!Ptr.IsNull(child));
+    post(child,256,93,1);post(child,257,93,0xc0000001);
+    sentinel(v);
+    Assert(Ptr.CallI32(gpu.u("DestroyWindow"),child)!=0);
+
+    // A bare F10 must keep the default system-key dispatch path. Queue
+    // Escape behind the release to close any native menu of this HWND.
+    post(w,260,121,1);post(w,261,121,0xc0000001);
+    post(w,256,27,1);post(w,257,27,0xc0000001);
+    poll(v,0,true);
+    Assert(!v.host.context_f10 && (v.key==0 || v.key==27));
+    sentinel(v);
+    gui.shutdown(v);
+    guard.Cancel();guard.Join();
+    Io.Println("PASS context keys, repeat, paired release, child dispatch and plain F10");
+}

@@ -1,0 +1,90 @@
+// Repository regression checks, not a sandbox or a general-purpose Wang parser.
+@version("1")
+
+fn contents(path: string) -> string {
+    let result = Sys.FsReadText(path);
+    Assert(Json.AsBool(Json.Get(result, "ok")));
+    return Json.AsString(Json.Get(result, "value"));
+}
+
+fn package_only(text: string) -> bool {
+    let lines = text.Split("\n");
+    var i: int32 = 0;
+    while (i < lines.Len()) {
+        let line = lines.Get(i).Trim();
+        if (line.StartsWith("[") && line != "[package]") {
+            return false;
+        }
+        i += 1;
+    }
+    return true;
+}
+
+fn system_library(call: string) -> bool {
+    return call.StartsWith("\"kernel32.dll\",") || call.StartsWith("\"user32.dll\",")
+    || call.StartsWith("\"gdi32.dll\",") || call.StartsWith("\"gdiplus.dll\",")
+    || call.StartsWith("\"dwmapi.dll\",") || call.StartsWith("\"opengl32.dll\",");
+}
+
+fn wang_source(path: string, text: string) -> bool {
+    if (!path.EndsWith(".wang")) {
+        return false;
+    }
+    let lines = text.Split("\n");
+    var i: int32 = 0;
+    while (i < lines.Len()) {
+        let line = lines.Get(i).Trim();
+        if (line.StartsWith("import ") && line != "import \"windows.wang\" as gpu;") {
+            return false;
+        }
+        if (line.StartsWith("extern ") || line.StartsWith("pub extern ")) {
+            return false;
+        }
+        if (line.IndexOf("Ptr.Resolve") >= 0) {
+            if (path != "windows.wang") {
+                return false;
+            }
+            let parts = line.Split("Ptr.Resolve");
+            var j: int32 = 1;
+            while (j < parts.Len()) {
+                let expr = parts.Get(j).Trim();
+                if (!expr.StartsWith("(") || !system_library(expr.Substr(1, expr.Len() - 1).Trim())) {
+                    return false;
+                }
+                j += 1;
+            }
+        }
+        i += 1;
+    }
+    return true;
+}
+
+@test
+fn library_is_wang_only() {
+    Assert(package_only(contents("wang.toml")));
+    let result = Sys.FsWalk("src");
+    Assert(Json.AsBool(Json.Get(result, "ok")));
+    let files = Json.Get(result, "value");
+    let count = Json.Len(files);
+    Assert(count >= 2);
+    var i: int64 = 0;
+    while (i < count) {
+        let path = Json.AsString(Json.Get(files, "[" + ToString(i) + "]"));
+        Assert(path.EndsWith(".wang"));
+        Assert(wang_source(path, contents("src/" + path)));
+        i += 1;
+    }
+}
+
+@test
+fn reject_accidental_bridges() {
+    Assert(!package_only("[package]\n[dependencies]"));
+    Assert(!package_only("[package]\n[build]"));
+    Assert(!wang_source("renderer.cpp", ""));
+    Assert(!wang_source("gui.wang", "import webview;"));
+    Assert(!wang_source("gui.wang", "extern fn draw();"));
+    Assert(!wang_source("gui.wang", "Ptr.Resolve(\"user32.dll\", name)"));
+    Assert(!wang_source("windows.wang", "Ptr.Resolve(\"bridge.dll\", name)"));
+    Assert(!wang_source("windows.wang", "Ptr.Resolve(lib, name)"));
+    Assert(wang_source("windows.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
+}

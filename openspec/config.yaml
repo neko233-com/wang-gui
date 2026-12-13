@@ -1,0 +1,4 @@
+schema: spec-driven
+context: |
+  Standalone, dependency-free Wang GUI toolkit with native GPU hosts.
+  No foreign-language glue or browser fallback.

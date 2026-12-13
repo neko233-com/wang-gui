@@ -1,0 +1,39 @@
+import "../src/gui.wang" as gui;
+@version("1")
+
+fn rect(x:int64,y:int64,w:int64,h:int64)->gui.Hit{
+    return new gui.Hit{id:"split",x:x,y:y,w:w,h:h};
+}
+
+@test
+fn resize_hint_uses_half_open_bounds(){
+    let hits:List<gui.Hit> = List.New();
+    let zones:List<gui.ResizeZone> = List.New();
+    AssertEq(gui.resize_hint(zones,hits,10,20),0);
+    zones.Push(new gui.ResizeZone{area:rect(10,20,6,540),depth:0,vertical:false});
+    AssertEq(gui.resize_hint(zones,hits,10,20),1);
+    AssertEq(gui.resize_hint(zones,hits,15,559),1);
+    AssertEq(gui.resize_hint(zones,hits,16,21),0);
+    AssertEq(gui.resize_hint(zones,hits,13,560),0);
+    AssertEq(gui.resize_hint(zones,hits,-3,40),0);
+    AssertEq(gui.resize_hint(zones,hits,14,-1),0);
+}
+
+@test
+fn only_later_overlapping_controls_hide_the_hint(){
+    let hits:List<gui.Hit> = List.New();
+    let zones:List<gui.ResizeZone> = List.New();
+    hits.Push(rect(0,0,640,480));
+    zones.Push(new gui.ResizeZone{area:rect(0,400,640,6),depth:hits.Len(),vertical:true});
+    hits.Push(rect(320,350,180,80));
+    AssertEq(gui.resize_hint(zones,hits,321,401),0);
+    AssertEq(gui.resize_hint(zones,hits,319,401),2);
+    AssertEq(gui.resize_hint(zones,hits,500,401),2);
+    zones.Push(new gui.ResizeZone{area:rect(316,0,6,480),depth:hits.Len(),vertical:false});
+    AssertEq(gui.resize_hint(zones,hits,321,401),1);
+    AssertEq(gui.resize_hint(zones,hits,319,401),1);
+    hits.Push(rect(0,0,640,480));
+    AssertEq(gui.resize_hint(zones,hits,319,401),0);
+    AssertEq(gui.resize_hint(zones,hits,500,401),0);
+    AssertEq(hits.Len(),3);
+}

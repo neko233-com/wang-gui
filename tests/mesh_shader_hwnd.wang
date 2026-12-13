@@ -1,0 +1,188 @@
+// Standalone WGL probe. No application files or user input required.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
+fn state(key:int64)->int64{
+    let p=Ptr.Alloc(16);
+    Ptr.CallVoid(gl("glGetIntegerv"),key,p);
+    let result=Ptr.LoadI32(p);
+    Ptr.Free(p);
+    return result;
+}
+fn parameter(key:int64)->int64{
+    let p=Ptr.Alloc(4);
+    Ptr.CallVoid(gl("glGetTexParameteriv"),3553,key,p);
+    let result=Ptr.LoadI32(p);
+    Ptr.Free(p);
+    return result;
+}
+fn swatches()->gui.Texture{
+    let p=Ptr.Alloc(16);
+    Ptr.CallVoid(gl("glGenTextures"),1,p);
+    let id=Ptr.LoadI32(p);
+    Assert(id!=0);
+    Ptr.CallVoid(gl("glBindTexture"),3553,id);
+    let param=gl("glTexParameteri");
+    Ptr.CallVoid(param,3553,10241,9728);
+    Ptr.CallVoid(param,3553,10240,9728);
+    Ptr.CallVoid(param,3553,10242,33071);
+    Ptr.CallVoid(param,3553,10243,33071);
+    // Top row: straight RGBA (192,32,0,128) and (64,224,0,64).
+    Ptr.StoreI32(p,0x800020c0);
+    Ptr.StoreI32(Ptr.Add(p,4),0x4000e040);
+    Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,2,2,0,6408,5121,p);
+    Ptr.Free(p);
+    let img=new gpu.Image{id:id,w:2,h:2};
+    return new gui.Texture{image:img,width:2,height:2};
+}
+fn expect(v:gui.Ui,x:int64,y:int64,rgb:int64){
+    let p=Ptr.Alloc(4);
+    Ptr.CallVoid(gl("glReadPixels"),x,v.height-1-y,1,1,6408,5121,p);
+    let actual=Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
+    Ptr.Free(p);
+    AssertEq(actual,rgb);
+}
+fn rejected(vertex:string,fragment:string,stage:string){
+    let bad=gui.mesh_shader(vertex,fragment);
+    if(!bad.error.StartsWith(stage)){Io.Println("Expected "+stage+" error, got: "+bad.error);}
+    Assert(bad.error.StartsWith(stage));
+    AssertEq(bad.program.id,0);
+    Assert(Ptr.IsNull(bad.program.scratch));
+    gui.release_shader(bad);
+    AssertEq(state(0x8b8d),0);
+}
+fn restored(s:gui.MeshShader,prior:gui.MeshShader,img:gui.Texture,other:gui.Texture){
+    AssertEq(state(0x8b8d),prior.program.id);
+    AssertEq(state(0x84e0),0x84c1); // active texture
+    Ptr.CallVoid(s.program.unit,0x84c0);
+    Ptr.CallVoid(s.program.bind,0);
+    AssertEq(state(32873),other.image.id);
+    AssertEq(state(3553),0); // texture disabled
+    AssertEq(state(2929),1); // depth
+    AssertEq(state(3089),1); // scissor
+    AssertEq(state(2896),0); // lighting
+    AssertEq(state(32884),1); // vertex array
+    AssertEq(state(32885),0); // normal array
+    AssertEq(state(0x0b00),0); // black current color
+    let p=Ptr.Alloc(128);
+    Ptr.CallVoid(gl("glGetPointerv"),0x808e,p); // vertex array pointer
+    Assert(Ptr.IsNull(Ptr.LoadPtr(p)));
+    Ptr.CallVoid(gl("glGetDoublev"),0x0ba6,p); // modelview
+    AssertEq(Ptr.LoadF64(Ptr.Add(p,96)),-1.0);
+    AssertEq(Ptr.LoadF64(Ptr.Add(p,104)),1.0);
+    Ptr.Free(p);
+    Ptr.CallVoid(gl("glBindTexture"),3553,img.image.id);
+    AssertEq(parameter(10241),9728);
+    AssertEq(parameter(10240),9728);
+    AssertEq(parameter(10242),33071);
+    AssertEq(parameter(10243),33071);
+}
+fn draw(v:gui.Ui,s:gui.MeshShader,prior:gui.MeshShader,img:gui.Texture,other:gui.Texture){
+    let pos=Ptr.Alloc(36);
+    Ptr.StoreI32(Ptr.Add(pos,12),0x43000000);
+    Ptr.StoreI32(Ptr.Add(pos,28),0x43000000);
+    let normals=Ptr.Alloc(36);
+    Ptr.StoreI32(Ptr.Add(normals,8),0x3f800000);
+    Ptr.StoreI32(Ptr.Add(normals,20),0x3f800000);
+    Ptr.StoreI32(Ptr.Add(normals,32),0x3f800000);
+    let m=Ptr.Alloc(128);
+    Ptr.StoreF64(m,1.0);Ptr.StoreF64(Ptr.Add(m,40),1.0);
+    Ptr.StoreF64(Ptr.Add(m,80),1.0);Ptr.StoreF64(Ptr.Add(m,120),1.0);
+    Ptr.StoreF64(Ptr.Add(m,96),64.0);
+    Ptr.StoreF64(Ptr.Add(m,104),64.0);
+    Ptr.StoreF64(Ptr.Add(m,112),20.0);
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0);
+    gui.clip(v,48,76,320,124);
+    gui.begin_mesh(v);
+    Ptr.CallVoid(s.program.unit,0x84c1);
+    Ptr.CallVoid(s.program.bind,prior.program.id);
+    gui.begin_shader(s,img);
+    AssertEq(state(0x84e0),0x84c0);
+    AssertEq(state(32873),img.image.id);
+    AssertEq(parameter(10241),9729);
+    AssertEq(parameter(10240),9729);
+    AssertEq(parameter(10242),10497);
+    AssertEq(parameter(10243),10497);
+    // Check both halfway directions, decimal rounding and 2^-149 before
+    // the driver has an opportunity to flush shader subnormals to zero.
+    let data=s.program.scratch;
+    Ptr.StoreI64(data,874*4503599627370496);
+    let tiny=Ptr.LoadF64(data);
+    gui.mesh_uniform(s,"tint",1.0000000596046448,1.0000001788139343,0.1,tiny);
+    AssertEq(Ptr.LoadI32(data),0x3f800000);
+    AssertEq(Ptr.LoadI32(Ptr.Add(data,4)),0x3f800002);
+    AssertEq(Ptr.LoadI32(Ptr.Add(data,8)),0x3dcccccd);
+    AssertEq(Ptr.LoadI32(Ptr.Add(data,12)),1);
+    gui.mesh_uniform(s,"tint",1.0,0.5,0.0,0.5);
+    gui.mesh_uniform(s,"coord",1.5,-0.75,1.0,0.0);
+    gui.mesh_uniform(s,"absent",0.0,0.0,0.0,0.0);
+    gui.mesh(v,m,0xffffff,pos,12,normals,12,Ptr.Null(),0,3);
+    gui.end_shader(s);
+    restored(s,prior,img,other);
+
+    Ptr.StoreF64(Ptr.Add(m,96),224.0);
+    gui.begin_shader(s,gui.blank());
+    AssertEq(state(32873),0);
+    gui.mesh_uniform(s,"tint",0.125,1.0,0.75,1.0);
+    gui.mesh_uniform(s,"coord",0.0,0.0,0.0,0.0);
+    gui.mesh_uniform(s,"absent",1.0,1.0,1.0,1.0);
+    AssertEq(s.program.locations.Len(),3);
+    gui.mesh(v,m,0xffffff,pos,12,normals,12,Ptr.Null(),0,3);
+    gui.end_shader(s);
+    AssertEq(state(0x8b8d),0);
+    AssertEq(state(32873),img.image.id);
+
+    // An unshaded ID triangle behind the sampled one, and a UI overlay.
+    Ptr.StoreF64(Ptr.Add(m,96),40.0);
+    Ptr.StoreF64(Ptr.Add(m,104),40.0);
+    Ptr.StoreF64(Ptr.Add(m,112),0.0);
+    gui.mesh(v,m,0x1267a4,pos,12,Ptr.Null(),0,Ptr.Null(),0,3);
+    gui.end_mesh();
+    gui.clip(v,0,0,0,0);
+    gui.box(v,72,68,10,6,0xe32266);
+    gpu.flush(v.host);
+    expect(v,240,75,0);
+    expect(v,50,80,0x1267a4);
+    expect(v,80,80,0x804030); // linear half mix; G and alpha scaled by 1/2
+    expect(v,240,80,0x20ffbf);
+    expect(v,80,70,0xe32266);
+    AssertEq(Ptr.CallI32(gl("glGetError")),0);
+    gui.present(v);
+    Ptr.Free(m);Ptr.Free(normals);Ptr.Free(pos);
+}
+fn main(){
+    let vertex="#version 120\n"+r#"varying float nz; void main(){ nz=gl_Normal.z; gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex; }"#;
+    let fragment="#version 120\n"+r#"varying float nz; uniform vec4 coord, tint; uniform sampler2D src; void main(){ vec3 rgb=tint.rgb; if(coord.z>0.0){ vec4 c=texture2D(src,coord.xy); rgb=vec3(c.r*tint.r,c.g*tint.g,c.a*nz*tint.a); } gl_FragColor=vec4(rgb,1.0); }"#;
+    let blank=gui.blank_shader();
+    Assert(blank.error!="");
+    gui.release_shader(blank);
+    let unavailable=gui.mesh_shader(vertex,fragment);
+    Assert(unavailable.error!="");
+    gui.release_shader(unavailable);
+    let v=gui.window("Wang GUI / mesh shader",480,320);
+    gui.poll(v);
+    Assert(v.width>=368 && v.height>=200);
+    rejected("invalid",fragment,"vertex");
+    rejected(vertex,"invalid","fragment");
+    rejected("#version 120\n"+r#"uniform float tint; void main(){gl_Position=gl_Vertex*tint;}"#,
+        "#version 120\n"+r#"uniform vec4 tint; void main(){gl_FragColor=tint;}"#,"link");
+    let s=gui.mesh_shader(vertex,fragment);
+    if(s.error!=""){Io.Println(s.error);}
+    AssertEq(s.error,"");
+    let prior=gui.mesh_shader(vertex,fragment);
+    AssertEq(prior.error,"");
+    let img=swatches();
+    let other=swatches();
+    draw(v,s,prior,img,other);
+    gui.release_texture(img);gui.release_texture(other);
+    gui.release_shader(prior);
+    gui.release_shader(s);
+    gui.release_shader(s);
+    Assert(s.error!="" && s.program.id==0 && Ptr.IsNull(s.program.scratch));
+    AssertEq(Ptr.CallI32(gl("glGetError")),0);
+    gui.shutdown(v);
+    Io.Println("mesh shader: compile/link errors, 5 pixels, state and release PASS");
+}

@@ -1,0 +1,77 @@
+// A real GPU backbuffer and directed messages to this test HWND only.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn pixel(v:gui.Ui,buf:ptr,x:int64,y:int64)->int64{
+    let p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
+    return Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
+}
+fn panel(v:gui.Ui,x:int64,y:int64,name:string,path:string,t:gui.Texture){
+    gui.origin(v,x,y);
+    gui.clip(v,8,8,32,30);
+    gui.box(v,0,0,48,46,0xb54a21);
+    gui.clip(v,0,0,0,0);
+    gui.tri(v,56,8,88,8,56,40,0x60d482);
+    gui.line(v,4,55,100,55,0x5299ee);
+    gui.button(v,name,8,64,124,"Panel",0xffffff,0x373848);
+    Assert(gui.picture(v,path,8,104,32,32));
+    gui.regions_begin(v,t,true);
+    gui.region(v,t,0,0,t.width,t.height,56,104,32,32);
+    gui.regions_end(v);
+    gui.resize_zone(v,134,0,4,136,false);
+}
+fn check(v:gui.Ui,buf:ptr,x:int64,y:int64){
+    AssertEq(pixel(v,buf,x+7,y+12),0x111620);
+    AssertEq(pixel(v,buf,x+9,y+12),0xb54a21);
+    AssertEq(pixel(v,buf,x+39,y+37),0xb54a21);
+    AssertEq(pixel(v,buf,x+40,y+37),0x111620);
+    AssertEq(pixel(v,buf,x+60,y+14),0x60d482);
+    Assert(pixel(v,buf,x+50,y+54)==0x5299ee || pixel(v,buf,x+50,y+55)==0x5299ee);
+    AssertEq(pixel(v,buf,x+10,y+65),0x373848);
+    var ink:int64=0;
+    var i:int64=0;
+    while(i<100*24){
+        if(pixel(v,buf,x+17+i%100,y+67+i/100)!=0x373848){ink+=1;}
+        i+=1;
+    }
+    Assert(ink>25);
+    // Use a 32 x 32 icon at natural size, avoiding interpolation at texel edges.
+    Assert(pixel(v,buf,x+24,y+120)!=0x111620);
+    Assert(pixel(v,buf,x+72,y+120)!=0x111620);
+    AssertEq(gui.resize_hint(v.zones,v.hits,x+135,y+10),1);
+}
+fn main(){
+    let args=Os.Args();
+    AssertEq(args.Len(),2);
+    let v=gui.window("Wang GUI / panel origins",480,350);
+    gui.poll(v);
+    Assert(v.width>=380 && v.height>=218);
+    let tex=gui.texture(args.Get(0));
+    Assert(tex.width==32 && tex.height==32);
+    gui.origin(v,10,-15);
+    gui.begin(v);
+    Assert(v.origin_x==0 && v.origin_y==0);
+    gui.box(v,0,0,v.width,v.height,0x111620);
+    panel(v,16,16,"left",args.Get(0),tex);
+    panel(v,222,64,"right",args.Get(0),tex);
+    AssertEq(v.labels.Len(),1);
+    AssertEq(v.hits.Len(),2);
+    Assert(v.hits.Get(1).x==230 && v.hits.Get(1).y==128);
+    gpu.flush(v.host);
+    let data=Ptr.Alloc(v.width*v.height*4);
+    Ptr.CallVoid(Ptr.Resolve("opengl32.dll","glReadPixels"),0,0,v.width,v.height,6408,5121,data);
+    check(v,data,16,16);check(v,data,222,64);
+    AssertEq(pixel(v,data,63,136),0x111620);
+    Ptr.Free(data);
+    v.capture_path=args.Get(1);
+    gui.present(v);
+    Assert(v.origin_x==0 && v.origin_y==0);
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),v.host.hwnd,513,1,250+138*65536)!=0);
+    var i:int64=0;
+    while(i<100 && v.key!=513){gui.poll(v);i+=1;}
+    Assert(v.key==513 && v.target=="right" && v.host.x==250 && v.host.y==138);
+    gui.release_texture(tex);
+    gui.shutdown(v);
+    Io.Println("Origin WGL + HWND PASS");
+}

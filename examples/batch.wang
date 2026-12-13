@@ -1,0 +1,53 @@
+// Fixed 16,384-cell panel. Submit solids across a clip, label and topology changes.
+import "../src/gui.wang" as gui;
+@version("1")
+
+fn panel(v:gui.Ui,frame:int64) {
+    gui.box(v,0,0,v.width,v.height,0x101520);
+    gui.clip(v,22,48,496,496);
+    var j:int64=0;
+    while(j<16384){
+        let x=14+j%128*4;
+        let y=40+j/128*4;
+        let rgb=0x243336+((j%128+frame)%128)*65536+(j/128)*256+j%101;
+        gui.box(v,x,y,4,4,rgb);
+        j+=1;
+    }
+    gui.clip(v,0,0,0,0);
+    gui.tri(v,26,100,48,62,70,100,0xd58e58);
+    gui.tri(v,36,104,58,66,80,104,0x72a1e8);
+    gui.line(v,20,45,520,45,0x45d9aa);
+    gui.label(v,22,12,440,"Wang GPU   /   16,384 cells",0xf8fbff,0x101520);
+    gui.box(v,484,18,30,10,0x45d9aa);
+}
+
+fn main() {
+    let v=gui.window("Wang GUI / batches",560,610);
+    let args=Os.Args();
+    var frame:int64=0;
+    var elapsed:int64=0;
+    let counter=Ptr.Resolve("kernel32.dll","QueryPerformanceCounter");
+    let ticks=Ptr.Alloc(8);
+    Assert(Ptr.CallI32(Ptr.Resolve("kernel32.dll","QueryPerformanceFrequency"),ticks)!=0);
+    let frequency=Ptr.LoadI64(ticks);
+    while(!v.close && frame<55){
+        gui.poll(v);
+        if(v.close){break;}
+        if(v.width==0 || v.height==0){Time.SleepMs(10);continue;}
+        gui.begin(v);
+        Ptr.CallI32(counter,ticks);
+        let start=Ptr.LoadI64(ticks);
+        panel(v,frame);
+        Ptr.CallI32(counter,ticks);
+        if(frame>=5){elapsed+=Ptr.LoadI64(ticks)-start;}
+        if(frame==54 && args.Len()==1){v.capture_path=args.Get(0);}
+        gui.present(v);
+        AssertEq(v.host.vertices,0);
+        AssertEq(v.host.batches,20);
+        frame+=1;
+    }
+    gui.shutdown(v);
+    AssertEq(frame,55);
+    Ptr.Free(ticks);
+    Io.Println("panel submission mean us="+ToString(elapsed*1000000/frequency/50));
+}

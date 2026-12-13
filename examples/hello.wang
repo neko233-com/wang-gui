@@ -1,0 +1,33 @@
+import "../src/gui.wang" as gui;
+@version("1")
+
+fn main(){
+    let demo=gui.window("Wang GUI",760,500);
+    let labels:List<string> = List.New();
+    var i:int64=0;
+    while(i<1000){labels.Push("GPU  /  设备 "+ToString(i));i+=1;}
+    let picker=gui.search();
+    gui.filter(picker,labels,"");
+    let args=Os.Args();
+    while(!demo.close){
+        gui.poll(demo);
+        if(demo.close || demo.key==27){break;}
+        if(demo.wheel!=0){gui.scroll(picker,8,-demo.wheel*2);demo.dirty=true;}
+        if(demo.key==258){gui.filter(picker,labels,picker.query+demo.text);demo.dirty=true;}
+        if(demo.key==8){gui.filter(picker,labels,"");demo.dirty=true;}
+        if(demo.key==513 && demo.target.StartsWith("pick")){Io.Println(demo.target);}
+        if(demo.dirty && demo.width>0 && demo.height>0){
+            gui.begin(demo);
+            gui.box(demo,0,0,demo.width,demo.height,0x16161f);
+            gui.tri(demo,25,54,38,23,57,23,0x9676ff);
+            gui.label(demo,70,26,600,"Wang GUI     /     "+demo.host.renderer,0xf2efff,0x16161f);
+            gui.list(demo,picker,labels,28,80,600,8);
+            AssertEq(demo.hits.Len(),9);
+            if(args.Len()==1){demo.capture_path=args.Get(0);}
+            gui.present(demo);
+            if(args.Len()==1){break;}
+        }
+        Time.SleepMs(12);
+    }
+    gui.shutdown(demo);
+}

@@ -1,0 +1,13 @@
+# wang-gui
+
+纯 Wang 库，唯一实现目录 src/。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；Windows 系统 ABI 在 src/windows.wang，用 Ptr 动态调用。其他平台未验证不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
+
+PowerShell 7；用相邻 Wang release CLI 执行 README 检查，含解释器和 --native；渲染改动必须通过独立窗口验证真实 GPU 回读。按授权分模块推送独立分支并通过 PR 合入 main，不推送生成目录和用户数据。
+
+- tests/source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
+
+## Agent 协作与交付
+
+可独立任务必须并行派发子 Agent，先明确独占路径、输入输出与验收证据，公共接口先协商。每次获授权 push **之前**，主 Agent 汇总本仓及关联仓的 AGENTS.md、OpenSpec、README、测试入口与未验证边界；核对相对路径、版本、依赖方向、失败恢复和运行证据，清除失效指令、重复上下文与敏感信息。仅描述实测能力；没有授权不执行提交、打标签或推送。
+
+同级 Hub 与 Editor 均以纯 Wang 调用本库，Hub 交付仅 Windows MSI 和 macOS ARM64；别将 Hub 发行范围当作已支持平台矩阵。

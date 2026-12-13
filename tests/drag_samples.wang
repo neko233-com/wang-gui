@@ -1,0 +1,57 @@
+// Windows-only native smoke. Post only to the two windows created here.
+// No desktop pointer movement, synthesized system input, or global capture.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn post(hwnd:ptr,kind:int64,key:int64,data:int64){
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),hwnd,kind,key,data)!=0);
+}
+fn mouse(hwnd:ptr,kind:int64,x:int64,y:int64){
+    var state:int64=1;
+    if(kind==514){state=0;}
+    post(hwnd,kind,state,(x+65536)%65536+((y+65536)%65536)*65536);
+}
+fn expect(v:gui.Ui,key:int64,x:int64,y:int64){
+    gui.poll(v);
+    Io.Println("poll "+ToString(v.key)+" "+ToString(v.host.x)+" "+ToString(v.host.y));
+    Assert(!v.close);AssertEq(v.key,key);
+    AssertEq(v.host.x,x);AssertEq(v.host.y,y);
+    if(key==513){AssertEq(v.target,"probe");}else{AssertEq(v.target,"");}
+}
+fn main(){
+    let v=gui.window("Wang GUI / Drag messages",400,240);
+    let w=v.host.hwnd;
+    Ptr.CallI32(gpu.u("ShowWindow"),w,0);
+    gui.poll(v);
+    gui.hit(v,"probe",0,0,100,100);
+    let name=gpu.wide("STATIC");
+    let child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
+    Ptr.Free(name);Assert(!Ptr.IsNull(child));
+    // Opt-out keeps the original button-down target, ignoring move/up.
+    mouse(w,513,10,20);expect(v,513,10,20);
+    mouse(w,512,1,2);mouse(w,514,3,4);post(w,256,113,1);
+    expect(v,113,10,20);
+    gui.drag_samples(v,true);
+    // Bursts collapse without looking past a different HWND or key event.
+    var i:int64=0;
+    while(i<300){mouse(w,512,i,-i);i+=1;}
+    mouse(child,512,77,88);mouse(child,514,88,99);
+    mouse(w,512,-13,23);post(w,256,27,1);
+    mouse(w,512,12,22);mouse(w,514,-32768,32767);
+    mouse(w,512,32767,-32768);mouse(w,514,-3,-5);
+    expect(v,512,255,-255);
+    expect(v,512,299,-299);
+    expect(v,512,-13,23);
+    expect(v,27,-13,23);
+    expect(v,512,12,22);
+    expect(v,514,-32768,32767);
+    expect(v,512,32767,-32768);
+    expect(v,514,-3,-5);
+    gui.drag_samples(v,false);
+    mouse(w,512,0,0);mouse(w,514,0,0);post(w,256,114,1);
+    expect(v,114,-3,-5);
+    Assert(Ptr.CallI32(gpu.u("DestroyWindow"),child)!=0);
+    gui.shutdown(v);
+    Io.Println("Drag samples HWND PASS");
+}

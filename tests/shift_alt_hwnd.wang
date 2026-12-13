@@ -1,0 +1,50 @@
+// Only the hidden window and child belonging to this test receive input.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn post(hwnd:ptr,kind:int64,key:int64,data:int64){
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),hwnd,kind,key,data)!=0);
+}
+fn chord(v:gui.Ui,hwnd:ptr,letter:int64,mods:int64,repeat:bool,expected:bool){
+    let previous=Ptr.Alloc(256);let keys=Ptr.Alloc(256);
+    Assert(Ptr.CallI32(gpu.u("GetKeyboardState"),previous)!=0);
+    Ptr.StoreI32(Ptr.Add(keys,16),mods);
+    var bits:int64=0x201e0001;
+    if(repeat){bits=0x601e0001;}
+    post(hwnd,260,65,bits);
+    post(hwnd,261,65,0xe01e0001);
+    // A sentinel following the release checks both suppression and order.
+    post(v.host.hwnd,256,113,1);
+    post(v.host.hwnd,257,113,0xc0000001);
+    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),keys)!=0);
+    if(letter==0){gui.poll(v);}else{gui.poll_shift_alt(v,letter);}
+    let first=v.key;
+    let clean=!v.ctrl && v.text=="" && v.target=="";
+    if(first==65){gui.poll_shift_alt(v,letter);}
+    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),previous)!=0);
+    Ptr.Free(previous);Ptr.Free(keys);
+    if(expected){Assert(first==65 && clean);}else{Assert(first==113);}
+    AssertEq(v.key,113);
+    gui.poll(v);
+}
+fn main(){
+    let v=gui.window("Wang GUI / System key QA",400,240);
+    let w=v.host.hwnd;
+    Ptr.CallI32(gpu.u("ShowWindow"),w,0);
+    gui.poll(v);
+    let name=gpu.wide("STATIC");
+    let child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
+    Ptr.Free(name);Assert(!Ptr.IsNull(child));
+    let mods:int64=0x800080;
+    chord(v,w,65,mods,false,true);
+    chord(v,w,65,mods,true,false);
+    chord(v,w,0,mods,false,false);
+    chord(v,w,66,mods,false,false);
+    chord(v,w,65,0x800000,false,false);
+    chord(v,w,65,0x808080,false,false);
+    chord(v,child,65,mods,false,false);
+    chord(v,w,65,mods,false,true);
+    gui.shutdown(v);
+    Io.Println("PASS addressed Shift+Alt, modifiers, default poll, repeat suppression and queue order");
+}

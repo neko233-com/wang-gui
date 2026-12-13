@@ -1,0 +1,61 @@
+import "../src/gui.wang" as gui;
+@version("1")
+
+@test
+fn filter_retains_original_indices(){
+    let labels:List<string> = List.New();
+    labels.Push("Galaxy 18");
+    labels.Push("大屏平板");
+    labels.Push("Phone 18");
+    let s=gui.search();
+    gui.filter(s,labels,"pHoNe");
+    AssertEq(s.index.Len(),1);
+    AssertEq(s.index.Get(0),2);
+    gui.filter(s,labels,"平板");
+    AssertEq(s.index.Get(0),1);
+    gui.filter(s,labels,"missing");
+    gui.scroll(s,10,200);
+    AssertEq(s.index.Len(),0);
+    AssertEq(s.selected,0);
+    AssertEq(s.first,0);
+}
+
+@test
+fn only_visible_rows_after_long_jump(){
+    let labels:List<string> = List.New();
+    var i:int64=0;
+    while(i<4096){labels.Push("Panel "+ToString(i));i+=1;}
+    let s=gui.search();
+    gui.filter(s,labels,"");
+    gui.scroll(s,12,11);
+    AssertEq(s.first,0);
+    gui.scroll(s,12,1);
+    AssertEq(s.first,1);
+    gui.scroll(s,12,10000);
+    AssertEq(s.selected,4095);
+    AssertEq(s.first,4084);
+    gui.scroll(s,12,-4096);
+    AssertEq(s.first,0);
+    gui.filter(s,labels,"4095");
+    AssertEq(s.selected,0);
+    AssertEq(s.first,0);
+    AssertEq(s.index.Get(0),4095);
+}
+
+@test
+fn selection_not_keyboard_focus(){
+    let labels:List<string> = List.New();
+    labels.Push("Xiaomi");labels.Push("Apple");labels.Push("Galaxy");
+    let s=gui.search();
+    gui.filter(s,labels,"");
+    Assert(gui.select_index(s,2,2));
+    AssertEq(s.first,1);
+    gui.scroll(s,2,-1);
+    AssertEq(s.active,2);
+    AssertEq(s.selected,1);
+    gui.filter(s,labels,"app");
+    AssertEq(s.active,2);
+    Assert(!gui.select_index(s,2,2));
+    gui.filter(s,labels,"");
+    AssertEq(s.selected,2);
+}

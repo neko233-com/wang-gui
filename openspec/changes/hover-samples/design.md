@@ -1,0 +1,1 @@
+Store one opt-in bit on Ui, cleared by begin just like resize zones. At poll combine the request with resize tracking. Do not invoke cursor logic solely for a passive hover subscriber. The host already ignores motion for other HWNDs and defers hover to active drag sampling. No added capture, cursor query, OS call or synthetic event.

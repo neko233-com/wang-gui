@@ -1,0 +1,180 @@
+// Independent Windows GPU probe. No application assets or desktop input.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
+
+// Four opaque test colors with a white gutter and one translucent swatch.
+// BGRA bytes on little-endian Windows. The array is a texture, not a frame.
+fn atlas()->gui.Texture{
+    let p=Ptr.Alloc(64);
+    Ptr.CallVoid(gl("glGenTextures"),1,p);
+    let id=Ptr.LoadI32(p);
+    Assert(id!=0);
+    var i:int64=0;
+    while(i<64){Ptr.StoreI32(Ptr.Add(p,i),-1);i+=4;}
+    Ptr.StoreI32(Ptr.Add(p,20),0xffff0000);
+    Ptr.StoreI32(Ptr.Add(p,24),0xff00ff00);
+    Ptr.StoreI32(Ptr.Add(p,36),0xffffff00);
+    Ptr.StoreI32(Ptr.Add(p,40),0xff0000ff);
+    Ptr.StoreI32(Ptr.Add(p,60),0x8080c040);
+    Ptr.CallVoid(gl("glBindTexture"),3553,id);
+    Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,4,4,0,32993,5121,p);
+    Ptr.Free(p);
+    let img=new gpu.Image{id:id,w:4,h:4};
+    return new gui.Texture{image:img,width:4,height:4};
+}
+fn swatch(v:gui.Ui,t:gui.Texture,x:float64,w:float64,s:int64,rgb:int64,alpha:int64)->bool{
+    return gui.projective_region(v,t,s,s,1,1,x,600.0,w,x+100.0,600.0,w,
+        x+100.0,800.0,w,x,800.0,w,rgb,alpha);
+}
+fn rejected(v:gui.Ui,t:gui.Texture,other:gui.Texture){
+    Assert(!swatch(v,other,800.0,1.0,0,0xffffff,255));
+    Assert(!swatch(v,t,800.0,1.0,-1,0xffffff,255));
+    Assert(!swatch(v,t,800.0,1.0,4,0xffffff,255));
+    Assert(!swatch(v,t,800.0,1.0,0,0x1000000,255));
+    Assert(!swatch(v,t,800.0,1.0,0,0xffffff,256));
+    Assert(!swatch(v,t,800.0,-1.0,0,0xffffff,255));
+    Assert(!swatch(v,t,800.0,0.00000000000001,0,0xffffff,255));
+    Assert(!swatch(v,t,1000000000001.0,1.0,0,0xffffff,255));
+    let bits=Ptr.Alloc(8);
+    Ptr.StoreI64(bits,0x7ff8000000000000);
+    Assert(!swatch(v,t,800.0,Ptr.LoadF64(bits),0,0xffffff,255));
+    Ptr.StoreI64(bits,0x7ff0000000000000);
+    Assert(!swatch(v,t,Ptr.LoadF64(bits),1.0,0,0xffffff,255));
+    Ptr.Free(bits);
+    Assert(!gui.projective_region(v,t,0,0,0,2,800.0,600.0,1.0,900.0,600.0,1.0,
+        900.0,800.0,1.0,800.0,800.0,1.0,0xffffff,255));
+    Assert(!gui.projective_region(v,t,0,0,1,1,800.0,600.0,1.0,900.0,600.0,1.0,
+        900.0,800.0,1.0,800.0,800.0,0.0,0xffffff,255));
+    // Crossed, concave, and collapsed.
+    Assert(!gui.projective_region(v,t,0,0,1,1,800.0,600.0,1.0,900.0,800.0,1.0,
+        900.0,600.0,1.0,800.0,800.0,1.0,0xffffff,255));
+    Assert(!gui.projective_region(v,t,0,0,1,1,800.0,600.0,1.0,900.0,600.0,1.0,
+        810.0,630.0,1.0,800.0,800.0,1.0,0xffffff,255));
+    Assert(!gui.projective_region(v,t,0,0,1,1,800.0,600.0,1.0,900.0,600.0,1.0,
+        900.0,800.0,1.0,900.0,800.0,1.0,0xffffff,255));
+}
+fn restored(t:gui.Texture,other:gui.Texture){
+    let p=Ptr.Alloc(16);
+    let get=gl("glGetIntegerv");
+    Ptr.CallVoid(get,32873,p);AssertEq(Ptr.LoadI32(p),other.image.id); // binding
+    Ptr.CallVoid(get,3553,p);AssertEq(Ptr.LoadI32(p),0); // texture
+    Ptr.CallVoid(get,3042,p);AssertEq(Ptr.LoadI32(p),0); // blend
+    Ptr.CallVoid(get,3089,p);AssertEq(Ptr.LoadI32(p),1); // scissor
+    Ptr.CallVoid(get,0x0b00,p);AssertEq(Ptr.LoadI32(p),0); // current red
+    Ptr.CallVoid(gl("glBindTexture"),3553,t.image.id);
+    Ptr.CallVoid(gl("glGetTexParameteriv"),3553,10241,p);
+    AssertEq(Ptr.LoadI32(p),9986); // original GL_NEAREST_MIPMAP_LINEAR
+    Ptr.CallVoid(gl("glBindTexture"),3553,other.image.id);
+    Ptr.Free(p);
+}
+fn scene(v:gui.Ui,t:gui.Texture,other:gui.Texture){
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0);
+    gui.origin(v,100,100);
+    gui.clip(v,0,0,1040,800);
+    Assert(!swatch(v,t,800.0,1.0,0,0xffffff,255));
+    gui.regions_begin(v,t,true);
+    Assert(gui.projective_region(v,t,1,1,2,2,0.0,0.0,1.0,500.0,0.0,2.0,
+        500.0,500.0,4.0,0.0,500.0,3.0,0xffffff,255));
+    Assert(gui.projective_region(v,t,1,1,2,2,1050.0,0.0,1.0,650.0,0.0,1.0,
+        700.0,400.0,1.0,1100.0,400.0,1.0,0xffffff,255));
+    Assert(swatch(v,t,40.0,1.0,0,0xff0000,255));
+    Assert(swatch(v,t,90.0,5.0,0,0x0000ff,128));
+    gui.region(v,t,0,0,1,1,350,600,100,200);
+    Assert(swatch(v,t,500.0,1.0,3,0x8040ff,128));
+    Assert(swatch(v,t,650.0,1.0,0,0xffffff,0));
+    rejected(v,t,other);
+    Assert(swatch(v,t,920.0,1.0,0,0xf2ae37,255));
+    gui.regions_end(v);
+    restored(t,other);
+    gui.box(v,1000,500,100,40,0x77ccaa);
+    gui.clip(v,0,0,0,0);
+    gui.origin(v,0,0);
+    gui.regions_begin(v,t,false);
+    Assert(gui.projective_region(v,t,1,1,2,2,1400.0,200.0,1.0,1801.0,200.0,1.0,
+        1801.0,601.0,1.0,1400.0,601.0,1.0,0xffffff,255));
+    gui.regions_end(v);
+    gui.box(v,1800,1000,100,60,0xa059eb);
+    gpu.flush(v.host);
+}
+fn expect(v:gui.Ui,p:ptr,x:int64,y:int64,rgb:int64,tolerance:int64){
+    let q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
+    let r=Ptr.LoadU8(q);
+    let g=Ptr.LoadU8(Ptr.Add(q,1));
+    let b=Ptr.LoadU8(Ptr.Add(q,2));
+    if(Math.Iabs(r-rgb/65536)>tolerance || Math.Iabs(g-rgb/256%256)>tolerance || Math.Iabs(b-rgb%256)>tolerance){
+        Io.Println("pixel "+ToString(x)+","+ToString(y)+" expected="+ToString(rgb)+" actual="+ToString(r*65536+g*256+b));
+        Assert(false);
+    }
+}
+// Integer oracle at pixel centers: multiply barycentric weights by 12/w.
+// Skip near ties; the test must distinguish perspective from affine mapping.
+fn perspective(v:gui.Ui,p:ptr){
+    var samples:int64=0;
+    var differences:int64=0;
+    var j:int64=0;
+    while(j<100){
+        let x=2*(25+j%10*50)+1;
+        let y=2*(25+j/10*50)+1;
+        let a=(1000-Math.Imax(x,y))*12;
+        let b=Math.Imax(0,x-y)*6;
+        let c=Math.Imin(x,y)*3;
+        let d=Math.Imax(0,y-x)*4;
+        let u=b+c-a-d;
+        let t=c+d-a-b;
+        if(Math.Iabs(u)>20 && Math.Iabs(t)>20){
+            var rgb:int64=0xff0000;
+            if(u>0 && t>0){rgb=0x0000ff;}
+            else if(u>0){rgb=0x00ff00;}
+            else if(t>0){rgb=0xffff00;}
+            expect(v,p,100+x/2,100+y/2,rgb,0);
+            samples+=1;
+            if((u>0)!=(x>500) || (t>0)!=(y>500)){differences+=1;}
+        }
+        j+=1;
+    }
+    Assert(samples>=90 && differences>=20);
+    Io.Println("perspective="+ToString(samples)+" non-affine="+ToString(differences));
+}
+fn main(){
+    let v=gui.window("Wang GUI / Projective regions",2000,1200);
+    gui.poll(v);
+    Io.Println("backbuffer="+ToString(v.width)+"x"+ToString(v.height));
+    Assert(v.width>=1920 && v.height>=1080);
+    let t=atlas();
+    let other=atlas();
+    scene(v,t,other);
+    let p=Ptr.Alloc(v.width*v.height*4);
+    Ptr.CallVoid(gl("glReadPixels"),0,0,v.width,v.height,6408,5121,p);
+    AssertEq(Ptr.CallI32(gl("glGetError")),0);
+    perspective(v,p);
+    // Mirrored shear, tint, straight-alpha overlap, opacity and rejection.
+    expect(v,p,1060,200,0xff0000,0);
+    expect(v,p,860,200,0x00ff00,0);
+    expect(v,p,1090,400,0xffff00,0);
+    expect(v,p,890,400,0x0000ff,0);
+    expect(v,p,1139,400,0xffff00,0);
+    expect(v,p,1140,400,0,0);
+    expect(v,p,160,800,0xff0000,0);
+    expect(v,p,210,800,0x7f0080,1);
+    expect(v,p,260,800,0x000080,1);
+    expect(v,p,500,800,0xffffff,0);
+    expect(v,p,650,800,0x100c10,1);
+    expect(v,p,800,800,0,0);
+    expect(v,p,950,800,0,0);
+    expect(v,p,1070,800,0xf2ae37,0);
+    // Clip and color survive the batch; the next batch samples linearly.
+    expect(v,p,1139,620,0x77ccaa,0);
+    expect(v,p,1140,620,0,0);
+    expect(v,p,1600,400,0x808040,1);
+    expect(v,p,1850,1030,0xa059eb,0);
+    Ptr.Free(p);
+    gui.present(v);
+    gui.release_texture(t);
+    gui.release_texture(other);
+    gui.shutdown(v);
+    Io.Println("projective regions: 18 additional pixels + state PASS");
+}

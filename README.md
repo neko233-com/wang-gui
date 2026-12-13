@@ -1,0 +1,220 @@
+# wang-gui
+
+原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 已实测，**未实现 macOS / Linux 宿主**。API 不是 GPUI 的二进制或源码兼容层。
+
+## 使用
+
+相邻应用的 `wang.toml`：
+
+```toml
+[dependencies]
+gui = { path = "../wang-gui" }
+```
+
+应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。当前示例运行一个窗口，统一使用物理像素。
+
+- `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
+- `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
+- `search / filter / scroll / select_index / list`：过滤后只保存原列表索引。活跃选择和键盘焦点分离。筛选或滚动不改变已选索引，重新排序数据后由调用者按业务 ID 映射回来。`list` 每次只构建一个搜索区域与可见行。
+- `src/windows.wang` 使用系统 Win32 / WGL。仅字形由 GDI 栅格化，PNG 由 GDI+ 解码；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX BMP，调用者指定可信路径。
+- 当前使用 OpenGL 兼容上下文；单窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
+
+## 独立验证
+
+Windows 可用 `gui.poll_shift_alt(v,65)` 代替本次 `gui.poll(v)`，仅为本窗口接收 Shift+Alt+A 的首次按下，按住不连发。字母参数限 65–90；默认 poll 不启用。不是系统热键，键盘布局切换等系统保留组合可能优先处理。
+
+同一入口在字母参数有效时也接管本窗口的 **Shift+F10**（`v.key==121`）和 **Menu**（`v.key==93`），不含 Ctrl 或 Alt。只返回首次按下，已接管按键的重复和抬起不进入系统菜单，即使先松开 Shift 或下一轮切回普通 poll。单独 F10 仍走原生路径；子窗口自行处理这两个按键。手工构造 `gpu.Host` 的测试替身需将 `context_f10` 和 `context_apps` 初始化为 false。
+
+独立探针仅向自己的窗口投递按键，要求客户区至少 1920×1080；若进入模态循环，独立任务约 12 秒后以退出码 124 结束探针。
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w run tests/context_hwnd.wang
+& $w build-bin tests/context_hwnd.wang --backend native --no-plugins -o build/context
+& ./build/context/wang-gui.exe
+```
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w check src/gui.wang
+& $w test tests
+& $w test tests --native
+& $w build-bin tests/origin_hwnd.wang --backend native --no-plugins -o build/origin
+& ./build/origin/wang-gui.exe "$pwd/../BlackEngine/assets/branding/default/icon-32.png" "$pwd/build/origin/panels.bmp"
+& $w build-bin examples/hello.wang --backend native --no-plugins -o build/demo
+& ./build/demo/wang-gui.exe "$pwd/build/proof.bmp"
+openspec validate --all --strict --no-interactive
+```
+
+不传最后的 BMP 路径为交互示例：滚轮移动，键入筛选，退格清空，点击输出匹配索引，Esc 退出。2026-12-12 Windows x64 / NVIDIA GeForce RTX 5070 Ti：解释器及 native 各 5/5（含纯 Wang 回归检查）；独立示例 1000 条数据仅 9 个命中区（8 行 + 搜索），GPU 回读见本机 `build/proof.bmp`。消费方 BlackEngine-Editor 的 `verify.ps1` 另测真实窗口消息、设备筛选、键鼠和多帧回读。
+
+## 受信三角形批次（Windows x64）
+
+`begin_mesh(v)`、任意次 `mesh(v, matrix, rgb, positions, stride, normals, normalStride, indices, code, count)`、`end_mesh()` 必须配对，位于 `begin` 与 `present` 之间，不可嵌套。矩阵是列主序 16 个 float64，输出屏幕像素坐标，深度 ±100000，z 大者在前。每帧清理深度，保留裁剪框，结束后恢复 2D 变换。位置与可选法线为 float32 三分量，步长是字节数；无索引用空指针，否则使用无符号 8/16/32 位索引（5121/5123/5125）。count 是提交的顶点或索引总数，必须为 3 的正整数倍。带法线使用方向光，否则只用 RGB。
+
+这是底层借用指针 API，**调用者须保证生命周期、地址、长度、索引、步长及浮点合法**，不可直接传入文件内容。消费方 Editor 在提交前校验 GLB。实测独立示例先绘制绿色近三角，再用红色远三角覆盖，最后叠加紫色 UI；RTX 5070 Ti 回读像素 (121,121) 为 FF50D698，(99,85) 为 FF9676FF。
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w build-bin examples/mesh.wang --backend native --no-plugins -o build/mesh
+& ./build/mesh/wang-gui.exe "$pwd/build/mesh.bmp"
+```
+
+
+## 纯 Wang 2D 合批（Windows x64）
+
+`src/gui.wang` 实现布局、控件和缓存，`src/windows.wang` 直接调用系统 Win32 / WGL。wang.toml 无外部依赖。库、示例和测试只有 Wang 源码；系统 DLL 和显卡驱动由操作系统提供，不是仓库内另写的宿主。这个边界不代表所有平台后端都已实现。
+
+相邻、同图元类型的矩形、三角形或线共享一次 OpenGL begin/end，最多 4096 顶点；不按颜色排序、不拆图元。切换裁剪、贴图（含字形生成和销毁）、网格、回读或交换缓冲前结束当前批次。使用 gui.begin / gui.present 配对调用，期间不要插入原生 GL 命令。v.host.batches 是当前帧已结束的纯色批次数，不含纹理/3D，不等同于驱动实际绘制次数。
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w check examples/batch.wang
+& $w build-bin examples/batch.wang --backend native --no-plugins -o build/batch
+& ./build/batch/wang-gui.exe "$pwd/build/batch.bmp"
+```
+
+2026-12-12，Windows x64 / RTX 5070 Ti，固定面板含 16,384 格子、背景、裁剪、三角形、线、标签与尾部色块：16,389 个纯色图元合为 20 批。程序每帧断言批次数和尾部清空，最后一帧回读 GPU。新旧各跑 9 次、交替顺序，每次预热 5 帧后取 50 帧提交均值，这 9 个均值的中位数为 847 → 712 微秒。仅计 CPU 调用 panel 的时间，不含交换、回读，不是整帧 GPU 耗时或游戏 FPS。原型的交错客户端数组在此驱动上更慢，未采用。原始记录见本机 build/batch-final.json；新旧 batch、hello、mesh 三组 BMP 各自逐字节相同。
+
+## 纯 Wang 边界检查
+
+在库根目录运行上述两条测试命令。`tests/source.test.wang` 自身也是 Wang，遍历 src，拒绝混入其他语言文件，检查包中没有新增依赖或构建钩子，并检查常见的外部宿主导入、控件越层绑定和非系统 DLL 调用。它按当前源码书写约定检查，不是语法解析器或安全沙箱。新增平台应同时评审新的 .wang 宿主、系统 API 清单与硬件实测，不能通过在工具脚本中生成宿主绕开检查。
+
+2026-12-12：新编译器下不加载插件，batch 示例在 RTX 5070 Ti 上重新回读，和修复前 BMP 的 SHA-256 均为 CA8047FFB191EA8D4D7DAD5051EC1F41E51992C632901DFF64CCE7DBC00F6A13。
+
+## 私有字族与图片区域
+
+Editor 在首次绘制前调用 `gui.typeface(v,"BlackEngine Sans")`，也可切到 `"BlackEngine Serif"`。请按 [字体说明](fonts/private/README.md) 将对应 TTF 和许可放在应用 fonts 目录。切换失败返回 false，调用方应检查返回值。私有模式按字形索引绘制，不链接系统替代字体。Hub 原版 Noto 与 System 选项是另一种策略。原生区域采样、平铺和字体切换可运行相邻 Editor 的 `pwsh -NoProfile -File verify-review.ps1` 验证（在 Editor 仓库根目录）。
+
+## 四角投影纹理批次（Windows x64）
+
+在同一个 `gui.begin` / `gui.present` 帧内使用。先准备好纹理和裁剪，`regions_begin` 与 `regions_end` 必须配对、不可嵌套。中途只提交同纹理的 `region`、`projective_region`、`projective_triangle`，不切换裁剪、不插入其他绘制或释放纹理。换图时先结束当前批次。例：
+
+```wang
+gui.origin(v,100,100);
+gui.clip(v,0,0,640,480);
+gui.regions_begin(v,t,true);
+let ok=gui.projective_region(v,t,0,0,t.width,t.height,
+    0.0,0.0,1.0, 400.0,100.0,2.0,
+    400.0,300.0,2.0, 0.0,400.0,1.0, 0xffffff,200);
+gui.regions_end(v);
+gui.clip(v,0,0,0,0);
+gui.origin(v,0,0);
+```
+
+- 前四个 `int64` 是纹理源像素的 left、top、width、height。后面四组 `(x,y,w)` 均为 `float64`，对应源左上、右上、右下、左下。目标使用已投影的面板局部物理像素，自动加一次原点；w 是每角正相机深度，**不是倒数**，正交或普通 UI 用 1.0。四角须构成凸四边形，可顺时针或逆时针。按 0–2 对角线分为两三角形，由 GPU 按各角 1/w 权重插值 UV。
+- 末尾两个 `int64` 分别是 `0xRRGGBB` 和 0–255 的不透明度，逐通道乘非预乘 RGBA 纹理，按提交顺序混合。w 不参与遮挡或排序，调用者负责相机近面处理。普通 `region` 不继承前一张的染色。批次结束恢复先前 GL 状态。
+- `regions_begin` 第三个参数 true 为点采样，false 为线性采样。UV 使用源矩形边缘，线性采样的图集需要在相邻区域间预留扩边。
+- `projective_region` 返回 `bool`。没有匹配批次、纹理无效、源越界或空、目标退化/非凸、颜色或不透明度越界、平移后的坐标绝对值超过 10¹²、w 不在 [10⁻¹², 10¹²] 或非有限数值均返回 false，不提交任何顶点；透明度为零的有效调用返回 true。
+
+独立探针创建自己的 4×4 测试纹理，要求窗口客户区至少 1920×1080，直接回读 GPU，逐点比对透视采样、镜像、平移、裁剪、叠色、透明度、线性过滤与无效提交，并检查 GL 状态：
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w run tests/projective_hwnd.wang
+& $w build-bin tests/projective_hwnd.wang --backend native --no-plugins -o build/projective
+& ./build/projective/wang-gui.exe
+```
+
+2026-12-13，Windows x64 / NVIDIA GeForce RTX 5070 Ti，客户区 1978×1144。解释器与 native 各通过 100 个透视采样点（其中 42 个与仿射结果不同）、18 个其他像素和 GL 状态断言。点采样与纯色要求逐通道完全一致；半透明混合及线性采样允许每通道误差 1。探针不依赖外部资源，不测动画求值或模型遮挡。
+
+### 自定义 UV 的透视三角形（Windows x64）
+
+`gui.projective_triangle` 在同一批次内按顺序绘制一个纹理三角形，与普通矩形和透视四边形共用采样、裁剪和非预乘透明混合。示例：
+
+```wang
+gui.regions_begin(v,t,true);
+let ok=gui.projective_triangle(v,t,0,0,t.width,t.height,
+    0.0,0.0,1.0,0.25,0.25,
+    480.0,0.0,2.0,1.0,0.25,
+    0.0,480.0,4.0,0.25,1.0,
+    0xffffff,255);
+gui.regions_end(v);
+```
+
+- 源矩形 `left,top,width,height` 与末尾 `rgb,alpha` 均为 `int64`，含义和范围同四边形。中间三组 `(x,y,w,u,v)` 均为 `float64`；已投影的 x、y 只加一次面板原点。w 是相机深度，不是倒数；GPU 按 1/w 插值纹理坐标，不做深度排序。
+- u、v 必须是 [0,1] 内的有限数，(0,0) 和 (1,1) 对应**所选源矩形**的左上与右下边缘，非整图、非纹素中心。精确取边或线性采样时注意图集扩边。允许固定 UV 和两种绕序；相邻三角形须复用相同的共享顶点坐标及深度，纹理连续时也复用 UV。
+- 返回 `bool`。投影面积为零、UV 无效，或违反四边形的批次、源矩形、坐标、深度、颜色、透明度限制时返回 false，不提交任何顶点。通过校验且透明度为零时返回 true，不绘制。
+
+独立探针使用 8×4 自建纹理，在至少 1920×1080 的客户区回读 GPU 像素。使用整数重心权重核对非仿射采样，逐点检查 438 组共享边及其左右邻点，并检查裁剪、半透明叠色、无效提交、普通矩形及线性采样。
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w run tests/projective_triangle_hwnd.wang
+& $w build-bin tests/projective_triangle_hwnd.wang --backend native --no-plugins -o build/projective-triangle
+& ./build/projective-triangle/wang-gui.exe
+```
+
+## Windows 视图启动与滚轮
+`gui.maximized_window(name,w,h)` 按工作区最大化启动，w/h 为还原尺寸。普通 `gui.window` 保留窗口模式。滚轮残量按窗口累计，失去焦点时清除。Editor 用 verify-maximized.ps1、tests/scene.ps1 验证窗口还原与高精度滚轮。
+
+## Windows 拖动消息（可选）
+
+拖动开始且调用方已取得鼠标捕获时调用 `gui.drag_samples(v,true)`。随后 `gui.poll(v)` 可返回本窗口的移动（`v.key==512`）和左键弹起（`v.key==514`）。两者的 `v.host.x`、`v.host.y` 是消息携带的有符号客户区物理像素，可为负；不重新查询系统光标，也不命中控件，`v.target` 为空。结束位置应使用 514 的坐标，而不是上次移动样点。组合键应由调用方在拖动开始时记录。
+
+默认关闭。松开、取消、失焦或丢失捕获时由调用方调用 `gui.drag_samples(v,false)` 并处理自己的捕获和重绘；本接口本身不捕获鼠标或改变系统输入状态。除 Windows 自身的移动合并外，每次 poll 最多合并 256 条连续、同 HWND 的移动，不越过按键、弹起或其他窗口消息。
+
+Windows x64 独立验证（只向测试窗口和它的隐藏子窗口投递消息，不移动系统鼠标）：
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w build-bin tests/drag_samples.wang --backend native --no-plugins -o build/drag-samples
+& ./build/drag-samples/wang-gui.exe
+```
+
+## 菜单悬停采样（Windows x64）
+
+无需分隔条。在每次绘制弹层时，于 `gui.begin(v)` 之后调用 `gui.hover_samples(v,true)`；每次 begin 都会清除上一帧的请求。关闭弹层后不再登记即可。同一窗口内该开关共享，`false` 取消被动采样，不取消分隔条光标。
+
+下一次 `gui.poll(v)` 后，仅在 `v.host.hover` 为真时读取 `v.host.hover_x`、`v.host.hover_y`，它们是该窗口移动消息的有符号客户区物理像素，不是点击坐标。采样不产生按键或点击，不强制重绘；控件按需设置 `v.dirty`。若同一次 poll 也有点击或键盘事件，优先处理该事件。拖动采样优先，暂停悬停。分隔条也可能启用此通道，只在控件可见时使用结果。下方 resize_hwnd 探针同时检查未注册分隔条的菜单。
+
+## 分隔条悬停光标（Windows x64）
+
+`gui.resize_zone(v,x,y,w,h,vertical)` 只提示可拖动方向，不增加命中区域。每次 `gui.begin` 都会清空上帧提示，在目标 `gui.hit` **之后**调用，弹层和遮罩的 `hit` 放在它们后面：
+
+```wang
+gui.hit(v,"ResizeLeft",left-1,56,6,bottom-56);
+gui.resize_zone(v,left-1,56,6,bottom-56,false);
+gui.hit(v,"ResizeDock",0,bottom-1,right,6);
+gui.resize_zone(v,0,bottom-1,right,6,true);
+```
+
+`vertical` 表示移动方向：`false` 左右移动，`true` 上下移动。后注册的重叠提示优先，后注册的普通命中区覆盖其下的提示；仅画矩形而不注册 `hit` 不会遮挡。处理本窗口下次 `WM_MOUSEMOVE` 时，使用消息的有符号客户区坐标，不查询桌面指针位置，不增加输入事件。开启 `drag_samples` 期间悬停提示暂停。未注册的应用不接管光标。
+
+独立验证仅向探针自身的窗口发消息，不移动鼠标：
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w build-bin tests/resize_hwnd.wang --backend native --no-plugins -o build/resize-probe
+& ./build/resize-probe/wang-gui.exe
+```
+
+## 可编程网格通道（Windows x64 / WGL）
+
+在窗口创建后、没有开放绘制批次时调用一次 `let shader=gui.mesh_shader(vertex,fragment);`。只传应用自带的可信 GLSL 1.20 源码，不拼接外部项目或用户输入。顶点着色器可以使用 `gl_Vertex`、`gl_ModelViewProjectionMatrix`、`gl_Color` 和已提交的 `gl_Normal`；没有新增 UV 流。空占位值 `gui.blank_shader()` 不需要窗口。**先检查 `shader.error`**：空串才可绑定，非空表示未初始化、没有当前上下文、驱动入口缺失、编译或链接失败，或已释放。编译和链接错误含阶段和至多 4095 字节的驱动日志，不自动替换为固定管线。
+
+```wang
+gui.begin_mesh(v);
+gui.begin_shader(shader,texture);
+gui.mesh_uniform(shader,"tint",1.0,0.5,0.75,1.0);
+gui.mesh(v,m,0xffffff,pos,12,normals,12,Ptr.Null(),0,3);
+gui.end_shader(shader);
+// 此处可继续普通 mesh，或开始下一组着色。
+gui.end_mesh();
+```
+
+- 每组必须配对且不可嵌套；在原窗口、原线程使用。保持已有深度与裁剪，结束时恢复程序、纹理单元与采样参数、模型视图、客户顶点数组与颜色状态。无需着色的 ID 绘制直接调用原 `mesh`。
+- `texture` 为借用的 `gui.Texture`，绑定至默认 `sampler2D` 单元 0，双向重复、缩放线性过滤，不翻转、不预乘、不做颜色空间转换。无图时传 `gui.blank()` 并让着色器跳过采样。结束前不得释放纹理。
+- `mesh_uniform` 只设置 `vec4`，四个 `float64` 必须为有限且可转为有限 float32。按程序缓存位置，未激活或不存在的名称忽略。值保留至下次设置，使用方需为每种材质写全所需参数。
+- 在组外、关闭窗口之前调用 `gui.release_shader(shader)`，可重复调用。纹理由拥有者单独释放。
+
+独立探针在自己的窗口创建测试纹理，检查上下文缺失、编译与链接失败、位置缓存、GL 状态、多次绑定、着色与普通网格深度、裁剪和 UI 回读：
+
+```powershell
+$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+& $w run tests/mesh_shader_hwnd.wang
+& $w build-bin tests/mesh_shader_hwnd.wang --backend native --no-plugins -o build/mesh-shader
+& ./build/mesh-shader/wang-gui.exe
+```
+
+2026-12-13 Windows x64 / NVIDIA GeForce RTX 5070 Ti，解释器与 native 各通过上述探针的 5 个像素断言、程序及纹理状态还原、浮点转换、错误和释放路径；库套件各 11/11，native 无 unsupported。已有 projective 探针两端仍通过，原生 mesh 示例的近处及 UI 像素仍为 FF50D698、FF9676FF。只验证了本机兼容上下文，不代表其他显卡或平台。

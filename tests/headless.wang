@@ -1,0 +1,19 @@
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+// No native handles or driver calls. HWND delivery is tested separately.
+pub fn view()->gui.Ui{
+    let p=Ptr.Null();
+    let host=new gpu.Host{hwnd:p,dc:p,rc:p,msg:p,rect:p,width:0,height:0,closed:false,
+        changed:false,code:513,input:"",x:12,y:20,wheel:0,wheel_remainder:0,drag_samples:false,
+        track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:p,ctrl:false,context_f10:false,context_apps:false,
+        matrix:p,font:p,font_file:"",typeface:"",text_dc:p,token:p,draw:p,begin:p,end:p,
+        color:p,uv:p,region_uv:p,project:p,tint:p,region_id:0,renderer:"",vertices:0,topology:0,batches:0};
+    let hits:List<gui.Hit> = List.New();
+    let zones:List<gui.ResizeZone> = List.New();
+    let labels:List<gui.Cached> = List.New();
+    return new gui.Ui{origin_x:0,origin_y:0,capture_path:"",host:host,hits:hits,zones:zones,sample_hover:false,labels:labels,
+        next:0,image:gpu.empty(),path:"",width:0,height:0,key:513,text:"",ctrl:false,wheel:0,
+        target:"save",close:false,dirty:false};
+}

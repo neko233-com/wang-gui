@@ -1,0 +1,142 @@
+// Stand-alone Windows GPU probe; all pixels come from this window's backbuffer.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
+
+// 8x4 BGRA, with a 2x2 color patch at (3,1) and one translucent swatch.
+fn atlas()->gui.Texture{
+    let p=Ptr.Alloc(128);
+    Ptr.CallVoid(gl("glGenTextures"),1,p);
+    let id=Ptr.LoadI32(p);
+    Assert(id!=0);
+    var i:int64=0;
+    while(i<128){Ptr.StoreI32(Ptr.Add(p,i),-1);i+=4;}
+    Ptr.StoreI32(Ptr.Add(p,44),0xffff0000);
+    Ptr.StoreI32(Ptr.Add(p,48),0xff00ff00);
+    Ptr.StoreI32(Ptr.Add(p,76),0xffffff00);
+    Ptr.StoreI32(Ptr.Add(p,80),0xff0000ff);
+    Ptr.StoreI32(Ptr.Add(p,124),0x8080c040);
+    Ptr.CallVoid(gl("glBindTexture"),3553,id);
+    Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,8,4,0,32993,5121,p);
+    Ptr.Free(p);
+    let img=new gpu.Image{id:id,w:8,h:4};
+    return new gui.Texture{image:img,width:8,height:4};
+}
+
+fn scene(v:gui.Ui,t:gui.Texture){
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0);
+    gui.origin(v,100,100);
+    gui.clip(v,0,0,980,640);
+    gui.regions_begin(v,t,true);
+    Assert(gui.projective_triangle(v,t,3,1,2,2,
+        0.0,0.0,1.0,0.25,0.25,480.0,0.0,2.0,1.0,0.25,
+        0.0,480.0,4.0,0.25,1.0,0xffffff,255));
+    Assert(gui.projective_region(v,t,0,0,1,1,540.0,0.0,1.0,1020.0,0.0,1.0,
+        1020.0,480.0,1.0,540.0,480.0,1.0,0xff0000,255));
+    // Opposite winding; the diagonal lies exactly on pixel centers.
+    Assert(gui.projective_triangle(v,t,0,0,1,1,
+        540.0,0.0,2.0,0.0,0.0,1020.0,0.0,4.0,1.0,0.0,
+        1020.0,480.0,8.0,1.0,1.0,0x0000ff,128));
+    Assert(gui.projective_triangle(v,t,0,0,1,1,
+        540.0,0.0,2.0,0.0,0.0,540.0,480.0,6.0,0.0,1.0,
+        1020.0,480.0,8.0,1.0,1.0,0x0000ff,128));
+    gui.region(v,t,0,0,1,1,540,380,50,100);
+    // No partial primitive may survive the invalid last UV.
+    Assert(!gui.projective_triangle(v,t,0,0,1,1,
+        0.0,500.0,1.0,0.0,0.0,200.0,500.0,1.0,1.0,0.0,
+        0.0,700.0,1.0,0.0,1.01,0xffffff,255));
+    Assert(gui.projective_triangle(v,t,0,0,1,1,
+        0.0,500.0,1.0,0.0,0.0,200.0,500.0,1.0,1.0,0.0,
+        0.0,700.0,1.0,0.0,1.0,0xffffff,0));
+    Assert(gui.projective_triangle(v,t,7,3,1,1,
+        230.0,500.0,1.0,0.0,0.0,550.0,500.0,1.0,1.0,0.0,
+        230.0,700.0,1.0,0.0,1.0,0x8040ff,128));
+    gui.regions_end(v);
+    gui.regions_begin(v,t,false);
+    Assert(gui.projective_triangle(v,t,3,1,2,2,
+        650.0,500.0,1.0,0.5,0.5,950.0,500.0,1.0,0.5,0.5,
+        650.0,700.0,1.0,0.5,0.5,0xffffff,255));
+    gui.regions_end(v);
+    AssertEq(v.host.region_id,0);
+    gui.box(v,965,520,30,30,0x77ccaa);
+    gui.clip(v,0,0,0,0);
+    gui.origin(v,0,0);
+}
+
+fn expect(v:gui.Ui,p:ptr,x:int64,y:int64,rgb:int64,tolerance:int64){
+    let q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
+    let r=Ptr.LoadU8(q);
+    let g=Ptr.LoadU8(Ptr.Add(q,1));
+    let b=Ptr.LoadU8(Ptr.Add(q,2));
+    if(Math.Iabs(r-rgb/65536)>tolerance || Math.Iabs(g-rgb/256%256)>tolerance || Math.Iabs(b-rgb%256)>tolerance){
+        Io.Println("pixel "+ToString(x)+","+ToString(y)+" expected="+ToString(rgb)+" actual="+ToString(r*65536+g*256+b));
+        Assert(false);
+    }
+}
+
+// Barycentric weights at pixel centers, scaled by 4/w. Local u is
+// 1/4 + 3/4 * B/(A+B+C), so the right texel wins iff 2B > A+C.
+fn perspective(v:gui.Ui,p:ptr){
+    var samples:int64=0;
+    var differences:int64=0;
+    var i:int64=0;
+    while(i<144){
+        let x=2*(15+i%12*40)+1;
+        let y=2*(15+i/12*40)+1;
+        let a=(960-x-y)*4;
+        let b=x*2;
+        let c=y;
+        let u=2*b-a-c;
+        let t=2*c-a-b;
+        if(a>0 && Math.Iabs(u)>20 && Math.Iabs(t)>20){
+            var rgb:int64=0xff0000;
+            if(u>0 && t>0){rgb=0x0000ff;}
+            else if(u>0){rgb=0x00ff00;}
+            else if(t>0){rgb=0xffff00;}
+            expect(v,p,100+x/2,100+y/2,rgb,0);
+            samples+=1;
+            if((u>0)!=(x>320) || (t>0)!=(y>320)){differences+=1;}
+        }
+        i+=1;
+    }
+    Assert(samples>=70 && differences>=15);
+    Io.Println("perspective="+ToString(samples)+" non-affine="+ToString(differences));
+}
+
+fn main(){
+    let v=gui.window("Wang GUI / Projective triangles",2000,1200);
+    gui.poll(v);
+    Io.Println("renderer="+v.host.renderer+" backbuffer="+ToString(v.width)+"x"+ToString(v.height));
+    Assert(v.width>=1920 && v.height>=1080);
+    let t=atlas();
+    scene(v,t);
+    let p=Ptr.Alloc(v.width*v.height*4);
+    Ptr.CallVoid(gl("glReadPixels"),0,0,v.width,v.height,6408,5121,p);
+    AssertEq(Ptr.CallI32(gl("glGetError")),0);
+    perspective(v,p);
+    var i:int64=1;
+    while(i<=438){
+        expect(v,p,639+i,100+i,0x7f0080,1);
+        expect(v,p,640+i,100+i,0x7f0080,1);
+        expect(v,p,641+i,100+i,0x7f0080,1);
+        i+=1;
+    }
+    expect(v,p,99,150,0,0);
+    expect(v,p,500,500,0,0);
+    expect(v,p,1080,400,0,0);
+    expect(v,p,665,510,0xffffff,0);
+    expect(v,p,150,650,0,0);
+    expect(v,p,350,739,0x100c10,1);
+    expect(v,p,350,740,0,0);
+    expect(v,p,800,650,0x808040,1);
+    expect(v,p,1079,630,0x77ccaa,0);
+    expect(v,p,1080,630,0,0);
+    Ptr.Free(p);
+    gui.present(v);
+    gui.release_texture(t);
+    gui.shutdown(v);
+    Io.Println("projective triangles: 438 edge triplets + 10 additional pixels PASS");
+}
