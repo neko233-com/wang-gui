@@ -1,0 +1,128 @@
+// Windows-only private GDI registration. Run from wang-gui, never ship this test.
+import "../src/windows.wang" as win;
+
+fn g(name: string) -> ptr { return Ptr.Resolve("gdi32.dll",name); }
+
+fn coverage(dc: ptr, chars: ptr, count: int64) {
+    let glyphs = Ptr.Alloc(count * 2);
+    // GGI_MARK_NONEXISTING_GLYPHS: a missing glyph must not be hidden by substitution.
+    let got = Ptr.CallI32(g("GetGlyphIndicesW"),dc,chars,count,glyphs,1);
+    Assert(got == count);
+    var i: int64 = 0;
+    var absent: int64 = 0;
+    while (i < count) {
+        let at = Ptr.Add(glyphs,i * 2);
+        let glyph = Ptr.LoadU8(at) + 256 * Ptr.LoadU8(Ptr.Add(at,1));
+        if (glyph == 65535 || glyph == 0) { absent = absent + 1; }
+        i = i + 1;
+    }
+    Ptr.Free(glyphs);
+    Io.Println("tested={count} absent={absent}");
+    Assert(absent == 0);
+}
+
+fn bilingual(dc: ptr) {
+    let ascii = Ptr.Alloc(192);
+    var i: int64 = 0;
+    while (i < 95) {
+        Ptr.StoreI32(Ptr.Add(ascii,2*i),i+32);
+        i = i+1;
+    }
+    coverage(dc,ascii,95);
+    Ptr.Free(ascii);
+
+    // GB 2312 levels 1 and 2: all 6,763 assigned Hanzi, excluding D7FA-D7FE.
+    let encoded = Ptr.Alloc(13528);
+    var row: int64 = 176;
+    var n: int64 = 0;
+    while (row <= 247) {
+        var col: int64 = 161;
+        while (col <= 254) {
+            if (row != 215 || col < 250) {
+                Ptr.StoreI32(Ptr.Add(encoded,2*n),row+col*256);
+                n = n+1;
+            }
+            col = col+1;
+        }
+        row = row+1;
+    }
+    Assert(n == 6763);
+    let han = Ptr.Alloc(2*n);
+    let converted = Ptr.CallI32(win.k("MultiByteToWideChar"),936,8,encoded,2*n,han,n);
+    Assert(converted == n);
+    coverage(dc,han,n);
+    Ptr.Free(han);
+    Ptr.Free(encoded);
+}
+
+fn digest(data: ptr, n: int64) -> string {
+    let algorithm=Ptr.Alloc(8);
+    let name=win.wide("SHA256");
+    Assert(Ptr.CallI32(Ptr.Resolve("bcrypt.dll","BCryptOpenAlgorithmProvider"),algorithm,name,0,0)==0);
+    Ptr.Free(name);
+    let provider=Ptr.LoadPtr(algorithm);
+    let hash=Ptr.Alloc(32);
+    Assert(Ptr.CallI32(Ptr.Resolve("bcrypt.dll","BCryptHash"),provider,0,0,data,n,hash,32)==0);
+    Assert(Ptr.CallI32(Ptr.Resolve("bcrypt.dll","BCryptCloseAlgorithmProvider"),provider,0)==0);
+    let hex="0123456789ABCDEF";
+    var i: int64=0;
+    var text="";
+    while(i<32){
+        let b=Ptr.LoadU8(Ptr.Add(hash,i));
+        text=text+hex.Substr((b/16) as int32,1)+hex.Substr((b%16) as int32,1);
+        i+=1;
+    }
+    Ptr.Free(hash);Ptr.Free(algorithm);
+    return text;
+}
+fn checksum(bytes:ptr,n:int64){
+    Assert(n%4==0);
+    var sum:int64=0;
+    var i:int64=0;
+    while(i<n){
+        let b=Ptr.Add(bytes,i);
+        sum=(sum+Ptr.LoadU8(b)*16777216+Ptr.LoadU8(Ptr.Add(b,1))*65536+Ptr.LoadU8(Ptr.Add(b,2))*256+Ptr.LoadU8(Ptr.Add(b,3)))%4294967296;
+        i+=4;
+    }
+    Io.Println("sfnt checksum="+ToString(sum));
+    Assert(sum==0xB1B0AFBA);
+}
+
+fn verify(relative:string,family:string){
+    let input=win.wide(relative);
+    let file=Ptr.Alloc(65536);
+    let size=Ptr.CallI32(win.k("GetFullPathNameW"),input,32768,file,0);
+    Assert(size>0 && size<32768);
+    Ptr.Free(input);
+    Assert(Ptr.CallI32(g("AddFontResourceExW"),file,16,0)>0);
+    let dc=Ptr.CallPtr(g("CreateCompatibleDC"),0);
+    Assert(!Ptr.IsNull(dc));
+    let name=win.wide(family);
+    let face=Ptr.CallPtr(g("CreateFontW"),-18,0,0,0,400,0,0,0,1,0,0,4,0,name);
+    Ptr.Free(name);
+    Assert(!Ptr.IsNull(face));
+    let old=Ptr.CallPtr(g("SelectObject"),dc,face);
+    let actual=Ptr.Alloc(256);
+    Assert(Ptr.CallI32(g("GetTextFaceW"),dc,128,actual)>0);
+    let selected=win.utf8(actual);
+    Ptr.Free(actual);
+    Io.Println(selected);
+    Assert(selected==family);
+    bilingual(dc);
+    let len=Ptr.CallI32(g("GetFontData"),dc,0,0,0,0);
+    Assert(len>1000000 && len<=33554432);
+    let data=Ptr.Alloc(len);
+    Assert(Ptr.CallI32(g("GetFontData"),dc,0,0,data,len)==len);
+    Io.Println(family+":"+digest(data,len));
+    checksum(data,len);
+    Ptr.Free(data);
+    Ptr.CallPtr(g("SelectObject"),dc,old);
+    Ptr.CallI32(g("DeleteObject"),face);
+    Ptr.CallI32(g("DeleteDC"),dc);
+    Assert(Ptr.CallI32(g("RemoveFontResourceExW"),file,16,0)!=0);
+    Ptr.Free(file);
+}
+fn main(){
+    verify("fonts/private/NotoSansSC-Regular.ttf","BlackEngine Sans");
+    verify("fonts/private/NotoSerifSC-Regular.ttf","BlackEngine Serif");
+}

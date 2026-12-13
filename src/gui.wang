@@ -1,0 +1,358 @@
+// Wang GUI: immediate views, retained GPU text textures and spatial event routing.
+// This is the only import used by layout code. A port replaces the host module.
+import "windows.wang" as gpu;
+@version("1")
+
+pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
+pub class ResizeZone { area:Hit; depth:int32; vertical:bool; }
+pub class Cached { text:string; fg:int64; bg:int64; image:gpu.Image; }
+pub class Ui {
+    origin_x:int64;
+    origin_y:int64;
+    capture_path:string;
+    host:gpu.Host;
+    hits:List<Hit>;
+    zones:List<ResizeZone>;
+    sample_hover:bool;
+    labels:List<Cached>;
+    next:int64;
+    image:gpu.Image;
+    path:string;
+    width:int64;
+    height:int64;
+    key:int64;
+    text:string;
+    ctrl:bool;
+    wheel:int64;
+    target:string;
+    close:bool;
+    dirty:bool;
+}
+pub fn window(name:string,w:int64,h:int64)->Ui {return create_window(name,w,h,false);}
+pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return create_window(name,w,h,true);}
+fn create_window(name:string,w:int64,h:int64,maximized:bool)->Ui {
+    let items:List<Hit> = List.New();
+    let zones:List<ResizeZone> = List.New();
+    let cache:List<Cached> = List.New();
+    return new Ui{origin_x:0,origin_y:0,capture_path:"",host:gpu.open_mode(name,w,h,maximized),hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+}
+// Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
+// and region registration translate. Mouse events stay in client space.
+pub fn origin(v:Ui,x:int64,y:int64){
+    v.origin_x=x;
+    v.origin_y=y;
+}
+pub fn shutdown(v:Ui){
+    gpu.flush(v.host);
+    gpu.dispose(v.image);
+    var i:int32=0;
+    while(i<v.labels.Len()){gpu.dispose(v.labels.Get(i).image);i+=1;}
+    gpu.close(v.host);
+}
+// Opt in only while the caller owns the drag. This does not take capture.
+pub fn drag_samples(v:Ui,enabled:bool){
+    v.host.drag_samples=enabled;
+}
+// Passive opt-in for this frame. Read host.hover after poll, not host.x/y.
+pub fn hover_samples(v:Ui,enabled:bool){
+    v.sample_hover=enabled;
+}
+// Register after the corresponding hit. Hover does not add a click target.
+pub fn resize_zone(v:Ui,x:int64,y:int64,w:int64,h:int64,vertical:bool){
+    if(w<=0 || h<=0){return;}
+    let area=new Hit{id:"",x:x+v.origin_x,y:y+v.origin_y,w:w,h:h};
+    v.zones.Push(new ResizeZone{area:area,depth:v.hits.Len(),vertical:vertical});
+}
+fn contains(r:Hit,x:int64,y:int64)->bool{
+    return x>=r.x && x<r.x+r.w && y>=r.y && y<r.y+r.h;
+}
+// Direction of motion: 0 ordinary, 1 horizontal, 2 vertical. Only hits
+// registered after the topmost matching zone can obscure it.
+pub fn resize_hint(zones:List<ResizeZone>,hits:List<Hit>,x:int64,y:int64)->int64{
+    var i:int32=zones.Len()-1;
+    while(i>=0){
+        let z=zones.Get(i);
+        if(contains(z.area,x,y)){
+            var j:int32=hits.Len()-1;
+            while(j>=z.depth){
+                if(contains(hits.Get(j),x,y)){return 0;}
+                j-=1;
+            }
+            if(z.vertical){return 2;}
+            return 1;
+        }
+        i-=1;
+    }
+    return 0;
+}
+pub fn poll(v:Ui){
+    poll_shift_alt(v,0);
+}
+pub fn poll_shift_alt(v:Ui,letter:int64){
+    let win=v.host;
+    let resize=v.zones.Len()>0 || !Ptr.IsNull(win.resize_cursor);
+    win.track_hover=v.sample_hover || resize;
+    gpu.poll_shift_alt(win,letter);
+    if(resize && win.hover && !win.closed){
+        var hint:int64=0;
+        if(v.width==win.width && v.height==win.height && win.hover_x>=0 && win.hover_y>=0 && win.hover_x<v.width && win.hover_y<v.height){
+            hint=resize_hint(v.zones,v.hits,win.hover_x,win.hover_y);
+        }
+        gpu.resize_cursor(win,hint);
+    }
+    v.width=win.width;
+    v.height=win.height;
+    v.close=win.closed;
+    v.key=win.code;
+    v.ctrl=win.ctrl;
+    v.text=win.input;
+    v.wheel=win.wheel;
+    v.target="";
+    if(win.changed){v.dirty=true;}
+    if(win.code==513 || win.code==522 || win.code==516 || win.code==519){
+        var i:int32=v.hits.Len()-1;
+        while(i>=0){
+            let r=v.hits.Get(i);
+            if(contains(r,win.x,win.y)){
+                v.target=r.id;
+                return;
+            }
+            i-=1;
+        }
+    }
+}
+pub fn begin(v:Ui){
+    origin(v,0,0);
+    gpu.begin_frame(v.host);
+    v.sample_hover=false;
+    v.hits.Clear();
+    v.zones.Clear();
+}
+pub fn present(v:Ui){
+    origin(v,0,0);
+    if(v.capture_path!=""){
+        if(!gpu.capture(v.host,v.capture_path)){gpu.fail("Frame capture failed");}
+        v.capture_path="";
+    }
+    gpu.present(v.host);v.dirty=false;
+}
+pub fn copy(text:string)->bool{return gpu.copy(text);}
+pub fn paste()->string{return gpu.paste();}
+pub fn guard(v:Ui,dirty:bool){gpu.guard(v.host,dirty);}
+pub fn box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64){
+    if(w>0 && h>0){gpu.quad(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb);}
+}
+pub fn tri(v:Ui,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
+    let dx=v.origin_x;let dy=v.origin_y;
+    gpu.triangle(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb);
+}
+pub fn line(v:Ui,x:int64,y:int64,a:int64,b:int64,rgb:int64){
+    let dx=v.origin_x;let dy=v.origin_y;
+    gpu.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
+}
+pub fn clip(v:Ui,x:int64,y:int64,w:int64,h:int64){gpu.clip(v.host,x+v.origin_x,y+v.origin_y,w,h);}
+pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
+    if(w<=0 || s.Len()==0){return;}
+    var i:int32=0;
+    while(i<v.labels.Len()){
+        let item=v.labels.Get(i);
+        if(item.fg==fg && item.bg==bg && item.image.w==w && item.text==s){
+            gpu.blit(v.host,item.image,x+v.origin_x,y+v.origin_y,w,24);
+            return;
+        }
+        i+=1;
+    }
+    let img=gpu.label(v.host,s,w,fg,bg);
+    let slot=new Cached{text:s,fg:fg,bg:bg,image:img};
+    if(v.labels.Len()<320){v.labels.Push(slot);}
+    else{
+        let index=v.next as int32;
+        gpu.dispose(v.labels.Get(index).image);
+        v.labels.Set(index,slot);
+        v.next=(v.next+1)%320;
+    }
+    gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,24);
+}
+pub fn hit(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64){
+    v.hits.Push(new Hit{id:id,x:x+v.origin_x,y:y+v.origin_y,w:w,h:h});
+}
+pub fn button(v:Ui,id:string,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
+    box(v,x,y,w,30,bg);
+    label(v,x+9,y+3,w-16,s,fg,bg);
+    hit(v,id,x,y,w,30);
+}
+pub fn picture(v:Ui,path:string,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(v.path!=path){
+        gpu.flush(v.host);
+        gpu.dispose(v.image);
+        v.image=gpu.png(path);
+        v.path=path;
+    }
+    let img=v.image;
+    if(img.id==0){return false;}
+    var tw=w;
+    var th=h;
+    if(w*img.h>h*img.w){tw=h*img.w/img.h;}
+    else {th=w*img.h/img.w;}
+    gpu.blit(v.host,img,x+v.origin_x+(w-tw)/2,y+v.origin_y+(h-th)/2,tw,th);
+    return true;
+}
+
+// Virtual list: keep indices only. Row creation and drawing scale with the
+// viewport, never the total item count. Filtering happens only on query edits.
+pub class Search {
+    active:int64;
+    query:string;
+    index:List<int64>;
+    first:int64;
+    selected:int64;
+}
+pub fn search()->Search {
+    let ids:List<int64> = List.New();
+    return new Search{active:-1,query:"",index:ids,first:0,selected:0};
+}
+pub fn filter(data:Search,labels:List<string>,q:string){
+    data.query=q;
+    data.index.Clear();
+    data.first=0;
+    data.selected=0;
+    var i:int32=0;
+    let pattern=q.ToLower();
+    while(i<labels.Len()){
+        if(pattern=="" || labels.Get(i).ToLower().IndexOf(pattern)>=0){
+            if(data.active==i){data.selected=data.index.Len();data.first=data.selected;}
+            data.index.Push(i as int64);
+        }
+        i+=1;
+    }
+}
+// Selecting an underlying item and moving keyboard focus are separate.
+// A hidden selection survives a temporary filter. No eager row construction.
+pub fn select_index(data:Search,index:int64,rows:int64)->bool{
+    var i:int32=0;
+    while(i<data.index.Len()){
+        if(data.index.Get(i)==index){
+            data.active=index;
+            data.selected=i;
+            scroll(data,rows,0);
+            return true;
+        }
+        i+=1;
+    }
+    return false;
+}
+pub fn scroll(data:Search,rows:int64,offset:int64){
+    if(rows<1){return;}
+    data.selected+=offset;
+    if(data.selected>=data.index.Len()){data.selected=data.index.Len()-1;}
+    if(data.selected<0){data.selected=0;}
+    if(data.selected>=data.first+rows){data.first=data.selected-rows+1;}
+    if(data.selected<data.first){data.first=data.selected;}
+    if(data.first+rows>data.index.Len()){data.first=Math.Imax(0,data.index.Len()-rows);}
+}
+pub fn list(v:Ui,data:Search,labels:List<string>,x:int64,y:int64,w:int64,rows:int64){
+    if(rows<=0 || w<=12){return;}
+    scroll(data,rows,0);
+    box(v,x-3,y-3,w+6,rows*32+48,0x7964ff);
+    box(v,x,y,w,rows*32+42,0x252631);
+    var hint=data.query+"|";
+    if(data.query==""){hint="输入关键词筛选    ↑ ↓   Enter 选择   Esc 返回";}
+    button(v,"search",x+5,y+5,w-10,hint,0xe2ddff,0x15161b);
+    var i:int64=0;
+    while(i<rows && data.first+i<data.index.Len()){
+        let j=data.first+i;
+        let ix=data.index.Get(j as int32);
+        var bg:int64=0x252631;
+        if(j==data.selected){bg=0x4a3f85;}
+        else if(ix==data.active){bg=0x344d50;}
+        button(v,"pick"+ToString(ix),x+5,y+40+i*32,w-10,labels.Get(ix as int32),0xf0f0ff,bg);
+        i+=1;
+    }
+    let n=data.index.Len();
+    if(n==0){label(v,x+14,y+48,w-22,"没有匹配项",0xbdbecc,0x252631);}
+    if(n>rows){box(v,x+w-5,y+40+rows*32*data.first/n,3,rows*32*rows/n,0xb3a3ff);}
+}
+
+pub fn to_utf16(s:string)->ptr{return gpu.wide(s);}
+pub fn from_utf16(p:ptr)->string{return gpu.utf8(p);}
+pub fn icon(v:Ui,path:string){gpu.icon(v.host,path);}
+
+
+// Trusted borrowed buffers: validate spans, finite floats and indices
+// against vertex count before passing any data to the native backend.
+pub fn begin_mesh(v:Ui){gpu.begin_mesh(v.host);}
+pub fn mesh(v:Ui,m:ptr,rgb:int64,pos:ptr,stride:int64,normal:ptr,normal_stride:int64,indices:ptr,code:int64,count:int64){
+    Assert(!Ptr.IsNull(m) && !Ptr.IsNull(pos) && stride>=12 && count>0 && count%3==0);
+    Assert(Ptr.IsNull(normal) || normal_stride>=12);
+    Assert(Ptr.IsNull(indices) || code==5121 || code==5123 || code==5125);
+    gpu.mesh(v.host,m,rgb,pos,stride,normal,normal_stride,indices,code,count);
+}
+pub fn end_mesh(){gpu.end_mesh();}
+
+pub class Texture { image:gpu.Image; width:int64; height:int64; }
+pub fn blank()->Texture{return new Texture{image:gpu.empty(),width:0,height:0};}
+pub fn texture(path:string)->Texture{
+    let img=gpu.png(path);
+    return new Texture{image:img,width:img.w,height:img.h};
+}
+pub fn release_texture(t:Texture){gpu.dispose(t.image);t.width=0;t.height=0;}
+pub fn regions_begin(v:Ui,t:Texture,point:bool){gpu.regions_begin(v.host,t.image,point);}
+pub fn region(v:Ui,t:Texture,s:int64,y0:int64,a:int64,b:int64,x:int64,y:int64,w:int64,h:int64){
+    gpu.region(v.host,t.image,s,y0,a,b,x+v.origin_x,y+v.origin_y,w,h);
+}
+// Destination corners follow the source TL, TR, BR, BL. Supply already
+// projected pixels and positive camera depth (unit depth for orthographic).
+pub fn projective_region(v:Ui,t:Texture,left:int64,top:int64,width:int64,height:int64,
+    x0:float64,y0:float64,w0:float64,x1:float64,y1:float64,w1:float64,
+    x2:float64,y2:float64,w2:float64,x3:float64,y3:float64,w3:float64,
+    rgb:int64,alpha:int64)->bool{
+    let dx=v.origin_x as float64;
+    let dy=v.origin_y as float64;
+    return gpu.projective_region(v.host,t.image,left,top,width,height,
+        x0+dx,y0+dy,w0,x1+dx,y1+dy,w1,x2+dx,y2+dy,w2,x3+dx,y3+dy,w3,rgb,alpha);
+}
+// UVs are relative to the source rectangle, independent of the view origin.
+pub fn projective_triangle(v:Ui,t:Texture,left:int64,top:int64,width:int64,height:int64,
+    ax:float64,ay:float64,aw:float64,au:float64,av:float64,
+    bx:float64,by:float64,bw:float64,bu:float64,bv:float64,
+    cx:float64,cy:float64,cw:float64,cu:float64,cv:float64,
+    rgb:int64,alpha:int64)->bool{
+    let dx=v.origin_x as float64;
+    let dy=v.origin_y as float64;
+    return gpu.projective_triangle(v.host,t.image,left,top,width,height,
+        ax+dx,ay+dy,aw,au,av,bx+dx,by+dy,bw,bu,bv,cx+dx,cy+dy,cw,cu,cv,rgb,alpha);
+}
+pub fn regions_end(v:Ui){gpu.regions_end(v.host);}
+
+pub fn typeface(v:Ui,family:string)->bool{
+    if(v.host.typeface==family){return true;}
+    gpu.flush(v.host);
+    if(!gpu.typeface(v.host,family)){return false;}
+    var i:int32=0;
+    while(i<v.labels.Len()){gpu.dispose(v.labels.Get(i).image);i+=1;}
+    v.labels.Clear();v.next=0;v.dirty=true;
+    return true;
+}
+
+// Only use application-owned shader source with a live current context.
+// Pair inside begin_mesh/end_mesh; blank() means no sampleable image.
+pub class MeshShader { program:gpu.Program; error:string; }
+pub fn blank_shader()->MeshShader{
+    let p=gpu.empty_program();
+    return new MeshShader{program:p,error:p.error};
+}
+pub fn mesh_shader(vertex:string,fragment:string)->MeshShader{
+    let p=gpu.mesh_program(vertex,fragment);
+    return new MeshShader{program:p,error:p.error};
+}
+pub fn begin_shader(shader:MeshShader,texture:Texture){
+    gpu.begin_program(shader.program,texture.image);
+}
+pub fn mesh_uniform(shader:MeshShader,name:string,x:float64,y:float64,z:float64,w:float64){
+    gpu.uniform4(shader.program,name,x,y,z,w);
+}
+pub fn end_shader(shader:MeshShader){gpu.end_program(shader.program);}
+pub fn release_shader(shader:MeshShader){
+    gpu.dispose_program(shader.program);
+    shader.error=shader.program.error;
+}

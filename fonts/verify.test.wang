@@ -1,0 +1,106 @@
+// Windows-only private GDI registration. Run from wang-gui, never ship this test.
+import "../src/windows.wang" as win;
+
+fn g(name: string) -> ptr { return Ptr.Resolve("gdi32.dll",name); }
+
+fn coverage(dc: ptr, chars: ptr, count: int64) {
+    let glyphs = Ptr.Alloc(count * 2);
+    // GGI_MARK_NONEXISTING_GLYPHS: a missing glyph must not be hidden by substitution.
+    let got = Ptr.CallI32(g("GetGlyphIndicesW"),dc,chars,count,glyphs,1);
+    Assert(got == count);
+    var i: int64 = 0;
+    var absent: int64 = 0;
+    while (i < count) {
+        let at = Ptr.Add(glyphs,i * 2);
+        let glyph = Ptr.LoadU8(at) + 256 * Ptr.LoadU8(Ptr.Add(at,1));
+        if (glyph == 65535 || glyph == 0) { absent = absent + 1; }
+        i = i + 1;
+    }
+    Ptr.Free(glyphs);
+    Io.Println("tested={count} absent={absent}");
+    Assert(absent == 0);
+}
+
+fn bilingual(dc: ptr) {
+    let ascii = Ptr.Alloc(192);
+    var i: int64 = 0;
+    while (i < 95) {
+        Ptr.StoreI32(Ptr.Add(ascii,2*i),i+32);
+        i = i+1;
+    }
+    coverage(dc,ascii,95);
+    Ptr.Free(ascii);
+
+    // GB 2312 levels 1 and 2: all 6,763 assigned Hanzi, excluding D7FA-D7FE.
+    let encoded = Ptr.Alloc(13528);
+    var row: int64 = 176;
+    var n: int64 = 0;
+    while (row <= 247) {
+        var col: int64 = 161;
+        while (col <= 254) {
+            if (row != 215 || col < 250) {
+                Ptr.StoreI32(Ptr.Add(encoded,2*n),row+col*256);
+                n = n+1;
+            }
+            col = col+1;
+        }
+        row = row+1;
+    }
+    Assert(n == 6763);
+    let han = Ptr.Alloc(2*n);
+    let converted = Ptr.CallI32(win.k("MultiByteToWideChar"),936,8,encoded,2*n,han,n);
+    Assert(converted == n);
+    coverage(dc,han,n);
+    Ptr.Free(han);
+    Ptr.Free(encoded);
+}
+
+fn check(path: string, family: string, adjustment: int64, glyphCount: int64) {
+    let relative = win.wide(path);
+    let file = Ptr.Alloc(65536);
+    let size = Ptr.CallI32(win.k("GetFullPathNameW"),relative,32768,file,0);
+    Assert(size > 0 && size < 32768);
+    Ptr.Free(relative);
+    let faces = Ptr.CallI32(g("AddFontResourceExW"),file,16,0);
+    Io.Println("registered={faces}");
+    Assert(faces > 0);
+    let dc = Ptr.CallPtr(g("CreateCompatibleDC"),0);
+    Assert(!Ptr.IsNull(dc));
+    let name = win.wide(family);
+    let font = Ptr.CallPtr(g("CreateFontW"),-18,0,0,0,400,0,0,0,1,0,0,4,0,name);
+    Assert(!Ptr.IsNull(font));
+    let old = Ptr.CallPtr(g("SelectObject"),dc,font);
+    let buf = Ptr.Alloc(256);
+    Assert(Ptr.CallI32(g("GetTextFaceW"),dc,128,buf) > 0);
+    let actual = win.utf8(buf);
+    Io.Println(actual);
+    Assert(actual == family);
+    // Check the selected face's sfnt head.checkSumAdjustment, not just the name.
+    Assert(Ptr.CallI32(g("GetFontData"),dc,0x64616568,8,buf,4) == 4);
+    let value = Ptr.LoadU8(buf)*16777216 + Ptr.LoadU8(Ptr.Add(buf,1))*65536 + Ptr.LoadU8(Ptr.Add(buf,2))*256 + Ptr.LoadU8(Ptr.Add(buf,3));
+    Io.Println("adjustment={value}");
+    if (value == adjustment) {
+        Io.Println("selected bundled static face");
+        Assert(Ptr.CallI32(g("GetFontData"),dc,0x7078616d,4,buf,2) == 2);
+        Assert(Ptr.LoadU8(buf)*256 + Ptr.LoadU8(Ptr.Add(buf,1)) == glyphCount);
+    } else {
+        // Windows may already provide a same-name variable family. Make it
+        // explicit instead of claiming the tested file was selected.
+        Assert(Ptr.CallI32(g("GetFontData"),dc,0x72617666,0,buf,4) == 4);
+        Io.Println("selected same-name variable face, not bundled file");
+    }
+    bilingual(dc);
+    Ptr.Free(buf);
+    Ptr.Free(name);
+    Ptr.CallPtr(g("SelectObject"),dc,old);
+    Assert(Ptr.CallI32(g("DeleteObject"),font) != 0);
+    Assert(Ptr.CallI32(g("DeleteDC"),dc) != 0);
+    Assert(Ptr.CallI32(g("RemoveFontResourceExW"),file,16,0) != 0);
+    Ptr.Free(file);
+}
+
+@test
+fn private_bilingual_ttf() {
+    check("fonts/NotoSansSC-Regular.ttf","Noto Sans SC",2667027122,30898);
+    check("fonts/NotoSerifSC-Regular.ttf","Noto Serif SC",1685406965,30920);
+}

@@ -1,0 +1,18 @@
+[
+  {
+    "family": "BlackEngine Sans",
+    "file": "NotoSansSC-Regular.ttf",
+    "original": "D45F67F0A7C0CA3F256950777CE6A61CC7CE5F9696D02900CBBAAC25F8AA7D16",
+    "sha256": "B588243E3FB6CB21D94F52374C6314F088AA44EB876402E954FAAB3C93443947",
+    "adjustment": 659678452,
+    "license": "OFL-NotoSansSC.txt"
+  },
+  {
+    "family": "BlackEngine Serif",
+    "file": "NotoSerifSC-Regular.ttf",
+    "original": "C358A69DE3DF5F423A8946A7B03E3126FB6BA116F1130A463455B4E39E1F0742",
+    "sha256": "B01A51A6BE0933BBACC563F22251AC7FA6C27F072D63CB3E68B8DD35686CA334",
+    "adjustment": 1951501217,
+    "license": "OFL-NotoSerifSC.txt"
+  }
+]
