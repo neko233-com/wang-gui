@@ -2,7 +2,7 @@
 
 纯 Wang 库，唯一实现目录 src/。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；Windows 系统 ABI 在 src/windows.wang，用 Ptr 动态调用。其他平台未验证不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
 
-PowerShell 7；用相邻 Wang release CLI 执行 README 检查，含解释器和 --native；渲染改动必须通过独立窗口验证真实 GPU 回读。按授权分模块推送独立分支并通过 PR 合入 main，不推送生成目录和用户数据。
+PowerShell 7；用相邻 Wang release CLI 执行 README 检查，含解释器和 --native；渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
 
 - tests/source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
 

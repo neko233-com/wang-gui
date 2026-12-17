@@ -4,14 +4,14 @@
 
 ## 使用
 
-在应用的 `wang.toml` 中声明 Git 依赖，运行 `wang get .` 并保存生成的 `wang.lock`。需要升级时再显式执行 `wang get --update .`，核对提交后复验。
+在应用的 `wang.toml` 中固定发布标签。首次安装运行 `wang get --update .`，核对 `wang.lock` 内的标签和提交后，将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。升级时改用新标签，显式更新并复验。已发布标签保持不变。
 
 ```toml
 [dependencies]
-gui = { git = "https://github.com/neko233-com/wang-gui", branch = "main" }
+gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.1.0" }
 ```
 
-应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。当前示例运行一个窗口，统一使用物理像素。
+应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。v0.1.0 的 Windows 宿主按单窗口使用，统一使用物理像素。同线程多窗口的消息分派和 OpenGL 上下文隔离仍待验证。
 
 - `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
 - `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
