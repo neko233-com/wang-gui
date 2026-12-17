@@ -1,5 +1,7 @@
 # wang-gui
 
+本库公开维护。只将本库的通用源码、许可资产、示例、规格和验证资料发布到 `neko233-com/wang-gui` 的 `main`。推送前核对公开远端、默认分支与授权，验收后发布新版本标签。已发布标签不移动。
+
 纯 Wang 库，唯一实现目录 src/。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；Windows 系统 ABI 在 src/windows.wang，用 Ptr 动态调用。其他平台未验证不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
 
 PowerShell 7；用相邻 Wang release CLI 执行 README 检查，含解释器和 --native；渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。

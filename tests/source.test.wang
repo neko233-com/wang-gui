@@ -42,6 +42,7 @@ fn wang_source(path: string, text: string) -> bool {
                 line != "import \"tracks.wang\" as tr;" &&
                 line != "import \"text_flow.wang\" as tf;" &&
                 line != "import \"virtual_list.wang\" as vl;" &&
+                line != "import \"dock.wang\" as dk;" &&
                 line != "import \"retained.wang\" as rt;") {return false;}
         }
         if (line.StartsWith("extern ") || line.StartsWith("pub extern ")) {

@@ -27,6 +27,8 @@ pub fn fail(msg:string) {
     Ptr.CallVoid(k("ExitProcess"),2);
 }
 pub class Host {
+    stream:ptr;
+    current:ptr;
     hwnd:ptr;
     dc:ptr;
     rc:ptr;
@@ -77,12 +79,17 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     let inst=Ptr.CallPtr(k("GetModuleHandleW"),0);
     let name=wide("WangGpuDesktop");
     let wc=Ptr.Alloc(72);
-    Ptr.StoreI32(wc,32);
-    Ptr.StorePtr(Ptr.Add(wc,8),u("DefWindowProcW"));
-    Ptr.StorePtr(Ptr.Add(wc,24),inst);
-    Ptr.StorePtr(Ptr.Add(wc,40),Ptr.CallPtr(u("LoadCursorW"),0,32512));
-    Ptr.StorePtr(Ptr.Add(wc,64),name);
-    if(Ptr.CallI32(u("RegisterClassW"),wc)==0){fail("RegisterClassW failed");}
+    // CS_OWNDC. Reuse only our own class, including after the last view closes.
+    if(Ptr.CallI32(u("GetClassInfoW"),inst,name,wc)==0){
+        Ptr.StoreI32(wc,32);
+        Ptr.StorePtr(Ptr.Add(wc,8),u("DefWindowProcW"));
+        Ptr.StorePtr(Ptr.Add(wc,24),inst);
+        Ptr.StorePtr(Ptr.Add(wc,40),Ptr.CallPtr(u("LoadCursorW"),0,32512));
+        Ptr.StorePtr(Ptr.Add(wc,64),name);
+        if(Ptr.CallI32(u("RegisterClassW"),wc)==0){fail("RegisterClassW failed");}
+    }else if(Ptr.LoadPtr(Ptr.Add(wc,8))!=u("DefWindowProcW") || Ptr.LoadI32(wc)!=32){
+        fail("Window class collision");
+    }
     let caption=wide(title);
     var style:int64=114229248;
     if(maximized){style+=16777216;}
@@ -121,7 +128,7 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdiplusStartup"),token,config,0);
     Ptr.Free(config);
     let host=new Host{hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
-        context_f10:false,context_apps:false,
+        stream:Ptr.Alloc(49152),current:gl("wglGetCurrentContext"),context_f10:false,context_apps:false,
         region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,renderer:renderer,vertices:0,topology:0,batches:0};
 
     if(maximized){
@@ -133,19 +140,62 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     return host;
 }
 
+pub fn activate(win:Host)->bool{
+    if(Ptr.IsNull(win.rc)){return false;}
+    if(Ptr.CallPtr(win.current)==win.rc){return true;}
+    return Ptr.CallI32(gl("wglMakeCurrent"),win.dc,win.rc)!=0;
+}
+fn bind_view(win:Host){
+    if(!activate(win)){fail("WGL window context unavailable");}
+}
+pub fn move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(win.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
+    if(Ptr.CallI32(u("SetWindowPos"),win.hwnd,0,x,y,w,h,20)==0){return false;}
+    win.changed=true;return true;
+}
+pub fn has_capture(win:Host)->bool{
+    return !Ptr.IsNull(win.hwnd) && Ptr.CallPtr(u("GetCapture"))==win.hwnd;
+}
+pub fn capture_pointer(win:Host)->bool{
+    if(win.closed){return false;}
+    Ptr.CallPtr(u("SetCapture"),win.hwnd);
+    win.drag_samples=has_capture(win);
+    return win.drag_samples;
+}
+pub fn release_pointer(win:Host){
+    if(has_capture(win)){Ptr.CallI32(u("ReleaseCapture"));}
+    win.drag_samples=false;
+}
+pub fn screen_point(win:Host,x:int64,y:int64)->bool{
+    if(win.closed){return false;}
+    Ptr.StoreI32(win.rect,x);Ptr.StoreI32(Ptr.Add(win.rect,4),y);
+    return Ptr.CallI32(u("ClientToScreen"),win.hwnd,win.rect)!=0;
+}
+pub fn over_window(win:Host,sx:int64,sy:int64)->bool{
+    if(win.closed){return false;}
+    let p=win.rect;
+    Ptr.StoreI32(p,sx);Ptr.StoreI32(Ptr.Add(p,4),sy);
+    let top=Ptr.CallPtr(u("WindowFromPoint"),Ptr.LoadI64(p));
+    if(top!=win.hwnd && Ptr.CallI32(u("IsChild"),win.hwnd,top)==0){return false;}
+    return Ptr.CallI32(u("ScreenToClient"),win.hwnd,p)!=0;
+}
 pub fn close(host:Host) {
+    if(Ptr.IsNull(host.rc)){return;}
+    release_pointer(host);
     Ptr.CallVoid(Ptr.Resolve("gdiplus.dll","GdiplusShutdown"),Ptr.LoadI64(host.token));
     Ptr.CallI32(g("DeleteDC"),host.text_dc);
     Ptr.CallI32(g("DeleteObject"),host.font);
     unload(host.font_file);
-    Ptr.CallI32(gl("wglMakeCurrent"),0,0);
-    Ptr.CallI32(gl("wglDeleteContext"),host.rc);
+    if(Ptr.CallPtr(host.current)==host.rc){Ptr.CallI32(gl("wglMakeCurrent"),0,0);}
+    if(Ptr.CallI32(gl("wglDeleteContext"),host.rc)==0){fail("WGL context release failed");}
     Ptr.CallI32(u("ReleaseDC"),host.hwnd,host.dc);
     Ptr.CallI32(u("DestroyWindow"),host.hwnd);
     Ptr.Free(host.token);
     Ptr.Free(host.rect);
     Ptr.Free(host.matrix);
     Ptr.Free(host.msg);
+    Ptr.Free(host.stream);
+    host.closed=true;host.rc=Ptr.Null();host.hwnd=Ptr.Null();host.dc=Ptr.Null();
 }
 
 fn signed_word(msg:ptr,offset:int64)->int64{
@@ -185,13 +235,21 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
     let peek=u("PeekMessageW");
     let shortcuts=letter>=65 && letter<=90;
     var moves:int32=0;
-    while(Ptr.CallI32(peek,msg,0,0,0,1)!=0){
+    if(win.closed || Ptr.CallI32(u("IsWindow"),win.hwnd)==0){win.closed=true;return;}
+    while(Ptr.CallI32(peek,msg,win.hwnd,0,0,1)!=0){
         let kind=Ptr.LoadI32(Ptr.Add(msg,8));
         let wp=Ptr.LoadI32(Ptr.Add(msg,16));
         if(kind==32800 && wp>=0 && wp<=2 && Ptr.CallI32(u("IsChild"),win.hwnd,Ptr.LoadPtr(Ptr.Add(msg,24)))!=0){win.code=32800+wp;break;}
-        if(kind==18 || kind==16){win.closed=true;return;}
+        if(kind==18 || (kind==16 && Ptr.LoadPtr(msg)==win.hwnd)){win.closed=true;return;}
+        if(kind==16){
+            Ptr.CallI64(u("DispatchMessageW"),msg);
+            continue;
+        }
         if(kind==15 || kind==5 || kind==7){win.changed=true;}
-        if(kind==8 || kind==31){win.wheel_remainder=0;}
+        if(kind==8 || kind==31){
+            win.wheel_remainder=0;
+            if(Ptr.LoadPtr(msg)==win.hwnd && has_capture(win)){release_pointer(win);}
+        }
         // Fold idle motion into one hover sample without consuming the
         // message, touching input coordinates, or waking a redraw.
         if(win.track_hover && !win.drag_samples){
@@ -208,13 +266,17 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
             win.y=signed_word(msg,26);
             win.code=kind;
             // Windows normally coalesces mouse motion. For posted bursts
-            // inspect only the next unfiltered event, never skip Up/Escape.
+            // inspect the next event for this window or its children. An
+            // unrelated thread window cannot indefinitely block coalescing.
             moves+=1;
-            if(kind==512 && moves<256 && Ptr.CallI32(peek,msg,0,0,0,0)!=0 &&
+            if(kind==512 && moves<256 && Ptr.CallI32(peek,msg,win.hwnd,0,0,0)!=0 &&
                 Ptr.LoadI32(Ptr.Add(msg,8))==512 && Ptr.LoadPtr(msg)==win.hwnd){continue;}
             break;
         }
         if(kind==513 || kind==522 || kind==516 || kind==517 || kind==519){
+            // MK_CONTROL belongs to the pointer message, independently of
+            // keyboard traffic sent to this or any other window.
+            win.ctrl=Ptr.LoadU8(Ptr.Add(msg,16))/8%2==1;
             if(kind==522){
                 var delta=Ptr.LoadU8(Ptr.Add(msg,18))+256*Ptr.LoadU8(Ptr.Add(msg,19));
                 if(delta>32767){delta-=65536;}
@@ -231,8 +293,8 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
                 win.x=Ptr.LoadI32(win.rect);
                 win.y=Ptr.LoadI32(Ptr.Add(win.rect,4));
             }else{
-                win.x=Ptr.LoadI32(Ptr.Add(msg,24))%65536;
-                win.y=Ptr.LoadI32(Ptr.Add(msg,26))%65536;
+                win.x=signed_word(msg,24);
+                win.y=signed_word(msg,26);
             }
             win.code=kind;
             break;
@@ -296,6 +358,7 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
 }
 
 pub fn begin_frame(win:Host) {
+    bind_view(win);
     AssertEq(win.vertices,0);
     win.batches=0;
     let m=win.matrix;
@@ -320,49 +383,45 @@ fn color(win:Host,rgb:int64){
     // glColor3ub reads only the low byte of each Win64 integer argument.
     Ptr.CallVoid(win.color,rgb/65536,rgb/256,rgb);
 }
-// The OpenGL compatibility driver owns the stream. Only color and vertex
-// commands may run inside a batch. Never sort or split a primitive.
+// One bounded interleaved stream per window. Never leave a GL primitive
+// open between solid draws, so another window can bind its DC at any time.
 pub fn flush(win:Host){
+    bind_view(win);
     if(win.vertices==0){return;}
-    Ptr.CallVoid(win.end);
-    win.vertices=0;
-    win.topology=0;
-    win.batches+=1;
+    Ptr.CallVoid(gl("glPushClientAttrib"),2);
+    Ptr.CallVoid(gl("glEnableClientState"),32884);
+    Ptr.CallVoid(gl("glEnableClientState"),32886);
+    Ptr.CallVoid(gl("glVertexPointer"),2,5124,12,win.stream);
+    Ptr.CallVoid(gl("glColorPointer"),4,5121,12,Ptr.Add(win.stream,8));
+    Ptr.CallVoid(gl("glDrawArrays"),win.topology,0,win.vertices);
+    Ptr.CallVoid(gl("glPopClientAttrib"));
+    // A color array leaves GL_CURRENT_COLOR unspecified. Match immediate
+    // mode so a subsequent shader or sprite pass saves the actual tail color.
+    Ptr.CallVoid(gl("glColor4ubv"),Ptr.Add(win.stream,win.vertices*12-4));
+    win.vertices=0;win.topology=0;win.batches+=1;
 }
-fn open_run(win:Host,mode:int64){
-    flush(win);
-    Ptr.CallVoid(win.begin,mode);
-    win.topology=mode;
+fn reserve(win:Host,mode:int64,n:int64)->ptr{
+    if(Ptr.IsNull(win.rc)){fail("draw after window shutdown");}
+    if(win.vertices>0 && (win.topology!=mode || win.vertices+n>4096)){flush(win);}
+    let p=Ptr.Add(win.stream,win.vertices*12);
+    win.topology=mode;win.vertices+=n;
+    return p;
+}
+fn vertex(p:ptr,x:int64,y:int64,rgba:int64){
+    Ptr.StoreI32(p,x);Ptr.StoreI32(Ptr.Add(p,4),y);Ptr.StoreI32(Ptr.Add(p,8),rgba);
 }
 pub fn quad(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64) {
-    let count=win.vertices;
-    if(win.topology!=7 || count>4092){open_run(win,7);win.vertices=4;}
-    else{win.vertices=count+4;}
-    let draw=win.draw;
-    color(win,rgb);
-    Ptr.CallVoid(draw,x,y);
-    Ptr.CallVoid(draw,x+w,y);
-    Ptr.CallVoid(draw,x+w,y+h);
-    Ptr.CallVoid(draw,x,y+h);
+    let p=reserve(win,7,4);let c=bgr(rgb)+0xff000000;
+    vertex(p,x,y,c);vertex(Ptr.Add(p,12),x+w,y,c);
+    vertex(Ptr.Add(p,24),x+w,y+h,c);vertex(Ptr.Add(p,36),x,y+h,c);
 }
 pub fn triangle(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
-    let count=win.vertices;
-    if(win.topology!=4 || count>4093){open_run(win,4);win.vertices=3;}
-    else{win.vertices=count+3;}
-    let draw=win.draw;
-    color(win,rgb);
-    Ptr.CallVoid(draw,x,y);
-    Ptr.CallVoid(draw,a,b);
-    Ptr.CallVoid(draw,c,d);
+    let p=reserve(win,4,3);let rgba=bgr(rgb)+0xff000000;
+    vertex(p,x,y,rgba);vertex(Ptr.Add(p,12),a,b,rgba);vertex(Ptr.Add(p,24),c,d,rgba);
 }
 pub fn line(win:Host,x:int64,y:int64,a:int64,b:int64,rgb:int64){
-    let count=win.vertices;
-    if(win.topology!=1 || count>4094){open_run(win,1);win.vertices=2;}
-    else{win.vertices=count+2;}
-    let draw=win.draw;
-    color(win,rgb);
-    Ptr.CallVoid(draw,x,y);
-    Ptr.CallVoid(draw,a,b);
+    let p=reserve(win,1,2);let c=bgr(rgb)+0xff000000;
+    vertex(p,x,y,c);vertex(Ptr.Add(p,12),a,b,c);
 }
 pub fn clip(win:Host,x:int64,y:int64,w:int64,h:int64){
     flush(win);
@@ -370,19 +429,30 @@ pub fn clip(win:Host,x:int64,y:int64,w:int64,h:int64){
     Ptr.CallVoid(gl("glEnable"),3089);
     Ptr.CallVoid(gl("glScissor"),x,win.height-y-h,w,h);
 }
+// An OpenGL name is only meaningful inside its originating context.
+pub fn context()->ptr{return Ptr.CallPtr(gl("wglGetCurrentContext"));}
+fn require_owner(owner:ptr){
+    if(Ptr.IsNull(owner) || context()!=owner){fail("Resource belongs to a different WGL context");}
+}
 // A DIB is used only as a glyph rasterizer. GPU textures, triangles,
 // clipping, viewport compositing and the final swapchain stay in OpenGL.
-pub class Image { id:int64; w:int64; h:int64; }
-pub fn empty()->Image{return new Image{id:0,w:0,h:0};}
+pub class Image { id:int64; w:int64; h:int64; owner:ptr; }
+pub fn empty()->Image{return new Image{id:0,w:0,h:0,owner:Ptr.Null()};}
+pub fn owns(win:Host,img:Image)->bool{
+    return img.id!=0 && !Ptr.IsNull(win.rc) && img.owner==win.rc;
+}
 pub fn dispose(img:Image){
     if(img.id==0){return;}
+    require_owner(img.owner);
     let handle=Ptr.Alloc(4);
     Ptr.StoreI32(handle,img.id);
     Ptr.CallVoid(gl("glDeleteTextures"),1,handle);
     Ptr.Free(handle);
-    img.id=0;
+    img.id=0;img.owner=Ptr.Null();
 }
 fn upload(bits:ptr,w:int64,h:int64)->Image {
+    let rc=context();
+    if(Ptr.IsNull(rc)){fail("Texture upload requires a current WGL context");}
     let tex=Ptr.Alloc(4);
     Ptr.CallVoid(gl("glGenTextures"),1,tex);
     let id=Ptr.LoadI32(tex);
@@ -391,10 +461,11 @@ fn upload(bits:ptr,w:int64,h:int64)->Image {
     Ptr.CallVoid(gl("glTexParameteri"),3553,10241,9729);
     Ptr.CallVoid(gl("glTexParameteri"),3553,10240,9729);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,w,h,0,32993,5121,bits);
-    return new Image{id:id,w:w,h:h};
+    return new Image{id:id,w:w,h:h,owner:rc};
 }
 pub fn blit(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64){
     if(img.id==0){return;}
+    if(!owns(win,img)){fail("Image belongs to another window");}
     flush(win);
     Ptr.CallVoid(gl("glEnable"),3553);
     Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
@@ -584,6 +655,7 @@ pub fn end_mesh(){
 pub fn regions_begin(win:Host,img:Image,point:bool){
     AssertEq(win.region_id,0);
     if(img.id==0){return;}
+    if(!owns(win,img)){fail("Region texture belongs to another window");}
     flush(win);
     win.region_id=img.id;
     Ptr.CallVoid(gl("glPushAttrib"),0x46001); // texture, enable, color buffer, current
@@ -602,7 +674,7 @@ pub fn regions_begin(win:Host,img:Image,point:bool){
     Ptr.CallVoid(win.begin,4);
 }
 fn valid_region(win:Host,img:Image,s:int64,t:int64,a:int64,b:int64)->bool{
-    return img.id!=0 && img.id==win.region_id && img.w>0 && img.h>0 &&
+    return img.id!=0 && img.id==win.region_id && img.owner==win.rc && img.w>0 && img.h>0 &&
         s>=0 && t>=0 && a>0 && b>0 && s<=img.w-a && t<=img.h-b;
 }
 fn texcoord(win:Host,s:float64,t:float64){
@@ -809,6 +881,7 @@ fn private_text(dc:ptr,text:ptr,rect:ptr,width:int64){
 // GLSL compatibility programs belong to the current WGL context. Do not
 // resolve driver functions at library load time or share across contexts.
 pub class Program {
+    owner:ptr;
     id:int64;
     error:string;
     active:bool;
@@ -823,7 +896,7 @@ pub class Program {
 }
 pub fn empty_program()->Program{
     let locations:Map<string,int64> = Map.New();
-    return new Program{id:0,error:"not initialized",active:false,previous:0,scratch:Ptr.Null(),
+    return new Program{owner:Ptr.Null(),id:0,error:"not initialized",active:false,previous:0,scratch:Ptr.Null(),
         bind:Ptr.Null(),destroy:Ptr.Null(),unit:Ptr.Null(),location:Ptr.Null(),upload:Ptr.Null(),locations:locations};
 }
 
@@ -885,6 +958,7 @@ fn link_stages(s:Program,vert:int64,frag:int64){
 pub fn dispose_program(s:Program){
     Assert(!s.active);
     if(s.id!=0){
+        require_owner(s.owner);
         Ptr.CallVoid(s.destroy,s.id);
         s.id=0;
         let empty:Map<string,int64> = Map.New();
@@ -895,7 +969,8 @@ pub fn dispose_program(s:Program){
 }
 pub fn mesh_program(vertex:string,fragment:string)->Program{
     let s=empty_program();
-    if(Ptr.IsNull(Ptr.CallPtr(gl("wglGetCurrentContext")))){
+    s.owner=context();
+    if(Ptr.IsNull(s.owner)){
         s.error="no current WGL context";
         return s;
     }
@@ -941,6 +1016,7 @@ fn float_bits(tmp:ptr,value:float64)->int64{
 }
 pub fn uniform4(s:Program,name:string,x:float64,y:float64,z:float64,w:float64){
     Assert(s.active);
+    require_owner(s.owner);
     var loc:int64=0;
     if(s.locations.Has(name)){loc=s.locations.Get(name);}
     else{
@@ -961,6 +1037,8 @@ pub fn uniform4(s:Program,name:string,x:float64,y:float64,z:float64,w:float64){
 
 pub fn begin_program(s:Program,img:Image){
     Assert(s.id!=0 && !s.active);
+    require_owner(s.owner);
+    if(img.id!=0){require_owner(img.owner);}
     Ptr.CallVoid(gl("glGetIntegerv"),0x8b8d,s.scratch); // GL_CURRENT_PROGRAM
     s.previous=Ptr.LoadI32(s.scratch);
     Ptr.CallVoid(gl("glPushMatrix")); // modelview in a mesh pass
@@ -981,6 +1059,7 @@ pub fn begin_program(s:Program,img:Image){
 }
 pub fn end_program(s:Program){
     Assert(s.active);
+    require_owner(s.owner);
     Ptr.CallVoid(s.bind,s.previous);
     Ptr.CallVoid(gl("glPopAttrib"));
     Ptr.CallVoid(gl("glPopAttrib"));

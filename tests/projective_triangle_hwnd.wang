@@ -1,6 +1,7 @@
 // Stand-alone Windows GPU probe; all pixels come from this window's backbuffer.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
+import "probe_window.wang" as probe;
 @version("1")
 
 fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
@@ -21,7 +22,7 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,8,4,0,32993,5121,p);
     Ptr.Free(p);
-    let img=new gpu.Image{id:id,w:8,h:4};
+    let img=new gpu.Image{id:id,w:8,h:4,owner:gpu.context()};
     return new gui.Texture{image:img,width:8,height:4};
 }
 
@@ -108,6 +109,7 @@ fn perspective(v:gui.Ui,p:ptr){
 
 fn main(){
     let v=gui.window("Wang GUI / Projective triangles",2000,1200);
+    probe.full_hd(v);
     gui.poll(v);
     Io.Println("renderer="+v.host.renderer+" backbuffer="+ToString(v.width)+"x"+ToString(v.height));
     Assert(v.width>=1920 && v.height>=1080);

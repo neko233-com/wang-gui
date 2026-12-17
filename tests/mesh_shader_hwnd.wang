@@ -34,7 +34,7 @@ fn swatches()->gui.Texture{
     Ptr.StoreI32(Ptr.Add(p,4),0x4000e040);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,2,2,0,6408,5121,p);
     Ptr.Free(p);
-    let img=new gpu.Image{id:id,w:2,h:2};
+    let img=new gpu.Image{id:id,w:2,h:2,owner:gpu.context()};
     return new gui.Texture{image:img,width:2,height:2};
 }
 fn expect(v:gui.Ui,x:int64,y:int64,rgb:int64){

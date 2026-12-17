@@ -1,0 +1,152 @@
+// Native end-to-end probe for the example. Only post to HWNDs we created.
+// Arguments are distinct BMP paths for the workspace and detached Samples.
+import "../examples/docking.wang" as studio;
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+import "../src/dock.wang" as dk;
+@version("1")
+
+fn sample(s:studio.Studio,v:gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
+    Assert(x>= -32768 && x<32768 && y>= -32768 && y<32768);
+    var bits=(x+65536)%65536+((y+65536)%65536)*65536;
+    if(kind==256){bits=1;}
+    Assert(!v.close && !Ptr.IsNull(v.host.hwnd));
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),v.host.hwnd,kind,wp,bits)!=0);
+    // Capture changes can enqueue another motion. Deliver it through the
+    // actual example loop, never consume or replay the sample out of band.
+    var i:int32=0;
+    while(i<32){
+        Assert(studio.frame(s));
+        if(v.key!=512 || (kind==512 && v.host.x==x && v.host.y==y)){break;}
+        i+=1;
+    }
+    if(kind==256){AssertEq(v.key,wp);return;}
+    AssertEq(v.key,kind);
+    AssertEq(v.host.x,x);AssertEq(v.host.y,y);
+}
+
+fn group(s:studio.Studio,id:int64)->dk.Node{
+    let handle=dk.group(s.tree,id);
+    Assert(dk.valid(s.tree,handle));
+    return dk.node(s.tree,handle);
+}
+
+fn splitter_cancel(s:studio.Studio,v:gui.Ui){
+    let root=dk.node(s.tree,dk.root(s.tree,1));
+    let before=root.ratio;
+    let x=root.sx+root.sw/2;let y=root.sy+root.sh/2;
+    sample(s,v,513,1,x,y);
+    Assert(s.split==root.id && gui.has_capture(v));
+    sample(s,v,512,1,x+46,y);
+    Assert(root.ratio>before);
+    sample(s,v,256,27,0,0);
+    Assert(s.split==0 && s.source==0 && !gui.has_capture(v));
+    AssertEq(root.ratio,before);
+}
+
+fn reorder(s:studio.Studio,v:gui.Ui){
+    let n=group(s,4);
+    AssertEq(n.tabs.Get(0),4);AssertEq(n.tabs.Get(1),5);
+    let x=n.x;let y=n.y+17;
+    sample(s,v,513,1,x+175,y);
+    Assert(s.drag.active && s.drag.panel==5 && !s.drag.whole);
+    sample(s,v,512,1,x+50,y);
+    AssertEq(s.drag.window,1);
+    sample(s,v,514,0,x+50,y);
+    Assert(!s.drag.active && !gui.has_capture(v));
+    AssertEq(n.tabs.Get(0),5);AssertEq(n.tabs.Get(1),4);
+}
+
+fn detach(s:studio.Studio,a:gui.Ui,whole:bool)->gui.Ui{
+    let n=group(s,4);
+    let tab=n.tabs.Get(0);
+    var buttons:int64=1;
+    if(whole){buttons=9;}
+    sample(s,a,513,buttons,n.x+52,n.y+18);
+    Assert(s.drag.active && s.drag.panel==tab && s.drag.whole==whole);
+    sample(s,a,512,buttons,a.width+110,108);
+    Assert(s.drag.moved && s.drag.window==0);
+    AssertEq(s.windows.Len(),1);
+    sample(s,a,514,0,a.width+110,108);
+    Assert(!s.drag.active && !gui.has_capture(a));
+    AssertEq(s.windows.Len(),2);
+    let f=s.windows.Get(1);
+    let b=f.v;
+    Assert(b.host.hwnd!=a.host.hwnd && b.host.rc!=a.host.rc);
+    AssertEq(dk.owner(s.tree,5),f.id);
+    if(whole){AssertEq(dk.owner(s.tree,4),f.id);}
+    else{AssertEq(dk.owner(s.tree,4),1);}
+    // Leave the main window's leftmost group exposed for a return drag.
+    Assert(gui.move_window(b,450,65,640,470));
+    Assert(studio.frame(s));
+    Assert(!b.close && b.width>320 && b.height>200);
+    return b;
+}
+
+fn return_to_edge(s:studio.Studio,a:gui.Ui,b:gui.Ui){
+    let old=b.host.hwnd;
+    let dst=group(s,1);
+    let p=Ptr.Alloc(8);
+    Ptr.StoreI32(p,dst.x+5);Ptr.StoreI32(Ptr.Add(p,4),dst.y+dst.h/2);
+    Assert(Ptr.CallI32(gpu.u("ClientToScreen"),a.host.hwnd,p)!=0);
+    Assert(Ptr.CallI32(gpu.u("ScreenToClient"),old,p)!=0);
+    let x=Ptr.LoadI32(p);let y=Ptr.LoadI32(Ptr.Add(p,4));
+    Ptr.Free(p);
+    Assert(x<0);
+    sample(s,b,513,1,46,17);
+    Assert(s.drag.active && s.drag.panel==5);
+    sample(s,b,512,1,x,y);
+    Assert(s.drag.window==1 && s.drag.target==1 && s.drag.zone=="left");
+    sample(s,b,514,0,x,y);
+    AssertEq(s.windows.Len(),1);
+    Assert(b.close && Ptr.CallI32(gpu.u("IsWindow"),old)==0);
+    AssertEq(dk.owner(s.tree,5),1);
+    let left=group(s,5);let right=group(s,1);
+    Assert(left.parent==right.parent && left.id!=right.id);
+    AssertEq(left.x+left.w+s.tree.gap,right.x);
+    Assert(left.parent!=dk.root(s.tree,1));
+}
+
+fn merge_tabs(s:studio.Studio,a:gui.Ui){
+    let src=group(s,5);let dst=group(s,4);
+    sample(s,a,513,1,src.x+40,src.y+17);
+    let x=dst.x+dst.w/2;let y=dst.y+dst.h/2;
+    sample(s,a,512,1,x,y);
+    Assert(s.drag.window==1 && s.drag.target==4 && s.drag.zone=="center");
+    sample(s,a,514,0,x,y);
+    AssertEq(dk.group(s.tree,4),dk.group(s.tree,5));
+    AssertEq(group(s,4).tabs.Len(),2);
+}
+
+fn main(){
+    let args=Os.Args();
+    AssertEq(args.Len(),2);Assert(args.Get(0)!=args.Get(1));
+    let s=studio.workspace();
+    let a=s.windows.Get(0).v;
+    Assert(gui.move_window(a,24,30,1080,710));
+    Assert(studio.frame(s));
+    Assert(a.width>800 && a.height>480);
+    splitter_cancel(s,a);
+    reorder(s,a);
+    let b=detach(s,a,false);
+    a.capture_path=args.Get(0);b.capture_path=args.Get(1);
+    a.dirty=true;b.dirty=true;
+    Assert(studio.frame(s));
+    Assert(a.capture_path=="" && b.capture_path=="" && !a.dirty && !b.dirty);
+    return_to_edge(s,a,b);
+    merge_tabs(s,a);
+    let c=detach(s,a,true);
+    let old=c.host.hwnd;
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),old,16,0,0)!=0);
+    Assert(studio.frame(s));
+    Assert(c.close && Ptr.CallI32(gpu.u("IsWindow"),old)==0);
+    AssertEq(s.windows.Len(),1);
+    AssertEq(dk.group(s.tree,4),dk.group(s.tree,5));
+    var i:int64=1;
+    while(i<=5){AssertEq(dk.owner(s.tree,i),1);i+=1;}
+    let cursor=s.cursor;
+    sample(s,a,256,39,0,0);
+    AssertEq(s.cursor,cursor+1);
+    gui.shutdown(a);
+    Io.Println("PASS studio splitter cancel, reorder, detach, nested return, merge, Ctrl group and close recovery");
+}

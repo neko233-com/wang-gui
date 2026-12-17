@@ -7,6 +7,7 @@ import "events.wang" as ev;
 import "tracks.wang" as tr;
 import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
+import "dock.wang" as dk;
 @version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -49,11 +50,102 @@ pub fn origin(v:Ui,x:int64,y:int64){
     v.origin_x=x;
     v.origin_y=y;
 }
+pub fn activate(v:Ui)->bool{return gpu.activate(v.host);}
+pub fn move_window(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
+    return gpu.move_window(v.host,x,y,w,h);
+}
+pub fn capture_pointer(v:Ui)->bool{return gpu.capture_pointer(v.host);}
+pub fn release_pointer(v:Ui){gpu.release_pointer(v.host);}
+pub fn has_capture(v:Ui)->bool{return gpu.has_capture(v.host);}
+pub fn dock_create()->dk.Tree{return dk.create();}
+pub fn dock_valid(t:dk.Tree,id:int64)->bool{return dk.valid(t,id);}
+pub fn dock_node(t:dk.Tree,id:int64)->dk.Node{return dk.node(t,id);}
+pub fn dock_root(t:dk.Tree,window:int64)->int64{return dk.root(t,window);}
+pub fn dock_group(t:dk.Tree,panel:int64)->int64{return dk.group(t,panel);}
+pub fn dock_owner(t:dk.Tree,panel:int64)->int64{return dk.owner(t,panel);}
+pub fn dock_add(t:dk.Tree,window:int64,panel:int64)->bool{return dk.add(t,window,panel);}
+pub fn dock_select(t:dk.Tree,panel:int64)->bool{return dk.select(t,panel);}
+pub fn dock_reorder(t:dk.Tree,panel:int64,index:int64)->bool{return dk.reorder(t,panel,index);}
+pub fn dock_remove(t:dk.Tree,panel:int64)->bool{return dk.remove(t,panel);}
+pub fn dock_detach(t:dk.Tree,panel:int64,newWindow:int64,whole:bool)->bool{return dk.detach(t,panel,newWindow,whole);}
+pub fn dock_move(t:dk.Tree,panel:int64,targetPanel:int64,zone:string,whole:bool)->bool{return dk.move(t,panel,targetPanel,zone,whole);}
+pub fn dock_layout(t:dk.Tree,window:int64,w:int64,h:int64)->bool{return dk.layout(t,window,w,h);}
+pub fn dock_hit(t:dk.Tree,window:int64,x:int64,y:int64)->int64{return dk.hit(t,window,x,y);}
+pub fn dock_splitter(t:dk.Tree,window:int64,x:int64,y:int64)->int64{return dk.splitter(t,window,x,y);}
+pub fn dock_resize(t:dk.Tree,splitId:int64,x:int64,y:int64)->bool{return dk.resize(t,splitId,x,y);}
+pub fn dock_probe(t:dk.Tree,window:int64,x:int64,y:int64)->bool{return dk.probe(t,window,x,y);}
+pub fn dock_save(t:dk.Tree)->string{return dk.save(t);}
+pub fn dock_restore(t:dk.Tree,text:string)->bool{return dk.restore(t,text);}
+
+// One session per pointer. Screen coordinates always come from the message,
+// including the final release. Do not sample a later global cursor position.
+pub class DockDrag {
+    source:ptr; panel:int64; whole:bool; active:bool; moved:bool; up:bool;
+    startX:int64; startY:int64; screenX:int64; screenY:int64;
+    window:int64; x:int64; y:int64; target:int64; zone:string;
+}
+pub fn dock_drag()->DockDrag{
+    return new DockDrag{source:Ptr.Null(),panel:0,whole:false,active:false,moved:false,up:false,
+        startX:0,startY:0,screenX:0,screenY:0,window:0,x:0,y:0,target:0,zone:""};
+}
+pub fn drag_start(d:DockDrag,v:Ui,panel:int64,whole:bool)->bool{
+    if(d.active || panel<=0 || v.close || !capture_pointer(v)){return false;}
+    d.source=v.host.hwnd;d.panel=panel;d.whole=whole;
+    d.active=true;d.moved=false;d.up=false;d.window=0;
+    d.startX=v.host.x;d.startY=v.host.y;d.target=0;d.zone="";
+    return true;
+}
+pub fn drag_cancel(d:DockDrag,v:Ui){
+    if(!d.active || d.source!=v.host.hwnd){return;}
+    if(!d.up){release_pointer(v);}
+    d.active=false;d.up=false;d.moved=false;d.window=0;d.target=0;d.zone="";
+}
+pub fn drag_update(d:DockDrag,v:Ui)->bool{
+    if(!d.active || d.source!=v.host.hwnd || d.up){return false;}
+    if(v.close || v.key==27 || !has_capture(v)){drag_cancel(d,v);return false;}
+    if(v.key!=512 && v.key!=514){return false;}
+    let x=v.host.x;let y=v.host.y;
+    if(!d.moved && x>d.startX-4 && x<d.startX+4 && y>d.startY-4 && y<d.startY+4){
+        if(v.key==514){drag_cancel(d,v);}
+        return false;
+    }
+    if(!gpu.screen_point(v.host,x,y)){drag_cancel(d,v);return false;}
+    d.screenX=Ptr.LoadI32(v.host.rect);d.screenY=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
+    d.moved=true;d.up=v.key==514;d.window=0;d.target=0;d.zone="";
+    if(d.up){release_pointer(v);}
+    return true;
+}
+pub fn drag_over(d:DockDrag,t:dk.Tree,v:Ui,window:int64)->bool{
+    if(!d.active || !d.moved || window<=0 || v.close ||
+        !gpu.over_window(v.host,d.screenX,d.screenY)){return false;}
+    d.window=-1;
+    d.x=Ptr.LoadI32(v.host.rect);d.y=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
+    if(d.x<0 || d.y<0 || d.x>=v.width || d.y>=v.height){return false;}
+    if(dk.root(t,window)==0){
+        t.target=0;t.zone="center";t.x=0;t.y=0;t.w=v.width;t.h=v.height;
+    }else if(!dk.probe(t,window,d.x,d.y)){return false;}
+    d.window=window;d.target=t.target;d.zone=t.zone;
+    return true;
+}
+pub fn drag_drop(d:DockDrag,t:dk.Tree,newWindow:int64)->bool{
+    if(!d.active || !d.up){return false;}
+    d.active=false;
+    if(d.window<0){return false;}
+    if(d.window==0){return dk.detach(t,d.panel,newWindow,d.whole);}
+    if(d.target==0){return dk.detach(t,d.panel,d.window,d.whole);}
+    if(dk.owner(t,d.target)!=d.window){return false;}
+    return dk.move(t,d.panel,d.target,d.zone,d.whole);
+}
 pub fn shutdown(v:Ui){
-    gpu.flush(v.host);
-    gpu.dispose(v.image);
-    var i:int32=0;
-    while(i<v.labels.Len()){gpu.dispose(v.labels.Get(i).image);i+=1;}
+    // The system may already have destroyed the HWND during a native
+    // close. Never delete its GL names on another window's current DC.
+    if(activate(v)){
+        gpu.flush(v.host);
+        gpu.dispose(v.image);
+        var i:int32=0;
+        while(i<v.labels.Len()){gpu.dispose(v.labels.Get(i).image);i+=1;}
+    }
+    v.labels.Clear();v.close=true;
     gpu.close(v.host);
 }
 // Opt in only while the caller owns the drag. This does not take capture.
@@ -98,6 +190,7 @@ pub fn poll(v:Ui){
 }
 pub fn poll_shift_alt(v:Ui,letter:int64){
     let win=v.host;
+    if(win.closed){v.close=true;return;}
     let resize=v.zones.Len()>0 || !Ptr.IsNull(win.resize_cursor);
     win.track_hover=v.sample_hover || resize;
     gpu.poll_shift_alt(win,letter);
@@ -445,6 +538,17 @@ pub fn texture(path:string)->Texture{
     return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture(t:Texture){gpu.dispose(t.image);t.width=0;t.height=0;}
+pub fn owns_texture(v:Ui,t:Texture)->bool{return gpu.owns(v.host,t.image);}
+pub fn texture_for(v:Ui,path:string)->Texture{
+    gpu.flush(v.host);
+    return texture(path);
+}
+pub fn release_texture_for(v:Ui,t:Texture)->bool{
+    if(t.image.id==0){return true;}
+    if(!owns_texture(v,t)){return false;}
+    gpu.flush(v.host);
+    release_texture(t);return true;
+}
 pub fn regions_begin(v:Ui,t:Texture,point:bool){gpu.regions_begin(v.host,t.image,point);}
 pub fn region(v:Ui,t:Texture,s:int64,y0:int64,a:int64,b:int64,x:int64,y:int64,w:int64,h:int64){
     gpu.region(v.host,t.image,s,y0,a,b,x+v.origin_x,y+v.origin_y,w,h);

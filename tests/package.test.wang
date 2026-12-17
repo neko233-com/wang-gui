@@ -3,6 +3,18 @@ import "../src/gui.wang" as gui;
 @version("1")
 
 @test
+fn dock_roundtrip_through_package(){
+    let t=gui.dock_create();
+    Assert(gui.dock_add(t,1,10));Assert(gui.dock_add(t,2,20));
+    Assert(gui.dock_move(t,20,10,"left",false));
+    let snapshot=gui.dock_save(t);
+    Assert(gui.dock_detach(t,20,2,false));
+    Assert(gui.dock_restore(t,snapshot));
+    AssertEq(gui.dock_owner(t,20),1);
+    AssertEq(gui.dock_save(t),snapshot);
+}
+
+@test
 fn composed_view_uses_only_the_package_entry(){
     let a=gui.tracks_axis(4);
     Assert(gui.tracks_add(a,gui.tracks_track("px",80)));

@@ -1,0 +1,156 @@
+// Windows-only probe. Real capture and client/screen transforms, but no
+// global input: only our own source HWND receives the posted drag samples.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+import "../src/dock.wang" as dk;
+@version("1")
+
+class Point { screenX:int64; screenY:int64; x:int64; y:int64; }
+
+fn view(title:string,x:int64)->gui.Ui{
+    let v=gui.window(title,460,340);
+    Assert(gui.move_window(v,x,70,460,340));
+    gui.poll(v);
+    Assert(!v.close && v.width>240 && v.height>160);
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0x172133);
+    gui.button(v,"tab",10,10,180,title,0xffffff,0x265895);
+    gui.present(v);
+    return v;
+}
+
+// Derive the posted offset from actual client origins. B sits left of A,
+// so a drop in B also exercises sign extension of captured mouse messages.
+fn destination(a:gui.Ui,b:gui.Ui,x:int64,y:int64)->Point{
+    let p=Ptr.Alloc(8);
+    Ptr.StoreI32(p,x);Ptr.StoreI32(Ptr.Add(p,4),y);
+    Assert(Ptr.CallI32(gpu.u("ClientToScreen"),b.host.hwnd,p)!=0);
+    let sx=Ptr.LoadI32(p);let sy=Ptr.LoadI32(Ptr.Add(p,4));
+    Assert(Ptr.CallI32(gpu.u("ScreenToClient"),a.host.hwnd,p)!=0);
+    let ax=Ptr.LoadI32(p);let ay=Ptr.LoadI32(Ptr.Add(p,4));
+    Ptr.Free(p);
+    Assert(ax<0 && ax>= -32768 && ay>= -32768 && ay<32768);
+    return new Point{screenX:sx,screenY:sy,x:ax,y:ay};
+}
+
+fn sample(a:gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
+    var bits=(x+65536)%65536+((y+65536)%65536)*65536;
+    if(kind==256){bits=1;}
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),a.host.hwnd,kind,wp,bits)!=0);
+    // Changing capture can also enqueue a real cursor position. Ignore
+    // only unrelated motion, never skip a button, a key or a cancellation.
+    var i:int32=0;
+    while(i<32){
+        gui.poll(a);Assert(!a.close);
+        if(a.key!=512 || (kind==512 && a.host.x==x && a.host.y==y)){break;}
+        i+=1;
+    }
+    if(kind==256){AssertEq(a.key,wp);return;}
+    if(a.key!=kind || a.host.x!=x || a.host.y!=y){
+        Io.Println("expected "+ToString(kind)+" at "+ToString(x)+","+ToString(y)+" got "+ToString(a.key)+" at "+ToString(a.host.x)+","+ToString(a.host.y));
+    }
+    AssertEq(a.key,kind);
+    AssertEq(a.host.x,x);AssertEq(a.host.y,y);
+}
+
+fn tree(a:gui.Ui,b:gui.Ui)->dk.Tree{
+    let t=dk.create();
+    Assert(dk.add(t,1,11));Assert(dk.add(t,1,12));Assert(dk.add(t,2,21));
+    Assert(dk.layout(t,1,a.width,a.height));Assert(dk.layout(t,2,b.width,b.height));
+    AssertEq(dk.owner(t,11),1);AssertEq(dk.owner(t,12),1);
+    AssertEq(dk.owner(t,21),2);AssertEq(dk.root(t,3),0);
+    return t;
+}
+
+fn start(a:gui.Ui)->gui.DockDrag{
+    let d=gui.dock_drag();
+    sample(a,513,1,40,24);AssertEq(a.target,"tab");
+    Assert(gui.drag_start(d,a,11,false));
+    Assert(d.active && !d.moved && !d.up && !d.whole);
+    AssertEq(d.panel,11);
+    Assert(a.host.drag_samples && Ptr.CallPtr(gpu.u("GetCapture"))==a.host.hwnd);
+    return d;
+}
+
+fn point_at(d:gui.DockDrag,t:dk.Tree,a:gui.Ui,b:gui.Ui,p:Point,up:bool,inside:bool){
+    if(up){sample(a,514,0,p.x,p.y);}else{sample(a,512,1,p.x,p.y);}
+    Assert(gui.drag_update(d,a));
+    Assert(d.active && d.moved && d.up==up);
+    AssertEq(d.screenX,p.screenX);AssertEq(d.screenY,p.screenY);
+    if(up){Assert(Ptr.IsNull(Ptr.CallPtr(gpu.u("GetCapture"))));}
+    else{Assert(Ptr.CallPtr(gpu.u("GetCapture"))==a.host.hwnd);}
+    if(inside){
+        Assert(gui.drag_over(d,t,b,2));AssertEq(d.window,2);
+    }else{
+        Assert(!gui.drag_over(d,t,b,2));AssertEq(d.window,0);
+    }
+    // Hovering a target and releasing are both speculative until drop.
+    AssertEq(dk.owner(t,11),1);AssertEq(dk.root(t,3),0);
+}
+
+fn ended(d:gui.DockDrag,a:gui.Ui){
+    Assert(!d.active && !a.host.drag_samples);
+    Assert(Ptr.IsNull(Ptr.CallPtr(gpu.u("GetCapture"))));
+}
+
+fn cancel_case(a:gui.Ui,b:gui.Ui,p:Point,escape:bool){
+    let t=tree(a,b);
+    let d=start(a);
+    point_at(d,t,a,b,p,false,true);
+    if(escape){
+        sample(a,256,27,0,0);
+    }else{
+        Assert(Ptr.CallI32(gpu.u("ReleaseCapture"))!=0);
+        // Even a release on a valid target must not commit after capture loss.
+        sample(a,514,0,p.x,p.y);
+    }
+    Assert(!gui.drag_update(d,a));ended(d,a);
+    Assert(!gui.drag_drop(d,t,3));
+    AssertEq(dk.owner(t,11),1);AssertEq(dk.owner(t,12),1);
+    AssertEq(dk.owner(t,21),2);AssertEq(dk.root(t,3),0);
+}
+
+fn transfer(a:gui.Ui,b:gui.Ui,center:Point,target:Point,inside:bool)->dk.Tree{
+    let t=tree(a,b);
+    let d=start(a);
+    // The release can differ from the previous move, including leaving
+    // the target entirely. The last signed release coordinates must win.
+    point_at(d,t,a,b,center,false,true);
+    point_at(d,t,a,b,target,true,inside);
+    Assert(gui.drag_drop(d,t,3));ended(d,a);
+    AssertEq(dk.owner(t,12),1);AssertEq(dk.owner(t,21),2);
+    return t;
+}
+
+fn main(){
+    // Open the source last to make it active before acquiring capture.
+    let b=view("Target B",30);
+    let a=view("Source A",630);
+    let center=destination(a,b,b.width/2,b.height/2);
+    let edge=destination(a,b,3,b.height/2);
+    let outside=destination(a,b,b.width+60,b.height/2);
+    cancel_case(a,b,center,true);
+    cancel_case(a,b,center,false);
+
+    let merged=transfer(a,b,center,center,true);
+    AssertEq(dk.owner(merged,11),2);
+    AssertEq(dk.group(merged,11),dk.group(merged,21));
+    AssertEq(dk.root(merged,3),0);
+    let nested=transfer(a,b,center,edge,true);
+    AssertEq(dk.owner(nested,11),2);
+    Assert(dk.group(nested,11)!=dk.group(nested,21));
+    AssertEq(dk.root(nested,3),0);
+    Assert(dk.layout(nested,2,b.width,b.height));
+    let left=dk.node(nested,dk.group(nested,11));
+    let right=dk.node(nested,dk.group(nested,21));
+    Assert(left.x==0 && left.w>0 && left.x+left.w+nested.gap==right.x);
+    AssertEq(right.x+right.w,b.width);
+
+    let detached=transfer(a,b,center,outside,false);
+    AssertEq(dk.owner(detached,11),3);Assert(dk.root(detached,3)!=0);
+    let c=view("Detached C",330);
+    Assert(dk.layout(detached,3,c.width,c.height));
+    AssertEq(dk.root(detached,3),dk.group(detached,11));
+    gui.shutdown(c);gui.shutdown(a);gui.shutdown(b);
+    Io.Println("PASS dock capture, Escape, lost capture, merge, edge split and detached window");
+}

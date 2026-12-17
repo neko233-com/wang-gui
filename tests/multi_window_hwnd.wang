@@ -1,0 +1,134 @@
+// WGL regression on a single UI thread. Post only to our own windows.
+// Arguments: distinct absolute BMP paths for A and B, in that order.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn current(v:gui.Ui){
+    Assert(Ptr.CallPtr(Ptr.Resolve("opengl32.dll","wglGetCurrentContext"))==v.host.rc);
+    Assert(Ptr.CallPtr(Ptr.Resolve("opengl32.dll","wglGetCurrentDC"))==v.host.dc);
+}
+
+fn open_view(title:string,x:int64,w:int64,h:int64)->gui.Ui{
+    let v=gui.window(title,w,h);
+    Assert(gui.move_window(v,x,80,w,h));
+    gui.poll(v);
+    Assert(!v.close && v.width>=300 && v.height>=180);
+    Assert(v.host.renderer!="");
+    return v;
+}
+
+fn paint(v:gui.Ui,id:string,title:string,bg:int64,accent:int64){
+    gui.begin(v);
+    current(v);
+    gui.box(v,0,0,v.width,v.height,bg);
+    gui.box(v,24,24,5,24,accent);
+    gui.label(v,40,24,240,title,0xffffff,bg);
+    gui.box(v,24,64,v.width-48,1,0x495569);
+    gui.label(v,24,78,240,"Local input target",0xcdd9ec,bg);
+    gui.button(v,id,24,112,v.width-48,id,0xffffff,accent);
+    AssertEq(v.hits.Len(),1);
+    AssertEq(v.hits.Get(0).id,id);
+    AssertEq(v.labels.Len(),3);
+    AssertEq(v.labels.Get(0).text,title);
+    AssertEq(v.labels.Get(2).text,id);
+}
+
+fn pixel(v:gui.Ui,buf:ptr,x:int64,y:int64)->int64{
+    let p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
+    return Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
+}
+
+fn verify(v:gui.Ui,bg:int64,accent:int64){
+    Assert(gui.activate(v));
+    current(v);
+    gpu.flush(v.host);
+    let buf=Ptr.Alloc(v.width*v.height*4);
+    Ptr.CallVoid(Ptr.Resolve("opengl32.dll","glReadPixels"),0,0,v.width,v.height,6408,5121,buf);
+    AssertEq(pixel(v,buf,5,5),bg);
+    AssertEq(pixel(v,buf,26,35),accent);
+    AssertEq(pixel(v,buf,v.width-30,127),accent);
+    // Verify actual glyph texture replay, including after another context's
+    // label textures have been destroyed. Avoid exact antialiasing values.
+    var ink:int64=0;
+    var y:int64=24;
+    while(y<48){
+        var x:int64=40;
+        while(x<280){
+            let rgb=pixel(v,buf,x,y);
+            if(rgb/65536>160 && rgb/256%256>160 && rgb%256>160){ink+=1;}
+            x+=1;
+        }
+        y+=1;
+    }
+    Ptr.Free(buf);
+    Assert(ink>12);
+}
+
+fn post(v:gui.Ui,kind:int64,wp:int64,lp:int64){
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),v.host.hwnd,kind,wp,lp)!=0);
+}
+
+fn idle(v:gui.Ui){
+    gui.poll(v);
+    Assert(!v.close && v.key==0 && v.target=="" && v.text=="");
+}
+
+fn main(){
+    let args=Os.Args();
+    AssertEq(args.Len(),2);Assert(args.Get(0)!=args.Get(1));
+    let a=open_view("Wang GUI / A",40,540,360);
+    let b=open_view("Wang GUI / B",600,480,320);
+    Assert(a.host.hwnd!=b.host.hwnd && a.host.rc!=b.host.rc && a.host.dc!=b.host.dc);
+    let bgA=0x111d2f;let bgB=0x251a2a;
+    let blue=0x2063b7;let plum=0x923c79;
+    var frame:int64=0;
+    while(frame<2){
+        // Leave both backbuffers pending. Each present must switch away
+        // from the other view, including the capture-before-swap path.
+        paint(a,"Action A","Window A",bgA,blue);
+        paint(b,"Action B","Window B",bgB,plum);
+        let local=new gui.Texture{image:a.labels.Get(0).image,width:240,height:24};
+        Assert(gui.owns_texture(a,local) && !gui.owns_texture(b,local));
+        Assert(!gui.release_texture_for(b,local));
+        current(b);
+        // Interleave pending solid runs too, without an intervening label or clip.
+        gui.box(a,0,0,10,10,bgA);gui.box(b,0,0,10,10,bgB);
+        verify(a,bgA,blue);verify(b,bgB,plum);
+        if(frame==1){a.capture_path=args.Get(0);b.capture_path=args.Get(1);}
+        gui.present(a);current(a);
+        gui.present(b);current(b);
+        frame+=1;
+    }
+
+    // Identical client coordinates must use the addressed view's hit list.
+    let point=70+126*65536;
+    post(b,513,1,point);idle(a);
+    gui.poll(b);AssertEq(b.key,513);AssertEq(b.target,"Action B");
+    post(a,513,1,point);idle(b);
+    gui.poll(a);AssertEq(a.key,513);AssertEq(a.target,"Action A");
+    post(b,258,66,1);idle(a);
+    gui.poll(b);AssertEq(b.text,"B");AssertEq(b.key,258);
+    post(b,16,0,0);idle(a);
+    gui.poll(b);Assert(b.close && !a.close);
+    Assert(gui.activate(a));
+    let oldB=b.host.hwnd;
+    gui.shutdown(b);
+    Assert(Ptr.CallI32(gpu.u("IsWindow"),oldB)==0);
+    Assert(!gui.activate(b));gui.shutdown(b);
+
+    // A must retain its textures and continue receiving input after B exits.
+    idle(a);
+    paint(a,"Action A","Window A",bgA,blue);
+    verify(a,bgA,blue);gui.present(a);
+    post(a,513,1,point);gui.poll(a);AssertEq(a.target,"Action A");
+    gui.shutdown(a);
+
+    // Reopen after the last live window was destroyed on the same thread.
+    let c=open_view("Wang GUI / Reopened",40,480,320);
+    paint(c,"Action C","Window C",0x102821,0x22735d);
+    verify(c,0x102821,0x22735d);gui.present(c);
+    post(c,513,1,point);gui.poll(c);AssertEq(c.target,"Action C");
+    gui.shutdown(c);
+    Io.Println("PASS WGL window isolation, readback, local input, close and reopen");
+}

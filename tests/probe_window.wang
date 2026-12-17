@@ -1,0 +1,10 @@
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+// Use a borderless test window to keep the entire 1080-line backbuffer
+// even when the desktop cannot also fit a caption and a taskbar.
+pub fn full_hd(v:gui.Ui){
+    Ptr.CallI32(gpu.u("SetWindowLongW"),v.host.hwnd,-16,0x90000000);
+    Assert(Ptr.CallI32(gpu.u("SetWindowPos"),v.host.hwnd,0,0,0,1920,1080,52)!=0);
+}

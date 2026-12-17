@@ -1,6 +1,7 @@
 // Independent Windows GPU probe. No application assets or desktop input.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
+import "probe_window.wang" as probe;
 @version("1")
 
 fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
@@ -22,7 +23,7 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,4,4,0,32993,5121,p);
     Ptr.Free(p);
-    let img=new gpu.Image{id:id,w:4,h:4};
+    let img=new gpu.Image{id:id,w:4,h:4,owner:gpu.context()};
     return new gui.Texture{image:img,width:4,height:4};
 }
 fn swatch(v:gui.Ui,t:gui.Texture,x:float64,w:float64,s:int64,rgb:int64,alpha:int64)->bool{
@@ -141,6 +142,7 @@ fn perspective(v:gui.Ui,p:ptr){
 }
 fn main(){
     let v=gui.window("Wang GUI / Projective regions",2000,1200);
+    probe.full_hd(v);
     gui.poll(v);
     Io.Println("backbuffer="+ToString(v.width)+"x"+ToString(v.height));
     Assert(v.width>=1920 && v.height>=1080);

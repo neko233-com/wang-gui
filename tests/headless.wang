@@ -6,7 +6,7 @@ import "../src/viewport.wang" as vp;
 // No native handles or driver calls. HWND delivery is tested separately.
 pub fn view()->gui.Ui{
     let p=Ptr.Null();
-    let host=new gpu.Host{hwnd:p,dc:p,rc:p,msg:p,rect:p,width:0,height:0,closed:false,
+    let host=new gpu.Host{stream:p,current:p,hwnd:p,dc:p,rc:p,msg:p,rect:p,width:0,height:0,closed:false,
         changed:false,code:513,input:"",x:12,y:20,wheel:0,wheel_remainder:0,drag_samples:false,
         track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:p,ctrl:false,context_f10:false,context_apps:false,
         matrix:p,font:p,font_file:"",typeface:"",text_dc:p,token:p,draw:p,begin:p,end:p,

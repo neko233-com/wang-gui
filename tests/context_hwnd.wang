@@ -2,6 +2,7 @@
 // affects the probe thread; never send global input or move the pointer.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
+import "probe_window.wang" as probe;
 @version("1")
 
 fn watchdog(){
@@ -47,6 +48,7 @@ fn command(v:gui.Ui,kind:int64,key:int64,mods:int64){
 fn main(){
     let guard:Task=Task.Launch(watchdog);
     let v=gui.window("Wang GUI / Context keys QA",2000,1200);
+    probe.full_hd(v);
     let w=v.host.hwnd;
     gui.poll(v);
     Io.Println("client="+ToString(v.width)+"x"+ToString(v.height));

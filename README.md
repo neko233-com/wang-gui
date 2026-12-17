@@ -8,16 +8,39 @@
 
 ```toml
 [dependencies]
-gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.1.0" }
+gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.2.0" }
 ```
 
-应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。v0.1.0 的 Windows 宿主按单窗口使用，统一使用物理像素。同线程多窗口的消息分派和 OpenGL 上下文隔离仍待验证。
+应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。每个窗口使用独立的 HWND、DC、WGL 上下文、命中区、字体纹理缓存和绘制队列。坐标统一使用物理像素。
+
+## 多窗口和嵌套停靠
+
+[Terrain Studio 示例](examples/docking.wang) 演示独立窗口与[停靠树](docs/dock.md)。拖动页签到边缘进行水平或垂直分割，拖到中心合并，同组内可重排。拖出窗口创建浮窗，按住 Ctrl 拖动整组。拖动分隔条调整大小，Esc 取消，关闭浮窗将其内容送回主窗口。
+
+- 在同一 UI 线程为每个窗口分别调用 `poll`，再处理输入并绘制脏窗口。输入按 HWND 分派。可用 `move_window(v,x,y,w,h)` 设置屏幕位置和外框尺寸，下次轮询后读取客户区尺寸。
+- 框架在绘制提交时绑定目标上下文，可交错提交不同窗口的普通图元。纹理用 `texture_for(v,path)` 创建，`owns_texture(v,t)` 检查归属，`release_texture_for(v,t)` 拒绝释放其他窗口的纹理。旧版无窗口参数的资源接口使用当前上下文，先检查 `activate(v)` 返回值。切换窗口前结束网格、着色器和纹理绘制组。关闭前在原窗口释放应用创建的资源，每个窗口单独调用 `shutdown`。
+- 用 `dock_create` 建树，`dock_add` 注册面板，`dock_layout` 按窗口计算布局。按下时用 `drag_start` 捕获鼠标，在源窗口每次轮询后调用 `drag_update`。有新样点时依次向候选窗口调用 `drag_over`，命中即停。松开时以最终坐标执行 `drag_drop`。捕获丢失或 Esc 会取消。应用负责创建和回收原生窗口。
+- `dock_save` 和 `dock_restore` 以 WGD1 文本保存和恢复结构。应用单独保存内容和窗口位置。无效快照保留现有布局。已测试 40 组深层嵌套。
+- 自行构造后端替身时参照 [headless.wang](tests/headless.wang) 初始化 Host 的 stream 和 current。直接构造 Image 或 Program 时需记录 owner。
+
+```powershell
+$w = (Get-Command wang -CommandType Application).Source
+& $w build-bin examples/docking.wang --backend native --no-plugins -o build/docking
+& ./build/docking/wang-gui.exe
+foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
+    & $w build-bin "tests/$test.wang" --backend native --no-plugins -o "build/$test"
+    if ($test -eq 'dock_drag_hwnd') { & "./build/$test/wang-gui.exe" }
+    else { & "./build/$test/wang-gui.exe" "$PWD/build/$test/main.bmp" "$PWD/build/$test/second.bmp" }
+}
+```
+
+探针只向自己创建的窗口投递消息。运行时让测试窗口保持可见，避免遮挡影响跨窗命中。
 
 - `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
 - `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
 - `search / filter / scroll / select_index / list`：过滤后只保存原列表索引。活跃选择和键盘焦点分离。筛选或滚动不改变已选索引，重新排序数据后由调用者按业务 ID 映射回来。`list` 每次只构建一个搜索区域与可见行。
 - `src/windows.wang` 使用系统 Win32 / WGL。仅字形由 GDI 栅格化，PNG 由 GDI+ 解码；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX BMP，调用者指定可信路径。
-- 当前使用 OpenGL 兼容上下文；单窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
+- 当前使用 OpenGL 兼容上下文；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
 
 ## 组合视图
 
@@ -40,7 +63,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 
 ## 独立验证
 
-以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 44 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。未测其他平台。
+以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。未测其他平台。
 
 ```powershell
 $w = (Get-Command wang -CommandType Application).Source
@@ -183,7 +206,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 
 拖动开始且调用方已取得鼠标捕获时调用 `gui.drag_samples(v,true)`。随后 `gui.poll(v)` 可返回本窗口的移动（`v.key==512`）和左键弹起（`v.key==514`）。两者的 `v.host.x`、`v.host.y` 是消息携带的有符号客户区物理像素，可为负；不重新查询系统光标，也不命中控件，`v.target` 为空。结束位置应使用 514 的坐标，而不是上次移动样点。组合键应由调用方在拖动开始时记录。
 
-默认关闭。松开、取消、失焦或丢失捕获时由调用方调用 `gui.drag_samples(v,false)` 并处理自己的捕获和重绘；本接口本身不捕获鼠标或改变系统输入状态。除 Windows 自身的移动合并外，每次 poll 最多合并 256 条连续、同 HWND 的移动，不越过按键、弹起或其他窗口消息。
+默认关闭。松开、取消、失焦或丢失捕获时由调用方调用 `gui.drag_samples(v,false)` 并处理自己的捕获和重绘；本接口本身不捕获鼠标或改变系统输入状态。除 Windows 自身的移动合并外，每次 poll 最多合并 256 条连续、同 HWND 的移动，不越过本窗口的按键、弹起或子窗口消息，其他顶层窗口的消息留给各自的 poll。
 
 Windows x64 独立验证（只向测试窗口和它的隐藏子窗口投递消息，不移动系统鼠标）：
 
