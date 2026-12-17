@@ -34,8 +34,15 @@ fn wang_source(path: string, text: string) -> bool {
     var i: int32 = 0;
     while (i < lines.Len()) {
         let line = lines.Get(i).Trim();
-        if (line.StartsWith("import ") && line != "import \"windows.wang\" as gpu;") {
-            return false;
+        if (line.StartsWith("import ")) {
+            if (path != "gui.wang") {return false;}
+            if (line != "import \"windows.wang\" as gpu;" &&
+                line != "import \"viewport.wang\" as vp;" &&
+                line != "import \"events.wang\" as ev;" &&
+                line != "import \"tracks.wang\" as tr;" &&
+                line != "import \"text_flow.wang\" as tf;" &&
+                line != "import \"virtual_list.wang\" as vl;" &&
+                line != "import \"retained.wang\" as rt;") {return false;}
         }
         if (line.StartsWith("extern ") || line.StartsWith("pub extern ")) {
             return false;

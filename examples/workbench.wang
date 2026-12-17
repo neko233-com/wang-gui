@@ -1,0 +1,337 @@
+// One million procedural signals. No audio device, assets or engine needed.
+import "../src/gui.wang" as gui;
+import "../src/viewport.wang" as vp;
+import "../src/events.wang" as events;
+import "../src/virtual_list.wang" as rows;
+import "../src/text_flow.wang" as flow;
+import "../src/tracks.wang" as tracks;
+@version("1")
+
+let BG:int64=0x10131a;
+let PANEL:int64=0x181e28;
+let RULE:int64=0x293241;
+let INK:int64=0xf2f6fc;
+let MUTED:int64=0x9cacc0;
+let MINT:int64=0x76efca;
+let ACTIVE:int64=0x203c42;
+let TOP:int64=108;
+let ROW:int64=57;
+let BANDS:int64=330;
+let BAND:int64=48;
+
+class Browser {
+    input:events.Router; signals:rows.Rows; path:flow.Flow;
+    axis:tracks.Axis; left:tracks.Track; right:tracks.Track;
+    library:vp.Scroll; inspector:vp.Scroll;
+    selected:int64; band:int64; pathId:int64; compact:bool;
+}
+
+fn browser()->Browser{
+    let b=new Browser{input:events.create(),signals:rows.uniform(1000000,ROW),path:flow.create(),
+        axis:tracks.axis(16),left:tracks.track("fr",1),right:tracks.track("fr",2),
+        library:gui.scroll_handle(),inspector:gui.scroll_handle(),
+        selected:2,band:2,pathId:-1,compact:false};
+    b.left.max=480;
+    Assert(tracks.add(b.axis,b.left));
+    Assert(tracks.add(b.axis,b.right));
+    // The two panes are the only tab stops. Arrow commands are scoped to each.
+    let r=b.input;
+    events.begin(r);
+    Assert(events.register(r,1,0,true,false));
+    Assert(events.register(r,2,0,true,false));
+    Assert(events.bind(r,0,9,0,"switch"));
+    Assert(events.bind(r,0,36,0,"first"));
+    Assert(events.bind(r,0,35,0,"last"));
+    Assert(events.bind(r,0,33,0,"page up"));
+    Assert(events.bind(r,0,34,0,"page down"));
+    Assert(events.bind(r,1,38,0,"previous"));
+    Assert(events.bind(r,1,40,0,"next"));
+    Assert(events.bind(r,1,13,0,"switch"));
+    Assert(events.bind(r,1,39,0,"switch"));
+    Assert(events.bind(r,2,37,0,"previous"));
+    Assert(events.bind(r,2,38,0,"previous"));
+    Assert(events.bind(r,2,39,0,"next"));
+    Assert(events.bind(r,2,40,0,"next"));
+    events.finish(r);
+    events.tab(r,false);
+    return b;
+}
+
+fn title(id:int64)->string{
+    let k=id%8;
+    if(k==0){return "Ember";}
+    if(k==1){return "Low tide";}
+    if(k==2){return "North star";}
+    if(k==3){return "Aurora";}
+    if(k==4){return "Paper moon";}
+    if(k==5){return "Linden";}
+    if(k==6){return "Afterglow";}
+    return "Night train";
+}
+
+fn number(id:int64)->string{
+    var s=ToString(id+1);
+    while(s.Len()<6){s="0"+s;}
+    return s;
+}
+
+// Each signal is eight seconds of envelope data at 24 readings per second.
+fn level(id:int64,index:int64)->int64{
+    let seed=id*71+index*13;
+    let texture=seed*seed%43;
+    let p=(id*19+index*(5+id%5))%104-52;
+    return 6+Math.Imax(p,0-p)+texture;
+}
+fn tint(id:int64)->int64{
+    if(id%4==0){return 0xf5b88f;}
+    if(id%4==1){return 0xb4a3fc;}
+    if(id%4==2){return MINT;}
+    return 0x86c8fa;
+}
+
+fn draw_library(v:gui.Ui,b:Browser,h:int64){
+    let x=b.left.pos;let w=b.left.size;
+    let s=b.library;
+    gui.box(v,x,TOP,w,h,PANEL);
+    Assert(gui.push_view(v,s,x,TOP,w,h,w,b.signals.total,"hidden","auto"));
+    rows.view(b.signals,s.y,h,0);
+    var i=b.signals.first;
+    while(i<b.signals.end){
+        let y=rows.top(b.signals,i);
+        let ink=tint(i);
+        var bg=PANEL;
+        if(i==b.selected){
+            bg=ACTIVE;
+            gui.box(v,0,y,w,ROW,bg);
+            gui.box(v,0,y,3,ROW,MINT);
+        }
+        var j:int64=0;
+        while(j<8){
+            let peak=level(i,j*24+2)/7+2;
+            gui.box(v,18+j*5,y+28-peak,3,2*peak,ink);
+            j+=1;
+        }
+        gui.label(v,74,y+5,w-90,title(i),INK,bg);
+        gui.label(v,74,y+27,w-90,"WB  /  "+number(i),MUTED,bg);
+        if(w>=265){gui.label(v,w-66,y+16,48,"0:08",MUTED,bg);}
+        gui.box(v,16,y+ROW-1,w-38,1,RULE);
+        gui.hit(v,"signal",0,y,w-10,ROW);
+        i+=1;
+    }
+    Assert(gui.pop_view(v));
+    gui.scrollbars(v,s,x,TOP,7,BG,0x708197);
+    if(s.barY){gui.hit(v,"library rail",x+w-10,TOP,10,h);}
+}
+
+// These ASCII path components use conservative pixel budgets for the demo
+// font. A shaping host can supply individual glyph clusters and advances.
+fn path_label(b:Browser,w:int64)->string{
+    let f=b.path;
+    if(b.pathId!=b.selected){
+        flow.clear(f);
+        Assert(flow.append(f,"wavebank://",100));
+        Assert(flow.append(f,"archive/",73));
+        Assert(flow.append(f,"generated/",96));
+        Assert(flow.append(f,"reference/",90));
+        Assert(flow.append(f,"envelopes/",92));
+        Assert(flow.append(f,"analysis/",76));
+        Assert(flow.append(f,"collection/",92));
+        Assert(flow.append(f,"group-"+ToString(b.selected/1000)+"/",100));
+        Assert(flow.append(f,"signals/",72));
+        Assert(flow.append(f,"WB-"+number(b.selected)+".env",137));
+        b.pathId=b.selected;
+    }
+    Assert(flow.layout(f,w,1,"none","middle",20));
+    return flow.line_text(f,0);
+}
+
+fn draw_chart(v:gui.Ui,b:Browser,x:int64,w:int64){
+    gui.box(v,x,78,w,176,BG);
+    var i:int64=0;
+    while(i<8){
+        let l=x+w*i/8;let width=x+w*(i+1)/8-l;
+        var fg=MUTED;
+        if(i==b.band){
+            fg=MINT;
+            gui.box(v,l,78,width,176,ACTIVE);
+            gui.box(v,l,78,width,2,MINT);
+        }
+        gui.box(v,l,81,1,173,RULE);
+        if(width>=42){gui.label(v,l,260,width,"0:0"+ToString(i),fg,PANEL);}
+        i+=1;
+    }
+    gui.box(v,x,166,w,1,RULE);
+    i=0;
+    while(i<192){
+        let peak=level(b.selected,i)*76/100;
+        let l=x+i*w/192;
+        var ink=tint(b.selected);
+        if(i/24==b.band){ink=INK;}
+        gui.box(v,l,166-peak,Math.Imax(1,x+(i+1)*w/192-l-1),2*peak,ink);
+        i+=1;
+    }
+    gui.hit(v,"chart",x,78,w,176);
+}
+
+fn draw_bands(v:gui.Ui,b:Browser,x:int64,w:int64){
+    gui.label(v,x,294,100,"Interval",MUTED,PANEL);
+    if(w>360){gui.label(v,x+124,294,100,"Mean level",MUTED,PANEL);}
+    gui.label(v,x+w-139,294,68,"Mean",MUTED,PANEL);
+    gui.label(v,x+w-62,294,62,"Peak",MUTED,PANEL);
+    var i:int64=0;
+    while(i<8){
+        let y=BANDS+i*BAND;
+        var peak:int64=0;var sum:int64=0;
+        var j:int64=0;
+        while(j<24){
+            let a=level(b.selected,i*24+j);
+            sum+=a;peak=Math.Imax(peak,a);
+            j+=1;
+        }
+        var bg=PANEL;var ink=INK;
+        if(i==b.band){
+            bg=ACTIVE;ink=MINT;
+            gui.box(v,x-8,y,w+16,BAND,bg);
+            gui.box(v,x-8,y,2,BAND,MINT);
+        }
+        gui.box(v,x,y,w,1,RULE);
+        gui.label(v,x,y+12,108,ToString(i)+" s  -  "+ToString(i+1)+" s",ink,bg);
+        if(w>360){
+            gui.box(v,x+124,y+21,w-293,6,RULE);
+            gui.box(v,x+124,y+21,(w-293)*sum/2400,6,tint(b.selected));
+        }
+        gui.label(v,x+w-139,y+12,68,ToString(sum/24)+"%",ink,bg);
+        gui.label(v,x+w-62,y+12,62,ToString(peak)+"%",ink,bg);
+        gui.hit(v,"interval",x-8,y,w+16,BAND);
+        i+=1;
+    }
+}
+
+fn draw_inspector(v:gui.Ui,b:Browser,h:int64){
+    let x=b.right.pos;let w=b.right.size;
+    let s=b.inspector;
+    gui.box(v,x,TOP,w,h,PANEL);
+    gui.hit(v,"detail",x,TOP,w,h);
+    Assert(gui.push_view(v,s,x,TOP,w,h,w,BANDS+8*BAND+18,"hidden","auto"));
+    gui.label(v,24,12,w-48,title(b.selected)+"    /    WB "+number(b.selected),INK,PANEL);
+    gui.label(v,24,38,w-48,path_label(b,w-48),MUTED,PANEL);
+    draw_chart(v,b,24,w-48);
+    draw_bands(v,b,24,w-48);
+    Assert(gui.pop_view(v));
+    gui.scrollbars(v,s,x,TOP,7,BG,0x708197);
+    if(s.barY){gui.hit(v,"inspector rail",x+w-10,TOP,10,h);}
+}
+
+fn heading(v:gui.Ui,x:int64,w:int64,name:string,focused:bool){
+    var ink=MUTED;
+    if(focused){ink=MINT;}
+    gui.label(v,x,70,w,name,ink,BG);
+    gui.box(v,x,105,w,2,ink);
+    gui.hit(v,name,x,62,w,46);
+}
+fn paint(v:gui.Ui,b:Browser){
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,BG);
+    if(v.width<320 || v.height<220){
+        gui.label(v,12,12,v.width-24,"Enlarge the window to browse.",INK,BG);
+        return;
+    }
+    let h=v.height-TOP-46;
+    let listing=b.input.focused==1;
+    b.compact=v.width<820;
+    b.left.hidden=b.compact && !listing;
+    b.right.hidden=b.compact && listing;
+    b.left.max=480;
+    if(b.compact){b.left.max=v.width;}
+    Assert(tracks.layout(b.axis,20,v.width-40));
+    gui.box(v,0,0,v.width,56,PANEL);
+    gui.box(v,20,23,4,10,MINT);gui.box(v,27,15,4,26,MINT);
+    gui.box(v,34,18,4,20,MINT);gui.box(v,41,24,4,8,MINT);
+    gui.label(v,62,16,v.width-80,"Wavebank     /     Signal explorer",INK,PANEL);
+    if(!b.compact){gui.label(v,v.width-243,16,223,"1,000,000 synthetic signals",MUTED,PANEL);}
+    if(b.compact){
+        heading(v,20,v.width/2-28,"Signals",listing);
+        heading(v,v.width/2+8,v.width/2-28,"Inspector",!listing);
+    }else{
+        heading(v,b.left.pos,b.left.size,"Signals",listing);
+        heading(v,b.right.pos,b.right.size,"Inspector",!listing);
+    }
+    if(!b.left.hidden){draw_library(v,b,h);}
+    if(!b.right.hidden){draw_inspector(v,b,h);}
+    var hint="Tab   Switch pane      /      Arrows   Select";
+    if(!b.compact){hint+="      /      PgUp  PgDn   Page      /      Home  End   Jump      /      Esc   Close";}
+    gui.label(v,20,v.height-35,v.width-40,hint,MUTED,BG);
+}
+
+fn select_signal(b:Browser,id:int64){
+    b.selected=Math.Imax(0,Math.Imin(id,b.signals.count-1));
+    gui.reveal(b.library,0,rows.top(b.signals,b.selected),1,ROW);
+    vp.seek(b.inspector,0,0);
+}
+fn key(b:Browser,action:string){
+    if(action=="switch"){events.tab(b.input,false);return;}
+    let listing=b.input.focused==1;
+    var index=b.band;var end:int64=7;var page:int64=4;
+    if(listing){
+        index=b.selected;end=b.signals.count-1;
+        page=Math.Imax(1,b.library.h/ROW);
+    }
+    if(action=="first"){index=0;}
+    if(action=="last"){index=end;}
+    if(action=="next"){index+=1;}
+    if(action=="previous"){index-=1;}
+    if(action=="page up"){index-=page;}
+    if(action=="page down"){index+=page;}
+    if(listing){select_signal(b,index);}
+    else{
+        b.band=Math.Imax(0,Math.Imin(index,end));
+        gui.reveal(b.inspector,0,BANDS+b.band*BAND,1,BAND);
+        if(b.band==0){vp.seek(b.inspector,0,0);}
+    }
+}
+fn pointer(v:gui.Ui,b:Browser){
+    let t=v.target;
+    let y=v.host.y-TOP;
+    if(t=="" || v.width<320 || v.height<220){return;}
+    let listing=t=="Signals" || t=="signal" || t=="library rail";
+    if(v.wheel!=0){
+        if(listing){gui.scroll_by(b.library,0,-v.wheel*ROW*2);}
+        else{gui.scroll_by(b.inspector,0,-v.wheel*BAND*2);}
+        return;
+    }
+    if(listing){events.focus(b.input,1);}else{events.focus(b.input,2);}
+    if(t=="signal"){
+        let id=rows.at(b.signals,y+b.library.y);
+        if(id>=0){select_signal(b,id);}
+        if(b.compact){events.focus(b.input,2);}
+    }
+    if(t=="chart"){
+        let local=v.host.x-b.right.pos-24;
+        b.band=((local+1)*8-1)/(b.right.size-48);
+    }
+    if(t=="interval"){b.band=(y+b.inspector.y-BANDS)/BAND;}
+    if(t=="library rail"){vp.drag(b.library,true,y-b.library.thumbH/2);}
+    if(t=="inspector rail"){vp.drag(b.inspector,true,y-b.inspector.thumbH/2);}
+}
+fn main(){
+    let v=gui.window("Wavebank - Wang GUI",1280,800);
+    let b=browser();
+    let args=Os.Args();
+    while(!v.close){
+        gui.poll(v);
+        if(v.close || v.key==27){break;}
+        if(v.key==513 || v.wheel!=0){pointer(v,b);v.dirty=true;}
+        else if(v.key!=0){
+            let action=events.shortcut(b.input,v.key,0);
+            if(action!=""){key(b,action);v.dirty=true;}
+        }
+        if(v.dirty && v.width>0 && v.height>0){
+            paint(v,b);
+            if(args.Len()==1){v.capture_path=args.Get(0);}
+            gui.present(v);
+            if(args.Len()==1){break;}
+        }
+        Time.SleepMs(12);
+    }
+    gui.shutdown(v);
+}

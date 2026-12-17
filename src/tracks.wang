@@ -1,0 +1,186 @@
+// One reusable axis. Combine the position and size of a column and a row
+// to lay out a cell. Sizes are integer pixels, percentages are basis points.
+@version("1")
+
+pub class Track {
+    mode:string; value:int64; min:int64; max:int64;
+    grow:int64; shrink:int64; hidden:bool;
+    pos:int64; size:int64;
+    // Solver scratch. A track belongs to one axis until clear().
+    attached:bool; base:int64; weight:int64; low:int64; high:int64;
+    share:int64; request:int64;
+}
+
+pub class Axis {
+    items:List<Track>; gap:int64; align:string; reverse:bool;
+    used:int64; overflow:int64; error:string;
+}
+
+pub fn axis(gap:int64)->Axis{
+    return new Axis{items:List.New(),gap:gap,align:"start",reverse:false,
+        used:0,overflow:0,error:""};
+}
+
+// px and content take a pixel value (the host supplies intrinsic measurement).
+// fr uses value as the growth weight. Other tracks only flex when requested.
+pub fn track(mode:string,value:int64)->Track{
+    return new Track{mode:mode,value:value,min:0,max:1000000000,
+        grow:0,shrink:0,hidden:false,pos:0,size:0,attached:false,
+        base:0,weight:0,low:0,high:0,share:0,request:0};
+}
+
+fn fail(a:Axis,message:string)->bool{a.error=message;return false;}
+
+pub fn add(a:Axis,t:Track)->bool{
+    if(t.attached){return fail(a,"Track already attached");}
+    if(a.items.Len()>=4096){return fail(a,"Too many tracks");}
+    a.items.Push(t);t.attached=true;a.error="";
+    return true;
+}
+
+pub fn clear(a:Axis){
+    var i:int32=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        t.attached=false;t.size=0;t.pos=0;
+        i+=1;
+    }
+    a.items.Clear();a.used=0;a.overflow=0;a.error="";
+}
+
+fn valid(t:Track)->bool{
+    if(t.min<0 || t.max<t.min || t.max>1000000000 || t.value<0 ||
+        t.grow<0 || t.grow>65535 || t.shrink<0 || t.shrink>65535){return false;}
+    if(t.mode=="fr"){return t.value>0 && t.value<=65535 && t.grow==0;}
+    if(t.mode=="percent"){return t.value<=10000;}
+    return (t.mode=="px" || t.mode=="content") && t.value<=1000000000;
+}
+
+fn alignment(s:string)->bool{
+    return s=="start" || s=="center" || s=="end" ||
+        s=="space-between" || s=="space-around" || s=="space-evenly";
+}
+
+// Split a pool by integer weight, constraining each share to [low,high].
+// An excess after clamping means lower bounds must bind. A shortfall means
+// upper bounds must bind. Freeze only that side, then divide the rest again.
+fn distribute(a:Axis,amount:int64,weights:int64){
+    var pool=amount;
+    var total=weights;
+    while(total>0){
+        var carry:int64=0;
+        var paid:int64=0;
+        var i:int32=0;
+        while(i<a.items.Len()){
+            let t=a.items.Get(i);
+            if(t.weight>0){
+                let numerator=pool*t.weight+carry;
+                carry=numerator%total;
+                t.request=numerator/total;
+                t.share=Math.Imax(t.low,Math.Imin(t.high,t.request));
+                paid+=t.share;
+            }
+            i+=1;
+        }
+        if(paid==pool){return;}
+        let excess=paid>pool;
+        i=0;
+        while(i<a.items.Len()){
+            let t=a.items.Get(i);
+            if(t.weight>0 && ((excess && t.share>t.request) || (!excess && t.share<t.request))){
+                pool-=t.share;total-=t.weight;t.weight=0;
+            }
+            i+=1;
+        }
+    }
+}
+
+fn solve(a:Axis,room:int64){
+    var basis:int64=0;
+    var i:int32=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        if(!t.hidden){
+            var desired=t.value;
+            if(t.mode=="percent"){desired=Math.Imax(0,room)*t.value/10000;}
+            if(t.mode=="fr"){desired=t.min;}
+            t.base=Math.Imax(t.min,Math.Imin(t.max,desired));
+            basis+=t.base;
+        }
+        i+=1;
+    }
+    let growing=room>=basis;
+    var pool=Math.Imax(room-basis,basis-room);
+    var weights:int64=0;
+    i=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        t.weight=0;t.share=0;t.low=0;
+        if(!t.hidden){
+            if(!growing){
+                t.weight=t.shrink;t.high=t.base-t.min;
+            }else if(t.mode=="fr"){
+                // The minimum constrains the fraction itself, not a bonus.
+                pool+=t.min;t.base=0;t.low=t.min;t.high=t.max;t.weight=t.value;
+            }else{
+                t.weight=t.grow;t.high=t.max-t.base;
+            }
+            weights+=t.weight;
+        }
+        i+=1;
+    }
+    distribute(a,pool,weights);
+    i=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        t.pos=0;t.size=0;
+        if(!t.hidden){
+            if(growing){t.size=t.base+t.share;}else{t.size=t.base-t.share;}
+            a.used+=t.size;
+        }
+        i+=1;
+    }
+}
+
+fn spacing(align:string,remaining:int64,index:int64,count:int64)->int64{
+    if(align=="center"){return remaining/2;}
+    if(align=="end"){return remaining;}
+    if(align=="space-between" && count>1){return remaining*index/(count-1);}
+    if(align=="space-around"){return remaining*(2*index+1)/(2*count);}
+    if(align=="space-evenly"){return remaining*(index+1)/(count+1);}
+    return 0;
+}
+
+// Validate before modifying any output. Bounds keep all products within int64
+// even when every track and gap reaches the maximum size.
+pub fn layout(a:Axis,origin:int64,size:int64)->bool{
+    if(origin< -1000000000 || origin>1000000000 || size<0 || size>1000000000 ||
+        a.gap<0 || a.gap>1000000000 || a.items.Len()>4096){return fail(a,"Invalid axis bounds");}
+    if(!alignment(a.align)){return fail(a,"Unknown alignment");}
+    var n:int64=0;
+    var i:int32=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        if(!valid(t)){return fail(a,"Invalid track size or weight");}
+        if(!t.hidden){n+=1;}
+        i+=1;
+    }
+    a.error="";
+    a.used=Math.Imax(0,n-1)*a.gap;
+    solve(a,size-a.used);
+    a.overflow=Math.Imax(0,a.used-size);
+    let remaining=Math.Imax(0,size-a.used);
+    var index:int64=0;
+    var cursor:int64=0;
+    i=0;
+    while(i<a.items.Len()){
+        let t=a.items.Get(i);
+        if(!t.hidden){
+            let x=cursor+spacing(a.align,remaining,index,n);
+            if(a.reverse){t.pos=origin+size-x-t.size;}else{t.pos=origin+x;}
+            cursor+=t.size+a.gap;index+=1;
+        }
+        i+=1;
+    }
+    return true;
+}

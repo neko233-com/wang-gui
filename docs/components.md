@@ -1,0 +1,139 @@
+# 组合界面组件
+
+把列表、文本、布局、事件和绘制缓存分别交给独立模块。应用持有状态，窗口之间不共享焦点、命令或时钟。以下 Wang 片段按顺序拼在同一个测试文件中，导入路径以本库 `tests/` 为基准。其他应用按源文件所在位置调整相对路径。
+
+```wang
+import "../src/tracks.wang" as tr;
+import "../src/virtual_list.wang" as rows;
+import "../src/text_flow.wang" as tf;
+import "../src/events.wang" as e;
+import "../src/retained.wang" as rt;
+@version("1")
+```
+
+## 工具栏与网格
+
+用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
+
+```wang
+@test
+fn toolbar(){
+    let a=tr.axis(8);
+    let search=tr.track("fr",1);
+    let action=tr.track("px",72);
+    search.min=96;
+    Assert(tr.add(a,search));
+    Assert(tr.add(a,action));
+    Assert(tr.layout(a,10,300));
+    AssertEq(search.size,220);
+    AssertEq(action.pos,238);
+    Assert(tr.layout(a,10,150));
+    AssertEq(a.overflow,26);
+}
+```
+
+- `px` 和 `content` 分别接收指定尺寸和宿主实测尺寸。`percent` 取 0 到 10000，2500 表示减去间距后空间的 25%。`fr` 的值就是增长权重，取 1 到 65535。
+- 其他轨道用 `grow`、`shrink` 指定增减权重，默认均为零。达到 `min/max` 后重新分配。`used` 包括间距，不含对齐留白。
+- `align` 支持 start、center、end、space-between、space-around、space-evenly。`reverse` 镜像位置。`hidden` 保留注册位置，布局时跳过该项及对应间距。
+- 每轴最多 4096 项。一个轨道只能挂到一个轴上，`clear` 解除关联。布局失败读 `error`，上一次几何仍有效。
+
+## 虚拟列表
+
+[virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。
+
+```wang
+@test
+fn log_view(){
+    let r=rows.uniform(1000000,20);
+    Assert(r.ok);
+    rows.view(r,12000001,100,40);
+    AssertEq(r.first,600000);
+    AssertEq(r.end,600006);
+    AssertEq(rows.top(r,r.first)-r.offset,-1);
+    AssertEq(rows.at(r,r.offset+19),600001);
+}
+```
+
+`view` 接收偏移、视口高度和两端预取像素。只画 `[first,end)`，按 `[start,stop)` 预取。行顶为视口顶部加 `top(r,i)-r.offset`。命中前先检查视口裁剪，再把局部 y 加回偏移。越过内容边界时 `at` 返回 -1。
+
+变高列表用 `variable(count,estimate)` 创建，调用 `measure(r,index,height)` 修正行高，保留首个可见行的锚点。行数和单行像素上限均为 2³⁰，行高必须为正。`resize(r,count)` 仅增删尾部，重排后需重建或重新测量。`follow(r,true)` 跟随末尾，向上滚动会解除跟随。`reveal(r,index,"nearest")` 以最小位移显示目标，也支持 start、center、end。
+
+## 文本溢出与插入点
+
+向 [text_flow](../src/text_flow.wang) 传入宿主已分好的字形簇及前进宽度。示例用固定测量值，保留文件名两端。
+
+```wang
+@test
+fn short_name(){
+    let f=tf.create();
+    Assert(tf.append(f,"A",4));
+    Assert(tf.append(f,"文",8));
+    Assert(tf.append(f,"é",4));
+    Assert(tf.append(f,"👩‍💻",8));
+    Assert(tf.append(f,"Z",4));
+    Assert(tf.layout(f,20,1,"none","middle",4));
+    AssertEq(tf.line_text(f,0),"A文…Z");
+    Assert(!tf.caret(f,3));
+    AssertEq(tf.hit(f,0,14),4);
+}
+```
+
+`layout` 依次指定宽度、最大行数（0 表示不限）、换行策略、裁切策略和省略号宽度。换行用 none、word 或 cluster。用 `append_cluster(f,text,advance,breakAfter)` 指定断词点，CRLF 整体传入。裁切用 clip、start、middle 或 end。省略号放不下时直接裁切，隐藏后续段落时在末尾省略。
+
+`hit` 返回字形簇边界索引。`caret` 成功后读 `f.row` 与 `f.x`。文本或字体改变时 `clear` 后重新测量。当前按从左到右排列，分簇、字体塑形与双向排版由宿主负责。
+
+## 焦点、快捷键与指针
+
+[events](../src/events.wang) 用正整数作为稳定 ID。先注册父级，再注册子级。每次重建在 `begin` 和 `finish` 之间重新登记绑定。禁用状态向下继承。
+
+```wang
+@test
+fn dialog(){
+    let r=e.create();
+    e.begin(r);
+    Assert(e.register(r,1,0,true,false));
+    Assert(e.register(r,2,0,false,false));
+    Assert(e.register(r,3,2,true,false));
+    Assert(e.bind(r,2,13,0,"accept"));
+    e.finish(r);
+    Assert(e.focus(r,1));
+    Assert(e.push_modal(r,2));
+    AssertEq(e.tab(r,false),3);
+    AssertEq(e.shortcut(r,13,0),"accept");
+    Assert(e.pop_modal(r));
+    AssertEq(r.focused,1);
+}
+```
+
+- 快捷键从焦点沿父链查找，普通状态可回退到 ID 0 的全局绑定。模态期间在最上层模态根停止。键码和修饰位由宿主定义。
+- `route(r,id)` 成功后循环调用 `next(r)`，读 `current` 与 `phase`（capture、target、bubble）。`stop` 终止传播。`prevent_default` 设置 `prevented`，宿主据此跳过默认操作。
+- 单主指针使用 `press(r,id,x,y)`、`move(r,hit,x,y,threshold)`、`release(r,hit)`。传入裁剪后的真实命中 ID，背景传 0。拖动中 `move` 返回捕获者，`hovered` 保留经过的目标。释放后读 `clicked` 或 `dropped`，失焦时 `cancel`。系统鼠标捕获由宿主管理。
+
+## 增量布局与绘制
+
+[retained](../src/retained.wang) 为每个视图缓存局部绘制命令。下例录制首帧，下一次无变化时直接跳过。
+
+```wang
+@test
+fn idle_frame(){
+    let c=rt.create();
+    let id=rt.add(c,0);
+    Assert(rt.configure(c,id,1,1,120,24));
+    Assert(rt.begin(c,1));
+    Assert(rt.arrange(c,id,5,4,120,24));
+    Assert(rt.record(c,id));
+    Assert(rt.box(c,id,0,0,120,24,8));
+    Assert(rt.label(c,id,2,3,116,"A",9,8));
+    Assert(rt.commit(c,id));
+    AssertEq(rt.node(c,id).count,2);
+    Assert(!rt.finish(c));
+    Assert(!rt.begin(c,2));
+}
+```
+
+1. 用 `configure` 提交布局版本、绘制版本和可用宽高。影响测量的字体与样式变化须更新布局版本。只改变颜色时更新绘制版本即可。失效沿祖先传播。
+2. `begin` 使用宿主提供的非负单调时间。按 `needs_layout` 决定是否排列，再按 `needs_paint` 决定是否重录。一次只录一个视图，`commit` 后替换旧命令。
+3. 宿主按绘制顺序回放各视图的 `commands[0,count)`，加上视图位置并应用裁剪。提交后勿继续持有旧命令引用。清树后旧句柄失效，取节点前可用 `valid` 检查。
+4. `request` 合并立即重绘请求，`schedule` 保留最早的绝对期限。每次成功开始帧后调用 `finish`，返回 true 表示仍需立即绘制。定时唤醒由宿主负责。
+
+以上示例覆盖组件逻辑。窗口输入、真实字体度量、GPU 回读和其他平台宿主需单独验证。各模块的边界回归见 [测试目录](../tests/)。

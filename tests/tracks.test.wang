@@ -1,0 +1,102 @@
+import "../src/tracks.wang" as tr;
+@version("1")
+
+@test
+fn mixed_tracks_can_be_composed_in_two_axes(){
+    let columns=tr.axis(4);
+    let icon=tr.track("px",20);
+    let title=tr.track("content",48);
+    let value=tr.track("percent",2500);
+    let detail=tr.track("fr",1);
+    let actions=tr.track("fr",2);
+    Assert(tr.add(columns,icon));Assert(tr.add(columns,title));Assert(tr.add(columns,value));
+    Assert(tr.add(columns,detail));Assert(tr.add(columns,actions));
+    Assert(tr.layout(columns,10,216));
+    AssertEq(title.pos,34);AssertEq(value.pos,86);AssertEq(value.size,50);
+    AssertEq(detail.pos,140);AssertEq(detail.size,27);
+    AssertEq(actions.pos,171);AssertEq(actions.size,55);
+    AssertEq(columns.used,216);AssertEq(columns.overflow,0);
+    let rows=tr.axis(6);
+    let header=tr.track("content",30);
+    let body=tr.track("fr",1);
+    Assert(tr.add(rows,header));Assert(tr.add(rows,body));
+    Assert(tr.layout(rows,20,100));
+    AssertEq(body.pos,56);AssertEq(body.size,64);
+    title.value=30;
+    Assert(tr.layout(columns,10,216));
+    AssertEq(detail.size,33);AssertEq(actions.size,67);
+}
+
+@test
+fn fractional_bounds_redistribute_both_ways(){
+    let a=tr.axis(0);
+    let one=tr.track("fr",1);
+    let two=tr.track("fr",1);
+    let three=tr.track("fr",1);
+    Assert(tr.add(a,one));Assert(tr.add(a,two));Assert(tr.add(a,three));
+    one.min=20;two.max=80;
+    Assert(tr.layout(a,0,120));
+    AssertEq(one.size,40);AssertEq(two.size,40);AssertEq(three.size,40);
+    one.min=60;two.max=35;
+    Assert(tr.layout(a,0,120));
+    AssertEq(one.size,60);AssertEq(two.size,30);AssertEq(three.size,30);
+    two.max=10;
+    Assert(tr.layout(a,0,120));
+    AssertEq(one.size,60);AssertEq(two.size,10);AssertEq(three.size,50);
+    Assert(tr.layout(a,0,180));
+    AssertEq(one.size,85);AssertEq(two.size,10);AssertEq(three.size,85);
+    Assert(tr.layout(a,0,50));AssertEq(a.overflow,10);
+    AssertEq(one.size,60);AssertEq(two.size,0);AssertEq(three.size,0);
+}
+
+@test
+fn grow_shrink_freeze_and_report_unresolved_overflow(){
+    let a=tr.axis(5);
+    let x=tr.track("content",30);x.min=25;x.max=50;x.shrink=1;x.grow=1;
+    let y=tr.track("px",40);y.min=20;y.max=100;y.shrink=1;y.grow=3;
+    Assert(tr.add(a,x));Assert(tr.add(a,y));
+    Assert(tr.layout(a,0,115));AssertEq(x.size,40);AssertEq(y.size,70);
+    Assert(tr.layout(a,0,200));AssertEq(a.used,155);
+    AssertEq(x.size,50);AssertEq(y.size,100);
+    Assert(tr.layout(a,0,55));AssertEq(x.size,25);AssertEq(y.size,25);
+    Assert(tr.layout(a,0,2));AssertEq(x.size,25);AssertEq(y.size,20);
+    AssertEq(a.overflow,48);AssertEq(y.pos,30);
+    a.reverse=true;
+    Assert(tr.layout(a,0,2));AssertEq(y.pos,-48);
+}
+
+@test
+fn align_mirror_and_hide_preserve_slots(){
+    let a=tr.axis(4);
+    let x=tr.track("px",10);let y=tr.track("px",10);let z=tr.track("px",10);
+    Assert(tr.add(a,x));Assert(tr.add(a,y));Assert(tr.add(a,z));
+    a.align="space-between";
+    Assert(tr.layout(a,5,62));AssertEq(x.pos,5);AssertEq(y.pos,31);AssertEq(z.pos,57);
+    a.align="space-around";
+    Assert(tr.layout(a,5,62));AssertEq(x.pos,9);AssertEq(y.pos,31);AssertEq(z.pos,53);
+    a.align="space-evenly";
+    Assert(tr.layout(a,5,62));AssertEq(x.pos,11);AssertEq(y.pos,31);AssertEq(z.pos,51);
+    a.align="end";a.reverse=true;y.hidden=true;
+    Assert(tr.layout(a,5,62));AssertEq(x.pos,19);AssertEq(z.pos,5);
+    AssertEq(y.size,0);AssertEq(y.pos,0);AssertEq(a.used,24);
+    a.align="center";a.reverse=false;y.hidden=false;
+    Assert(tr.layout(a,5,62));AssertEq(x.pos,17);AssertEq(y.pos,31);AssertEq(z.pos,45);
+    x.hidden=true;y.hidden=true;z.hidden=true;
+    Assert(tr.layout(a,5,62));AssertEq(a.used,0);AssertEq(a.overflow,0);
+}
+
+@test
+fn failed_layout_preserves_geometry_and_clear_detaches(){
+    let a=tr.axis(0);let b=tr.axis(1);
+    let x=tr.track("px",20);let y=tr.track("fr",1);
+    Assert(tr.add(a,x));Assert(!tr.add(a,x));Assert(!tr.add(b,x));Assert(tr.add(a,y));
+    Assert(tr.layout(a,2,100));
+    x.value=90;y.value=0;
+    Assert(!tr.layout(a,0,10));Assert(a.error!="");
+    AssertEq(x.pos,2);AssertEq(x.size,20);AssertEq(y.size,80);AssertEq(a.used,100);
+    y.value=1;y.min=4;y.max=3;Assert(!tr.layout(a,0,10));
+    y.max=40;a.align="invalid";Assert(!tr.layout(a,0,10));
+    a.align="start";Assert(!tr.layout(a,0,-1));
+    tr.clear(a);AssertEq(x.size,0);AssertEq(y.pos,0);
+    Assert(tr.layout(a,0,0));Assert(tr.add(b,x));
+}

@@ -1,0 +1,198 @@
+// Optional per-window cache. Hosts provide revisions, geometry, a monotonic
+// clock and native command replay. No callbacks, global state or clock reads.
+@version("1")
+
+pub class Command {
+    kind:string; x:int64; y:int64; w:int64; h:int64;
+    text:string; color:int64; bg:int64;
+}
+
+pub class Node {
+    parent:int64;
+    layoutVersion:int64; paintVersion:int64; availableW:int64; availableH:int64;
+    x:int64; y:int64; w:int64; h:int64;
+    layoutDirty:bool; paintDirty:bool;
+    commands:List<Command>; count:int32;
+}
+
+pub class Cache {
+    nodes:List<Node>; base:int64; size:int64; dirty:int64;
+    pending:bool; deadline:int64; running:bool; now:int64;
+    recording:int64; scratch:List<Command>; written:int32;
+}
+
+pub fn create()->Cache{
+    return new Cache{nodes:List.New(),base:0,size:0,dirty:0,
+        pending:false,deadline:-1,running:false,now:-1,
+        recording:0,scratch:List.New(),written:0};
+}
+
+// True only on transition to an immediate wakeup. A request made while a
+// frame is running belongs to the next frame.
+pub fn request(c:Cache)->bool{
+    if(c.pending){return false;}
+    c.pending=true;
+    return true;
+}
+
+// Keep the earliest future wakeup. An immediate frame cannot consume a
+// later timer. Call again after it fires for a recurring animation.
+pub fn schedule(c:Cache,at:int64)->bool{
+    if(at<0 || (c.deadline>=0 && c.deadline<=at)){return false;}
+    c.deadline=at;
+    return true;
+}
+
+pub fn begin(c:Cache,now:int64)->bool{
+    if(c.running || now<0 || now<c.now){return false;}
+    c.now=now;
+    let due=c.deadline>=0 && now>=c.deadline;
+    if(!c.pending && !due){return false;}
+    if(due){c.deadline=-1;}
+    c.pending=false;c.running=true;
+    return true;
+}
+
+// Unfinished work remains invalid and is retried at the next opportunity.
+// Return whether an immediate frame is pending.
+pub fn finish(c:Cache)->bool{
+    if(c.running){
+        c.recording=0;c.running=false;
+        if(c.dirty>0){request(c);}
+    }
+    return c.pending;
+}
+
+// Handles are local to this cache. Zero denotes no parent. New handles
+// after clear never alias handles from the previous tree.
+pub fn valid(c:Cache,id:int64)->bool{
+    return id>c.base && id<=c.base+c.size;
+}
+
+// Use only with a valid handle. Treat returned state as read-only.
+pub fn node(c:Cache,id:int64)->Node{
+    let slot=id-c.base-1;
+    return c.nodes.Get(slot as int32);
+}
+
+// Dirty paths reach all containing views, never siblings. A geometry change
+// requires repaint as well. Propagation also cancels affected recordings.
+pub fn invalidate(c:Cache,id:int64,layout:bool)->bool{
+    if(!valid(c,id)){return false;}
+    var current=id;
+    while(current!=0){
+        let n=node(c,current);
+        if(layout){n.layoutDirty=true;}
+        if(!n.paintDirty){n.paintDirty=true;c.dirty+=1;}
+        if(current==c.recording){c.recording=0;}
+        current=n.parent;
+    }
+    if(!c.running){request(c);}
+    return true;
+}
+
+pub fn add(c:Cache,parent:int64)->int64{
+    if((parent!=0 && !valid(c,parent)) || c.size>=2147483647){return 0;}
+    if(c.size==c.nodes.Len()){
+        c.nodes.Push(new Node{parent:0,layoutVersion:0,paintVersion:0,availableW:0,availableH:0,
+            x:0,y:0,w:0,h:0,layoutDirty:false,paintDirty:false,
+            commands:List.New(),count:0});
+    }
+    c.size+=1;
+    let id=c.base+c.size;
+    let n=node(c,id);
+    n.parent=parent;n.layoutVersion=0;n.paintVersion=0;
+    n.availableW=0;n.availableH=0;n.x=0;n.y=0;n.w=0;n.h=0;
+    n.layoutDirty=false;n.paintDirty=false;n.count=0;
+    invalidate(c,id,true);
+    return id;
+}
+
+// Update dependencies before checking dirty flags. Include fonts and style
+// in the layout revision when they affect intrinsic measurements.
+pub fn configure(c:Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{
+    if(!valid(c,id) || availableW<0 || availableH<0){return false;}
+    let n=node(c,id);
+    let layout=n.layoutVersion!=layoutVersion || n.availableW!=availableW || n.availableH!=availableH;
+    if(layout || n.paintVersion!=paintVersion){
+        n.layoutVersion=layoutVersion;n.paintVersion=paintVersion;
+        n.availableW=availableW;n.availableH=availableH;
+        invalidate(c,id,layout);
+    }
+    return true;
+}
+
+pub fn needs_layout(c:Cache,id:int64)->bool{
+    return valid(c,id) && node(c,id).layoutDirty;
+}
+
+pub fn needs_paint(c:Cache,id:int64)->bool{
+    return valid(c,id) && node(c,id).paintDirty;
+}
+
+// Complete layout before recording. If a parent moves an otherwise clean
+// child, this also invalidates that child's old paint.
+pub fn arrange(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(!c.running || !valid(c,id) || w<0 || h<0){return false;}
+    let n=node(c,id);
+    if(n.x!=x || n.y!=y || n.w!=w || n.h!=h){
+        n.x=x;n.y=y;n.w=w;n.h=h;
+        invalidate(c,id,false);
+    }
+    n.layoutDirty=false;
+    return true;
+}
+
+// Record one view at a time into a spare command list. Old commands remain
+// intact until commit. Coordinates are local to the view.
+pub fn record(c:Cache,id:int64)->bool{
+    if(!c.running || c.recording!=0 || !needs_paint(c,id) || needs_layout(c,id)){return false;}
+    c.recording=id;c.written=0;
+    return true;
+}
+
+fn emit(c:Cache,id:int64,kind:string,x:int64,y:int64,w:int64,h:int64,text:string,color:int64,bg:int64)->bool{
+    if(id==0 || c.recording!=id){return false;}
+    if(w<0 || h<0){c.recording=0;return false;}
+    if(c.written==c.scratch.Len()){
+        c.scratch.Push(new Command{kind:"",x:0,y:0,w:0,h:0,text:"",color:0,bg:0});
+    }
+    let item=c.scratch.Get(c.written);
+    item.kind=kind;item.x=x;item.y=y;item.w=w;item.h=h;
+    item.text=text;item.color=color;item.bg=bg;
+    c.written+=1;
+    return true;
+}
+
+pub fn box(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{
+    return emit(c,id,"box",x,y,w,h,"",color,0);
+}
+
+pub fn label(c:Cache,id:int64,x:int64,y:int64,w:int64,text:string,fg:int64,bg:int64)->bool{
+    return emit(c,id,"label",x,y,w,0,text,fg,bg);
+}
+
+// Replay only [0,count). Never retain a command reference across commits.
+pub fn commit(c:Cache,id:int64)->bool{
+    if(id==0 || c.recording!=id){return false;}
+    let n=node(c,id);
+    let previous=n.commands;
+    n.commands=c.scratch;n.count=c.written;c.scratch=previous;
+    n.paintDirty=false;c.dirty-=1;c.recording=0;
+    return true;
+}
+
+fn release_text(commands:List<Command>){
+    var i:int32=0;
+    while(i<commands.Len()){commands.Get(i).text="";i+=1;}
+}
+
+// Rebuild the tree without reallocating node/command storage. Request one
+// frame even for an empty replacement so the host can erase old content.
+pub fn clear(c:Cache){
+    var i:int64=0;
+    while(i<c.size){release_text(c.nodes.Get(i as int32).commands);i+=1;}
+    release_text(c.scratch);
+    c.recording=0;c.written=0;c.base+=c.size;c.size=0;c.dirty=0;
+    request(c);
+}

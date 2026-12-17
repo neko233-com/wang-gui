@@ -1,0 +1,169 @@
+import "../src/events.wang" as e;
+@version("1")
+
+fn build(r:e.Router,dialog:bool,disable:bool){
+    e.begin(r);
+    Assert(e.register(r,1,0,false,false));
+    Assert(e.register(r,2,1,true,false));
+    Assert(e.register(r,3,2,false,false));
+    Assert(e.register(r,4,1,false,true));
+    Assert(e.register(r,5,4,true,false));
+    Assert(e.register(r,6,1,true,disable));
+    if(dialog){
+        Assert(e.register(r,7,1,false,false));
+        Assert(e.register(r,8,7,true,false));
+        Assert(e.register(r,9,7,true,false));
+        Assert(e.bind(r,7,13,0,"accept"));
+    }
+    Assert(e.register(r,10,0,false,false));
+    Assert(e.register(r,11,10,true,false));
+    Assert(e.bind(r,0,27,0,"escape"));
+    Assert(e.bind(r,1,65,2,"parent"));
+    Assert(e.bind(r,2,65,2,"child"));
+    Assert(!e.bind(r,2,65,2,"duplicate"));
+    Assert(!e.bind(r,34,65,2,"invalid"));
+    Assert(!e.bind(r,2,65,0,""));
+    e.finish(r);
+}
+
+@test
+fn registration_storage_and_reorder(){
+    let r=e.create();
+    Assert(!e.register(r,100,0,true,false));
+    e.begin(r);
+    Assert(!e.register(r,0,0,true,false));
+    Assert(!e.register(r,100,100,true,false));
+    Assert(e.register(r,100,0,false,false));
+    Assert(!e.register(r,100,0,false,false));
+    var i:int64=1;
+    while(i<=65){
+        Assert(e.register(r,100+i*17,100,true,false));
+        i+=1;
+    }
+    Assert(!e.focus(r,117));
+    e.finish(r);
+    AssertEq(e.tab(r,true),1205);
+    AssertEq(e.tab(r,false),117);
+    Assert(e.focus(r,134));
+    Assert(e.press(r,134,0,0));
+    e.begin(r);
+    Assert(e.register(r,134,0,true,false));
+    Assert(e.register(r,117,0,true,false));
+    e.finish(r);
+    AssertEq(r.focused,134);
+    AssertEq(e.release(r,134),134);
+    AssertEq(r.clicked,134);
+    AssertEq(e.tab(r,false),117);
+    Assert(!e.route(r,1205));
+    e.begin(r);e.finish(r);
+    AssertEq(r.focused,0);
+    AssertEq(e.tab(r,false),0);
+}
+
+@test
+fn capture_target_bubble_and_cancel_default(){
+    let r=e.create();
+    build(r,true,false);
+    Assert(!e.route(r,5));
+    Assert(!e.next(r));
+    Assert(e.route(r,3));
+    AssertEq(r.target,3);
+    Assert(e.next(r) && r.current==1 && r.phase=="capture");
+    Assert(e.next(r) && r.current==2 && r.phase=="capture");
+    Assert(e.next(r) && r.current==3 && r.phase=="target");
+    e.prevent_default(r);
+    Assert(e.next(r) && r.current==2 && r.phase=="bubble");
+    Assert(e.next(r) && r.current==1 && r.phase=="bubble");
+    Assert(!e.next(r) && r.prevented);
+    Assert(e.route(r,3));
+    Assert(e.next(r) && !r.prevented);
+    e.stop(r);
+    Assert(!e.next(r) && !r.prevented);
+    Assert(e.route(r,1));
+    Assert(e.next(r) && r.phase=="target");
+    Assert(!e.next(r));
+}
+
+@test
+fn focus_scope_and_chord_resolution(){
+    let r=e.create();
+    build(r,true,false);
+    Assert(!e.focus(r,5));
+    AssertEq(e.shortcut(r,27,0),"escape");
+    AssertEq(e.tab(r,false),2);
+    AssertEq(e.shortcut(r,65,2),"child");
+    AssertEq(e.shortcut(r,65,1),"");
+    AssertEq(e.tab(r,false),6);
+    AssertEq(e.shortcut(r,65,2),"parent");
+    Assert(e.press(r,6,0,0));
+    Assert(e.push_modal(r,7));
+    Assert(!e.push_modal(r,7));
+    AssertEq(r.captured,0);
+    AssertEq(r.focused,8);
+    Assert(!e.focus(r,6));
+    AssertEq(e.shortcut(r,27,0),"");
+    AssertEq(e.shortcut(r,65,2),"");
+    AssertEq(e.shortcut(r,13,0),"accept");
+    AssertEq(e.tab(r,true),9);
+    Assert(!e.press(r,2,0,0));
+    Assert(!e.route(r,6));
+    Assert(e.route(r,9));
+    Assert(e.next(r) && r.current==7);
+    Assert(e.next(r) && r.current==9);
+    Assert(e.next(r) && r.current==7);
+    Assert(!e.next(r));
+    Assert(e.push_modal(r,10));
+    AssertEq(r.focused,11);
+    Assert(e.pop_modal(r));
+    AssertEq(r.focused,9);
+    Assert(e.push_modal(r,10));
+    build(r,false,false);
+    AssertEq(e.modal(r),10);
+    Assert(e.pop_modal(r));
+    AssertEq(r.focused,6);
+    Assert(!e.pop_modal(r));
+    build(r,true,false);
+    Assert(e.push_modal(r,7));
+    build(r,false,false);
+    AssertEq(r.focused,6);
+    AssertEq(e.shortcut(r,13,0),"");
+    Assert(!e.push_modal(r,4));
+}
+
+@test
+fn drag_capture_clipped_hits_and_cancellation(){
+    let r=e.create();
+    let other=e.create();
+    build(r,false,false);build(other,false,false);
+    Assert(e.press(r,3,12,12));
+    AssertEq(r.focused,2);
+    AssertEq(other.focused,0);
+    Assert(!e.press(r,2,12,12));
+    AssertEq(e.move(r,0,10,10,3),3);
+    Assert(!r.dragging);
+    AssertEq(e.release(r,0),3);
+    AssertEq(r.clicked,0);
+    Assert(e.press(r,2,10,10));
+    AssertEq(e.move(r,6,7,10,3),2);
+    Assert(r.dragging && r.hovered==6);
+    AssertEq(e.release(r,6),2);
+    AssertEq(r.dropped,6);
+    AssertEq(r.clicked,0);
+    AssertEq(e.release(r,6),0);
+    AssertEq(r.dropped,0);
+    Assert(e.press(r,2,0,0));
+    AssertEq(e.move(r,5,0,6,3),2);
+    AssertEq(e.release(r,5),2);
+    AssertEq(r.dropped,0);
+    Assert(e.press(r,2,0,0));
+    AssertEq(e.move(r,6,0,8,3),2);
+    e.cancel(r);
+    AssertEq(e.release(r,6),0);
+    AssertEq(r.dropped,0);
+    Assert(e.press(r,6,0,0));
+    build(r,false,true);
+    AssertEq(r.captured,0);
+    AssertEq(r.focused,0);
+    AssertEq(e.move(r,6,0,0,3),0);
+    Assert(!e.press(r,6,0,0));
+}

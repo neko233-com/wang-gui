@@ -1,0 +1,78 @@
+import "../src/viewport.wang" as vp;
+import "../src/gui.wang" as gui;
+import "headless.wang" as fixture;
+@version("1")
+
+@test
+fn independent_axes_pass_remainders_to_parent(){
+    let inner=gui.scroll_handle();let outer=gui.scroll_handle();
+    Assert(vp.configure(inner,100,80,250,160,"hidden","auto"));
+    Assert(vp.configure(outer,200,150,500,600,"auto","scroll"));
+    Assert(!inner.barX && inner.barY);
+    gui.scroll_by(inner,24,100);
+    gui.scroll_by(outer,inner.restX,inner.restY);
+    AssertEq(inner.x,0);AssertEq(inner.y,80);
+    AssertEq(outer.x,24);AssertEq(outer.y,20);
+    gui.scroll_by(inner,-37,-130);
+    gui.scroll_by(outer,inner.restX,inner.restY);
+    AssertEq(outer.restX,-13);AssertEq(outer.restY,-30);
+    Assert(vp.configure(inner,100,80,100,40,"scroll","auto"));
+    Assert(inner.barX && !inner.barY);
+    Assert(!vp.configure(inner,1,1,1,1,"bad","scroll"));
+    AssertEq(inner.w,100);
+}
+@test
+fn reveal_resize_and_thumb_are_bounded(){
+    let s=vp.scroll();
+    Assert(vp.configure(s,100,100,200,500,"auto","auto"));
+    gui.reveal(s,122,210,10,30);
+    AssertEq(s.x,32);AssertEq(s.y,140);
+    gui.reveal(s,0,50,200,200);
+    AssertEq(s.x,32);AssertEq(s.y,140);
+    gui.drag_thumb(s,true,40);AssertEq(s.y,200);AssertEq(s.thumbY,40);
+    gui.drag_thumb(s,false,60);AssertEq(s.x,100);
+    Assert(vp.configure(s,300,500,200,200,"auto","auto"));
+    AssertEq(s.x,0);AssertEq(s.y,0);
+    Assert(vp.configure(s,50,100,10,1152921504606846976,"auto","auto"));
+    gui.drag_thumb(s,true,42);
+    AssertEq(s.y,576460752303423438);AssertEq(s.thumbY,42);
+    gui.scroll_by(s,0,9223372036854775807);
+    AssertEq(s.y,s.maxY);AssertEq(s.thumbY,84);
+}
+@test
+fn nested_axis_scissors_match_pick_and_resize_bounds(){
+    let v=fixture.view();let s=vp.scroll();
+    let stack=v.views;
+    vp.reset(stack,800,600);
+    Assert(vp.configure(s,100,80,100,150,"hidden","auto"));
+    vp.seek(s,0,20);vp.push(stack,s,5,7,20,30);
+    let a=vp.current(stack);AssertEq(a.x,25);AssertEq(a.y,17);
+    Assert(vp.configure(s,20,20,150,150,"visible","hidden"));
+    vp.push(stack,s,a.x,a.y,70,30);
+    let b=vp.current(stack);gui.origin(v,b.x,b.y);
+    gui.hit(v,"partial",-80,-10,150,20);
+    gui.hit(v,"gone",31,0,50,20);
+    gui.resize_zone(v,20,0,80,30,false);
+    AssertEq(v.hits.Len(),1);let r=v.hits.Get(0);
+    AssertEq(r.x,25);AssertEq(r.y,47);AssertEq(r.w,100);AssertEq(r.h,10);
+    AssertEq(gui.resize_hint(v.zones,v.hits,124,66),1);
+    AssertEq(gui.resize_hint(v.zones,v.hits,125,66),0);
+    vp.crop(stack,0,0,10,10);gui.hit(v,"empty",0,0,20,20);
+    AssertEq(v.hits.Len(),1);
+    vp.crop(stack,0,0,0,0);AssertEq(b.l,25);AssertEq(b.r,125);
+    Assert(vp.pop(stack));AssertEq(vp.current(stack).t,37);
+    Assert(vp.pop(stack));Assert(!vp.pop(stack));
+}
+@test
+fn popup_escapes_and_restores_parent_clip(){
+    let s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
+    Assert(!vp.popup(s,420,200,30,25,10,0,20));
+    Assert(vp.popup(s,420,200,30,25,10,120,100));
+    let p=vp.current(s);
+    AssertEq(p.x,380);AssertEq(p.y,125);AssertEq(p.r,500);
+    Assert(vp.pop(s));AssertEq(vp.current(s).r,460);
+    Assert(vp.popup(s,0,0,0,0,10,600,600));
+    AssertEq(vp.current(s).r,500);AssertEq(vp.current(s).b,300);
+    vp.reset(s,100,200);AssertEq(s.depth,0);Assert(!vp.current(s).active);
+    AssertEq(s.frames.Len(),2);
+}

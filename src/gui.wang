@@ -1,12 +1,19 @@
 // Wang GUI: immediate views, retained GPU text textures and spatial event routing.
 // This is the only import used by layout code. A port replaces the host module.
 import "windows.wang" as gpu;
+import "viewport.wang" as vp;
+import "retained.wang" as rt;
+import "events.wang" as ev;
+import "tracks.wang" as tr;
+import "text_flow.wang" as tf;
+import "virtual_list.wang" as vl;
 @version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
 pub class ResizeZone { area:Hit; depth:int32; vertical:bool; }
 pub class Cached { text:string; fg:int64; bg:int64; image:gpu.Image; }
 pub class Ui {
+    views:vp.Stack;
     origin_x:int64;
     origin_y:int64;
     capture_path:string;
@@ -34,7 +41,7 @@ fn create_window(name:string,w:int64,h:int64,maximized:bool)->Ui {
     let items:List<Hit> = List.New();
     let zones:List<ResizeZone> = List.New();
     let cache:List<Cached> = List.New();
-    return new Ui{origin_x:0,origin_y:0,capture_path:"",host:gpu.open_mode(name,w,h,maximized),hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:gpu.open_mode(name,w,h,maximized),hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
 // Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
 // and region registration translate. Mouse events stay in client space.
@@ -60,7 +67,8 @@ pub fn hover_samples(v:Ui,enabled:bool){
 // Register after the corresponding hit. Hover does not add a click target.
 pub fn resize_zone(v:Ui,x:int64,y:int64,w:int64,h:int64,vertical:bool){
     if(w<=0 || h<=0){return;}
-    let area=new Hit{id:"",x:x+v.origin_x,y:y+v.origin_y,w:w,h:h};
+    let area=bounds(v,"",x,y,w,h);
+    if(area.w<=0 || area.h<=0){return;}
     v.zones.Push(new ResizeZone{area:area,depth:v.hits.Len(),vertical:vertical});
 }
 fn contains(r:Hit,x:int64,y:int64)->bool{
@@ -123,12 +131,15 @@ pub fn poll_shift_alt(v:Ui,letter:int64){
 }
 pub fn begin(v:Ui){
     origin(v,0,0);
+    vp.reset(v.views,v.width,v.height);
     gpu.begin_frame(v.host);
     v.sample_hover=false;
     v.hits.Clear();
     v.zones.Clear();
 }
 pub fn present(v:Ui){
+    if(vp.current(v.views).active){gpu.clip(v.host,0,0,0,0);}
+    vp.reset(v.views,v.width,v.height);
     origin(v,0,0);
     if(v.capture_path!=""){
         if(!gpu.capture(v.host,v.capture_path)){gpu.fail("Frame capture failed");}
@@ -150,7 +161,137 @@ pub fn line(v:Ui,x:int64,y:int64,a:int64,b:int64,rgb:int64){
     let dx=v.origin_x;let dy=v.origin_y;
     gpu.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
 }
-pub fn clip(v:Ui,x:int64,y:int64,w:int64,h:int64){gpu.clip(v.host,x+v.origin_x,y+v.origin_y,w,h);}
+fn scissor(v:Ui){
+    let p=vp.current(v.views);
+    if(!p.active){gpu.clip(v.host,0,0,0,0);return;}
+    // Width zero is the old host API's disable sentinel. Height zero masks all pixels.
+    if(p.r<=p.l || p.b<=p.t){gpu.clip(v.host,0,0,1,0);return;}
+    gpu.clip(v.host,p.l,p.t,p.r-p.l,p.b-p.t);
+}
+pub fn clip(v:Ui,x:int64,y:int64,w:int64,h:int64){
+    vp.crop(v.views,x+v.origin_x,y+v.origin_y,w,h);
+    scissor(v);
+}
+pub fn scroll_handle()->vp.Scroll{return vp.scroll();}
+// Git consumers import the package entry only. Keep the same argument order as
+// the individual modules so headless code can share their data directly.
+
+// events.wang
+pub fn events_create()->ev.Router{return ev.create();}
+pub fn events_begin(r:ev.Router){ev.begin(r);}
+pub fn events_register(r:ev.Router,id:int64,parent:int64,focusable:bool,disabled:bool)->bool{return ev.register(r,id,parent,focusable,disabled);}
+pub fn events_modal(r:ev.Router)->int64{return ev.modal(r);}
+pub fn events_focus(r:ev.Router,id:int64)->bool{return ev.focus(r,id);}
+pub fn events_tab(r:ev.Router,reverse:bool)->int64{return ev.tab(r,reverse);}
+pub fn events_cancel(r:ev.Router){ev.cancel(r);}
+pub fn events_push_modal(r:ev.Router,id:int64)->bool{return ev.push_modal(r,id);}
+pub fn events_pop_modal(r:ev.Router)->bool{return ev.pop_modal(r);}
+pub fn events_finish(r:ev.Router){ev.finish(r);}
+pub fn events_bind(r:ev.Router,id:int64,key:int64,modifiers:int64,action:string)->bool{return ev.bind(r,id,key,modifiers,action);}
+pub fn events_shortcut(r:ev.Router,key:int64,modifiers:int64)->string{return ev.shortcut(r,key,modifiers);}
+pub fn events_route(r:ev.Router,id:int64)->bool{return ev.route(r,id);}
+pub fn events_next(r:ev.Router)->bool{return ev.next(r);}
+pub fn events_stop(r:ev.Router){ev.stop(r);}
+pub fn events_prevent_default(r:ev.Router){ev.prevent_default(r);}
+pub fn events_press(r:ev.Router,id:int64,x:int64,y:int64)->bool{return ev.press(r,id,x,y);}
+pub fn events_move(r:ev.Router,hit:int64,x:int64,y:int64,threshold:int64)->int64{return ev.move(r,hit,x,y,threshold);}
+pub fn events_release(r:ev.Router,hit:int64)->int64{return ev.release(r,hit);}
+
+
+// tracks.wang
+pub fn tracks_axis(gap:int64)->tr.Axis{return tr.axis(gap);}
+pub fn tracks_track(mode:string,value:int64)->tr.Track{return tr.track(mode,value);}
+pub fn tracks_add(a:tr.Axis,t:tr.Track)->bool{return tr.add(a,t);}
+pub fn tracks_clear(a:tr.Axis){tr.clear(a);}
+pub fn tracks_layout(a:tr.Axis,origin:int64,size:int64)->bool{return tr.layout(a,origin,size);}
+
+
+// text_flow.wang
+pub fn text_create()->tf.Flow{return tf.create();}
+pub fn text_clear(f:tf.Flow){tf.clear(f);}
+pub fn text_append_cluster(f:tf.Flow,s:string,advance:int64,breakAfter:bool)->bool{return tf.append_cluster(f,s,advance,breakAfter);}
+pub fn text_append(f:tf.Flow,s:string,advance:int64)->bool{return tf.append(f,s,advance);}
+pub fn text_layout(f:tf.Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int64)->bool{return tf.layout(f,width,limit,wrap,mode,marker);}
+pub fn text_line_text(f:tf.Flow,row:int64)->string{return tf.line_text(f,row);}
+pub fn text_hit(f:tf.Flow,row:int64,x:int64)->int64{return tf.hit(f,row,x);}
+pub fn text_caret(f:tf.Flow,index:int64)->bool{return tf.caret(f,index);}
+
+
+// virtual_list.wang
+pub fn rows_uniform(count:int64,height:int64)->vl.Rows{return vl.uniform(count,height);}
+pub fn rows_variable(count:int64,estimate:int64)->vl.Rows{return vl.variable(count,estimate);}
+pub fn rows_top(r:vl.Rows,index:int64)->int64{return vl.top(r,index);}
+pub fn rows_at(r:vl.Rows,y:int64)->int64{return vl.at(r,y);}
+pub fn rows_view(r:vl.Rows,offset:int64,viewport:int64,overscan:int64){vl.view(r,offset,viewport,overscan);}
+pub fn rows_follow(r:vl.Rows,enabled:bool){vl.follow(r,enabled);}
+pub fn rows_reveal(r:vl.Rows,index:int64,align:string)->bool{return vl.reveal(r,index,align);}
+pub fn rows_measure(r:vl.Rows,index:int64,height:int64)->bool{return vl.measure(r,index,height);}
+pub fn rows_resize(r:vl.Rows,count:int64)->bool{return vl.resize(r,count);}
+
+
+// retained.wang
+pub fn cache_create()->rt.Cache{return rt.create();}
+pub fn cache_request(c:rt.Cache)->bool{return rt.request(c);}
+pub fn cache_schedule(c:rt.Cache,at:int64)->bool{return rt.schedule(c,at);}
+pub fn cache_begin(c:rt.Cache,now:int64)->bool{return rt.begin(c,now);}
+pub fn cache_finish(c:rt.Cache)->bool{return rt.finish(c);}
+pub fn cache_valid(c:rt.Cache,id:int64)->bool{return rt.valid(c,id);}
+pub fn cache_node(c:rt.Cache,id:int64)->rt.Node{return rt.node(c,id);}
+pub fn cache_invalidate(c:rt.Cache,id:int64,layout:bool)->bool{return rt.invalidate(c,id,layout);}
+pub fn cache_add(c:rt.Cache,parent:int64)->int64{return rt.add(c,parent);}
+pub fn cache_configure(c:rt.Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{return rt.configure(c,id,layoutVersion,paintVersion,availableW,availableH);}
+pub fn cache_needs_layout(c:rt.Cache,id:int64)->bool{return rt.needs_layout(c,id);}
+pub fn cache_needs_paint(c:rt.Cache,id:int64)->bool{return rt.needs_paint(c,id);}
+pub fn cache_arrange(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{return rt.arrange(c,id,x,y,w,h);}
+pub fn cache_record(c:rt.Cache,id:int64)->bool{return rt.record(c,id);}
+pub fn cache_box(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{return rt.box(c,id,x,y,w,h,color);}
+pub fn cache_label(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,text:string,fg:int64,bg:int64)->bool{return rt.label(c,id,x,y,w,text,fg,bg);}
+pub fn cache_commit(c:rt.Cache,id:int64)->bool{return rt.commit(c,id);}
+pub fn cache_clear(c:rt.Cache){rt.clear(c);}
+
+pub fn scroll_by(s:vp.Scroll,dx:int64,dy:int64){vp.advance(s,dx,dy);}
+pub fn scroll_to(s:vp.Scroll,x:int64,y:int64){vp.seek(s,x,y);}
+pub fn drag_thumb(s:vp.Scroll,vertical:bool,start:int64){vp.drag(s,vertical,start);}
+pub fn reveal(s:vp.Scroll,x:int64,y:int64,w:int64,h:int64){vp.reveal(s,x,y,w,h);}
+fn apply_view(v:Ui){
+    let p=vp.current(v.views);
+    origin(v,p.x,p.y);scissor(v);
+}
+pub fn push_view(v:Ui,s:vp.Scroll,x:int64,y:int64,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
+    if(!vp.configure(s,w,h,cw,ch,mx,my)){return false;}
+    vp.push(v.views,s,v.origin_x,v.origin_y,x,y);
+    apply_view(v);return true;
+}
+pub fn push_popup(v:Ui,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
+    if(!vp.popup(v.views,v.origin_x,v.origin_y,x,y,anchorH,w,h)){return false;}
+    apply_view(v);return true;
+}
+pub fn pop_view(v:Ui)->bool{
+    let p=vp.current(v.views);
+    if(!vp.pop(v.views)){return false;}
+    origin(v,p.saveX,p.saveY);scissor(v);return true;
+}
+pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,thumb:int64){
+    let t=Math.Imin(thickness,Math.Imin(s.w,s.h));
+    if(t<=0){return;}
+    if(s.barX){
+        box(v,x,y+s.h-t,s.w,t,track);
+        box(v,x+s.thumbX,y+s.h-t,s.thumbW,t,thumb);
+    }
+    if(s.barY){
+        box(v,x+s.w-t,y,t,s.h,track);
+        box(v,x+s.w-t,y+s.thumbY,t,s.thumbH,thumb);
+    }
+}
+pub fn replay(v:Ui,n:rt.Node){
+    var i:int32=0;
+    while(i<n.count){
+        let c=n.commands.Get(i);
+        if(c.kind=="box"){box(v,n.x+c.x,n.y+c.y,c.w,c.h,c.color);}
+        else{label(v,n.x+c.x,n.y+c.y,c.w,c.text,c.color,c.bg);}
+        i+=1;
+    }
+}
 pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     if(w<=0 || s.Len()==0){return;}
     var i:int32=0;
@@ -173,8 +314,16 @@ pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     }
     gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,24);
 }
+fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
+    let a=x+v.origin_x;let b=y+v.origin_y;
+    let p=vp.current(v.views);
+    if(!p.active){return new Hit{id:id,x:a,y:b,w:w,h:h};}
+    let l=Math.Imax(a,p.l);let t=Math.Imax(b,p.t);
+    return new Hit{id:id,x:l,y:t,w:Math.Imin(a+w,p.r)-l,h:Math.Imin(b+h,p.b)-t};
+}
 pub fn hit(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64){
-    v.hits.Push(new Hit{id:id,x:x+v.origin_x,y:y+v.origin_y,w:w,h:h});
+    let r=bounds(v,id,x,y,w,h);
+    if(r.w>0 && r.h>0){v.hits.Push(r);}
 }
 pub fn button(v:Ui,id:string,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     box(v,x,y,w,30,bg);

@@ -1,0 +1,125 @@
+import "../src/retained.wang" as rt;
+@version("1")
+
+fn update(c:rt.Cache,id:int64,text:string)->int64{
+    var work:int64=0;
+    if(rt.needs_layout(c,id)){
+        Assert(rt.arrange(c,id,5,4,120,24));
+        work+=10;
+    }
+    if(rt.needs_paint(c,id)){
+        Assert(rt.record(c,id));
+        Assert(rt.box(c,id,0,0,120,24,8));
+        Assert(rt.label(c,id,2,3,116,text,9,8));
+        Assert(rt.commit(c,id));
+        work+=1;
+    }
+    return work;
+}
+
+@test
+fn stable_keys_skip_layout_paint_and_idle_frames(){
+    let c=rt.create();
+    let root=rt.add(c,0);
+    Assert(rt.configure(c,root,1,1,120,24));
+    Assert(rt.begin(c,1));
+    AssertEq(update(c,root,"A"),11);
+    Assert(!rt.finish(c));
+    Assert(rt.configure(c,root,1,1,120,24));
+    Assert(!rt.begin(c,2));
+    Assert(rt.request(c));
+    Assert(rt.begin(c,3));
+    AssertEq(update(c,root,"B"),0);
+    AssertEq(rt.node(c,root).x,5);
+    AssertEq(rt.node(c,root).count,2);
+    AssertEq(rt.node(c,root).commands.Get(0).kind,"box");
+    AssertEq(rt.node(c,root).commands.Get(1).text,"A");
+    Assert(!rt.finish(c));
+    Assert(rt.configure(c,root,1,2,120,24));
+    Assert(rt.begin(c,4));AssertEq(update(c,root,"B"),1);
+    AssertEq(rt.node(c,root).commands.Get(1).text,"B");
+    Assert(!rt.finish(c));
+    Assert(rt.configure(c,root,1,2,119,24));
+    Assert(rt.begin(c,5));AssertEq(update(c,root,"C"),11);
+    Assert(!rt.finish(c));
+    Assert(rt.configure(c,root,2,2,119,24));
+    Assert(rt.begin(c,6));AssertEq(update(c,root,"D"),11);
+    Assert(!rt.finish(c));
+}
+
+@test
+fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
+    let c=rt.create();
+    let root=rt.add(c,0);let side=rt.add(c,root);
+    let pane=rt.add(c,root);let leaf=rt.add(c,pane);
+    AssertEq(c.dirty,4);
+    Assert(rt.begin(c,1));
+    update(c,leaf,"first");update(c,pane,"pane");update(c,side,"side");update(c,root,"root");
+    Assert(!rt.finish(c));
+    Assert(rt.invalidate(c,leaf,false));Assert(rt.invalidate(c,leaf,false));
+    AssertEq(c.dirty,3);
+    Assert(rt.begin(c,2));
+    AssertEq(update(c,side,"ignored"),0);
+    AssertEq(update(c,leaf,"next"),1);AssertEq(update(c,pane,"pane"),1);
+    AssertEq(update(c,root,"root"),1);Assert(!rt.finish(c));
+    Assert(rt.invalidate(c,leaf,true));
+    Assert(rt.needs_layout(c,leaf));Assert(rt.needs_layout(c,pane));
+    Assert(rt.needs_layout(c,root));Assert(!rt.needs_layout(c,side));
+    Assert(rt.begin(c,3));
+    Assert(!rt.record(c,leaf));
+    AssertEq(update(c,leaf,"last"),11);AssertEq(update(c,pane,"pane"),11);
+    AssertEq(update(c,root,"root"),11);
+    AssertEq(rt.node(c,side).commands.Get(1).text,"side");
+    AssertEq(rt.node(c,leaf).commands.Get(1).text,"last");
+    Assert(!rt.finish(c));
+}
+
+@test
+fn interrupted_recordings_retry_without_publishing_partial_commands(){
+    let c=rt.create();let root=rt.add(c,0);
+    Assert(rt.begin(c,1));update(c,root,"old");Assert(!rt.finish(c));
+    rt.invalidate(c,root,false);
+    Assert(rt.begin(c,2));
+    Assert(rt.record(c,root));
+    Assert(rt.label(c,root,0,0,50,"partial",1,2));
+    Assert(!rt.box(c,root,0,0,-1,20,0));
+    Assert(!rt.commit(c,root));
+    AssertEq(rt.node(c,root).commands.Get(1).text,"old");
+    Assert(rt.finish(c));
+    Assert(rt.begin(c,3));Assert(rt.record(c,root));
+    Assert(rt.invalidate(c,root,false));
+    Assert(!rt.commit(c,root));Assert(rt.finish(c));
+    Assert(rt.begin(c,4));Assert(rt.record(c,root));Assert(!rt.record(c,root));
+    Assert(rt.commit(c,root));AssertEq(rt.node(c,root).count,0);
+    Assert(!rt.finish(c));
+}
+
+@test
+fn independent_clocks_coalesce_preserve_and_reject_reentry(){
+    let a=rt.create();let b=rt.create();
+    Assert(rt.schedule(a,30));Assert(rt.schedule(a,20));Assert(!rt.schedule(a,22));
+    Assert(!rt.begin(a,10));Assert(!rt.begin(b,30));
+    Assert(rt.request(a));Assert(!rt.request(a));
+    Assert(rt.begin(a,11));Assert(!rt.begin(a,12));AssertEq(a.deadline,20);
+    Assert(rt.request(a));Assert(rt.finish(a));
+    Assert(!rt.begin(a,9));Assert(rt.begin(a,13));Assert(!rt.finish(a));
+    Assert(!rt.begin(a,19));Assert(rt.begin(a,20));AssertEq(a.deadline,-1);
+    Assert(!rt.finish(a));Assert(!rt.begin(a,20));
+}
+
+@test
+fn rebuilding_rejects_stale_handles_and_reuses_command_storage(){
+    let c=rt.create();let id=rt.add(c,0);
+    Assert(rt.begin(c,0));update(c,id,"hello");Assert(!rt.finish(c));
+    rt.invalidate(c,id,false);Assert(rt.begin(c,1));update(c,id,"there");Assert(!rt.finish(c));
+    rt.clear(c);
+    Assert(!rt.valid(c,id));Assert(!rt.needs_paint(c,id));Assert(!rt.needs_layout(c,id));
+    Assert(!rt.invalidate(c,id,true));AssertEq(rt.add(c,id),0);
+    let fresh=rt.add(c,0);
+    Assert(fresh!=id);AssertEq(c.nodes.Len(),1);AssertEq(c.scratch.Len(),2);
+    AssertEq(rt.node(c,fresh).commands.Get(1).text,"");
+    Assert(!rt.configure(c,fresh,1,1,-10,2));
+    Assert(rt.begin(c,2));Assert(!rt.arrange(c,fresh,1,1,1,-1));
+    AssertEq(update(c,fresh,"again"),11);
+    Assert(!rt.finish(c));AssertEq(rt.node(c,fresh).commands.Get(1).text,"again");
+}

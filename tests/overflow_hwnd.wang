@@ -1,0 +1,59 @@
+// Hardware probe. The same pixels must be covered by scissors and by hit tests.
+import "../src/gui.wang" as gui;
+import "../src/retained.wang" as rt;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn pixel(v:gui.Ui,buf:ptr,x:int64,y:int64)->int64{
+    let p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
+    return Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
+}
+fn main(){
+    let args=Os.Args();AssertEq(args.Len(),1);
+    let v=gui.window("Overflow / native composition",800,600);
+    gui.poll(v);Assert(v.width>500 && v.height>400);
+    let a=gui.scroll_handle();let b=gui.scroll_handle();
+    let c=rt.create();let id=rt.add(c,0);
+    Assert(rt.begin(c,0));Assert(rt.arrange(c,id,0,0,300,300));
+    Assert(rt.record(c,id));Assert(rt.box(c,id,0,0,300,300,0x287960));
+    Assert(rt.label(c,id,10,10,180,"Cached view",0xffffff,0x287960));
+    Assert(rt.commit(c,id));Assert(!rt.finish(c));
+    var frame:int64=0;
+    while(frame<2){
+        gui.begin(v);gui.box(v,0,0,v.width,v.height,0x10161d);
+        gui.origin(v,10,20);
+        Assert(gui.push_view(v,a,30,30,200,160,300,300,"hidden","auto"));
+        gui.replay(v,rt.node(c,id));
+        Assert(gui.push_view(v,b,120,90,140,90,140,90,"hidden","hidden"));
+        gui.box(v,0,0,140,90,0x9757d9);
+        gui.hit(v,"row",0,0,140,90);
+        gui.clip(v,300,300,12,12);gui.box(v,0,0,140,90,0xff0000);
+        gui.hit(v,"hidden",0,0,140,90);
+        gui.clip(v,0,0,0,0);
+        Assert(gui.push_popup(v,100,0,10,120,48));
+        gui.box(v,0,0,120,48,0xfdc67a);
+        gui.hit(v,"popup",0,0,120,48);
+        Assert(gui.pop_view(v));Assert(gui.pop_view(v));
+        gui.box(v,198,0,10,6,0x74c9ff);
+        Assert(gui.pop_view(v));Assert(!gui.pop_view(v));
+        AssertEq(v.origin_x,10);AssertEq(v.origin_y,20);
+        gui.scrollbars(v,a,30,30,6,0x172532,0x80e2b5);
+        AssertEq(v.hits.Len(),2);AssertEq(v.hits.Get(0).w,80);
+        AssertEq(v.hits.Get(1).x,260);
+        gpu.flush(v.host);
+        let pixels=Ptr.Alloc(v.width*v.height*4);
+        Ptr.CallVoid(Ptr.Resolve("opengl32.dll","glReadPixels"),0,0,v.width,v.height,6408,5121,pixels);
+        AssertEq(pixel(v,pixels,39,100),0x10161d);
+        AssertEq(pixel(v,pixels,69,124),0x287960);
+        AssertEq(pixel(v,pixels,160,140),0x9757d9);
+        AssertEq(pixel(v,pixels,241,140),0x10161d);
+        AssertEq(pixel(v,pixels,300,153),0xfdc67a);
+        AssertEq(pixel(v,pixels,238,80),0x80e2b5);
+        Ptr.Free(pixels);
+        if(frame==1){v.capture_path=args.Get(0);}
+        gui.present(v);frame+=1;
+    }
+    Assert(Ptr.CallI32(gpu.u("PostMessageW"),v.host.hwnd,513,1,300+153*65536)!=0);
+    gui.poll(v);AssertEq(v.target,"popup");
+    gui.shutdown(v);
+}

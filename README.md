@@ -4,11 +4,11 @@
 
 ## 使用
 
-相邻应用的 `wang.toml`：
+在应用的 `wang.toml` 中声明 Git 依赖，运行 `wang get .` 并保存生成的 `wang.lock`。需要升级时再显式执行 `wang get --update .`，核对提交后复验。
 
 ```toml
 [dependencies]
-gui = { path = "../wang-gui" }
+gui = { git = "https://github.com/neko233-com/wang-gui", branch = "main" }
 ```
 
 应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。当前示例运行一个窗口，统一使用物理像素。
@@ -19,7 +19,38 @@ gui = { path = "../wang-gui" }
 - `src/windows.wang` 使用系统 Win32 / WGL。仅字形由 GDI 栅格化，PNG 由 GDI+ 解码；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX BMP，调用者指定可信路径。
 - 当前使用 OpenGL 兼容上下文；单窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
 
+## 组合视图
+
+查看 [Wavebank 示例](examples/workbench.wang)、[组件与缓存用法](docs/components.md)和[只导入包入口的测试](tests/package.test.wang)。参考 [GPUI](https://docs.rs/gpui/latest/gpui/) 的滚动、列表和交互模型以及 [GPUI Fast](https://github.com/longbridge/gpui-fast) 的布局复用思路。这里的接口使用 Wang，宿主保留对输入和重绘时机的控制。
+
+每个滚动区域创建一次 `let s=gui.scroll_handle();`。先处理输入，例如 `gui.scroll_by(s,0,-v.wheel*36);`，再在 begin 和 present 之间调用以下代码。滚动偏移为正数，内容坐标从零开始。
+
+```wang
+if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
+    gui.button(v,"save",10,180,240,"Save",0xffffff,0x217460);
+    gui.pop_view(v);
+    gui.scrollbars(v,s,20,40,6,0x192128,0x83ddbf);
+}
+```
+
+- `push_view(v,s,x,y,w,h,contentW,contentH,modeX,modeY)` 每轴允许 visible、hidden、auto、scroll。visible 继承外层裁剪，hidden 只裁剪，auto 溢出时显示滚动条，scroll 始终显示。滚动条覆盖视口内边缘。成功入栈后即使完全不可见也需 pop。无效参数返回 false，栈保持原状。
+- `scroll_to`、`reveal(s,x,y,w,h)` 支持跳转和焦点跟随。将 `s.restX/s.restY` 交给外层 scroll_by 即可继续滚动。拖动时给 `drag_thumb(s,vertical,start)` 传滑块起点相对轨道的像素值。滚动后重新布局。视口每轴最大 10⁹ px，内容最大 2⁶⁰ px，向 GPU 只提交可见附近的元素。
+- `clip` 只替换当前范围内的裁剪。宽为零恢复当前范围。命中与光标区域都受裁剪影响。用 `push_popup(v,x,y,anchorH,w,h)` 在锚点下方打开弹层，可自动翻转并限制在窗口内。弹层应最后画，成功后以 `pop_view` 恢复。手工构造 Ui 时新增字段 `views:vp.stack()`，见 tests/headless.wang。
+- Git 用户只需 `import gui;`。文档中 tracks、virtual_list、text_flow、events、retained 的函数分别加 `tracks_`、`rows_`、`text_`、`events_`、`cache_` 前缀，参数顺序相同。例如 `gui.rows_uniform(1000000,48)`。需要呈现时用 `gui.replay(v,gui.cache_node(c,id))` 重放。缓存跳过未变更的布局和绘制命令构建，WGL 仍提交完整帧。
+
 ## 独立验证
+
+以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 44 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。未测其他平台。
+
+```powershell
+$w = (Get-Command wang -CommandType Application).Source
+& $w test tests
+& $w test tests --native
+& $w build-bin tests/overflow_hwnd.wang --backend native --no-plugins -o build/overflow
+& ./build/overflow/wang-gui.exe "$PWD/build/overflow/frame.bmp"
+& $w build-bin examples/workbench.wang --backend native --no-plugins -o build/workbench
+& ./build/workbench/wang-gui.exe "$PWD/build/workbench/frame.bmp"
+```
 
 Windows 可用 `gui.poll_shift_alt(v,65)` 代替本次 `gui.poll(v)`，仅为本窗口接收 Shift+Alt+A 的首次按下，按住不连发。字母参数限 65–90；默认 poll 不启用。不是系统热键，键盘布局切换等系统保留组合可能优先处理。
 

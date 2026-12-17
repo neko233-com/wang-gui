@@ -1,0 +1,137 @@
+// Pure client-pixel geometry. Scroll positions are positive distances into content.
+@version("1")
+
+pub class Scroll {
+    x:int64; y:int64; maxX:int64; maxY:int64;
+    w:int64; h:int64; modeX:string; modeY:string;
+    restX:int64; restY:int64;
+    barX:bool; barY:bool; thumbX:int64; thumbY:int64; thumbW:int64; thumbH:int64;
+}
+pub fn scroll()->Scroll{
+    return new Scroll{x:0,y:0,maxX:0,maxY:0,w:0,h:0,modeX:"auto",modeY:"auto",
+        restX:0,restY:0,barX:false,barY:false,thumbX:0,thumbY:0,thumbW:0,thumbH:0};
+}
+fn mode(m:string)->bool{return m=="visible" || m=="hidden" || m=="scroll" || m=="auto";}
+fn clamp(x:int64,end:int64)->int64{return Math.Imax(0,Math.Imin(x,end));}
+fn limit(m:string,size:int64,content:int64)->int64{
+    if(m=="visible" || m=="hidden"){return 0;}
+    return Math.Imax(0,content-size);
+}
+// Integer multiply/divide without overflowing intermediate products, including
+// rows several orders of magnitude larger than the physical viewport.
+fn scale(size:int64,n:int64,d:int64)->int64{
+    if(d<=0 || size<=0 || n<=0){return 0;}
+    if(n>=d){return size;}
+    if(size<=1000000000 && n<=1000000000){return size*n/d;}
+    var q:int64=0;var rem:int64=0;var bit:int64=1;
+    while(bit<=size/2){bit*=2;}
+    while(bit>0){
+        q*=2;rem*=2;
+        if((size/bit)%2==1){rem+=n;}
+        q+=rem/d;rem=rem%d;bit=bit/2;
+    }
+    return q;
+}
+fn thumb(size:int64,extent:int64)->int64{
+    return Math.Imin(size,Math.Imax(16,scale(size,size,size+extent)));
+}
+pub fn seek(s:Scroll,x:int64,y:int64){
+    s.x=clamp(x,s.maxX);s.y=clamp(y,s.maxY);
+    s.thumbX=scale(s.w-s.thumbW,s.x,s.maxX);
+    s.thumbY=scale(s.h-s.thumbH,s.y,s.maxY);
+    s.restX=0;s.restY=0;
+}
+pub fn configure(s:Scroll,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
+    if(!mode(mx) || !mode(my) || w<0 || h<0 || w>1000000000 || h>1000000000 ||
+        cw<0 || ch<0 || cw>1152921504606846976 || ch>1152921504606846976){return false;}
+    s.w=w;s.h=h;s.modeX=mx;s.modeY=my;
+    s.maxX=limit(mx,w,cw);s.maxY=limit(my,h,ch);
+    s.barX=mx=="scroll" || s.maxX>0;s.barY=my=="scroll" || s.maxY>0;
+    s.thumbW=thumb(w,s.maxX);s.thumbH=thumb(h,s.maxY);
+    seek(s,s.x,s.y);
+    return true;
+}
+pub fn advance(s:Scroll,dx:int64,dy:int64){
+    let x=s.x;let y=s.y;
+    seek(s,x+Math.Imin(dx,s.maxX-x),y+Math.Imin(dy,s.maxY-y));
+    s.restX=dx-(s.x-x);s.restY=dy-(s.y-y);
+}
+pub fn drag(s:Scroll,vertical:bool,start:int64){
+    if(vertical){
+        if(s.h>s.thumbH){seek(s,s.x,scale(s.maxY,start,s.h-s.thumbH));}
+    }else{
+        if(s.w>s.thumbW){seek(s,scale(s.maxX,start,s.w-s.thumbW),s.y);}
+    }
+}
+fn nearest(p:int64,size:int64,x:int64,w:int64)->int64{
+    if(w>=size){return Math.Imax(x,Math.Imin(p,x+w-size));}
+    return Math.Imin(x,Math.Imax(p,x+w-size));
+}
+pub fn reveal(s:Scroll,x:int64,y:int64,w:int64,h:int64){
+    if(w<=0 || h<=0){return;}
+    seek(s,nearest(s.x,s.w,x,w),nearest(s.y,s.h,y,h));
+}
+
+pub class Scope {
+    x:int64;y:int64;saveX:int64;saveY:int64;
+    left:int64;top:int64;right:int64;bottom:int64;
+    l:int64;t:int64;r:int64;b:int64;active:bool;
+}
+fn scope()->Scope{
+    return new Scope{x:0,y:0,saveX:0,saveY:0,left:0,top:0,right:0,bottom:0,
+        l:0,t:0,r:0,b:0,active:false};
+}
+pub class Stack {frames:List<Scope>;depth:int32;}
+pub fn stack()->Stack{
+    let s=new Stack{frames:List.New(),depth:0};
+    s.frames.Push(scope());return s;
+}
+pub fn current(s:Stack)->Scope{return s.frames.Get(s.depth);}
+pub fn reset(s:Stack,w:int64,h:int64){
+    s.depth=0;
+    let p=current(s);
+    p.active=false;p.left=0;p.top=0;p.right=w;p.bottom=h;
+    p.l=0;p.t=0;p.r=w;p.b=h;
+}
+// Replacing a local clip can never widen the surrounding scope.
+pub fn crop(s:Stack,x:int64,y:int64,w:int64,h:int64){
+    let p=current(s);
+    p.active=s.depth>0 || w!=0;
+    p.l=p.left;p.t=p.top;p.r=p.right;p.b=p.bottom;
+    if(w!=0){
+        p.l=Math.Imax(p.l,x);p.t=Math.Imax(p.t,y);
+        p.r=Math.Imin(p.r,x+w);p.b=Math.Imin(p.b,y+h);
+    }
+}
+fn enter(s:Stack,ox:int64,oy:int64)->Scope{
+    s.depth+=1;
+    if(s.depth==s.frames.Len()){s.frames.Push(scope());}
+    let p=current(s);p.saveX=ox;p.saveY=oy;return p;
+}
+pub fn push(s:Stack,a:Scroll,ox:int64,oy:int64,x:int64,y:int64){
+    let parent=current(s);
+    let p=enter(s,ox,oy);
+    p.x=ox+x-a.x;p.y=oy+y-a.y;
+    p.left=parent.l;p.top=parent.t;p.right=parent.r;p.bottom=parent.b;
+    if(a.modeX!="visible"){p.left=Math.Imax(p.left,ox+x);p.right=Math.Imin(p.right,ox+x+a.w);}
+    if(a.modeY!="visible"){p.top=Math.Imax(p.top,oy+y);p.bottom=Math.Imin(p.bottom,oy+y+a.h);}
+    crop(s,0,0,0,0);
+}
+// Place against the client area, escaping the anchor's ancestors. Call last
+// for topmost paint and hit order, using the same scroll origin as the anchor.
+pub fn popup(s:Stack,ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
+    if(w<=0 || h<=0 || anchorH<0){return false;}
+    let root=s.frames.Get(0);
+    let p=enter(s,ox,oy);
+    let below=oy+y+anchorH;
+    p.x=clamp(ox+x,root.right-w);
+    p.y=below;
+    if(below+h>root.bottom && oy+y>root.bottom-below){p.y=oy+y-h;}
+    p.y=clamp(p.y,root.bottom-h);
+    p.left=p.x;p.top=p.y;p.right=Math.Imin(p.x+w,root.right);p.bottom=Math.Imin(p.y+h,root.bottom);
+    crop(s,0,0,0,0);return true;
+}
+pub fn pop(s:Stack)->bool{
+    if(s.depth==0){return false;}
+    s.depth-=1;return true;
+}

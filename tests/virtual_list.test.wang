@@ -1,0 +1,102 @@
+import "../src/virtual_list.wang" as rows;
+@version("1")
+
+@test
+fn uniform_million_visible_and_prefetch(){
+    let r=rows.uniform(1000000,20);
+    Assert(r.ok);AssertEq(r.total,20000000);
+    rows.view(r,12000000,100,40);
+    AssertEq(r.first,600000);AssertEq(r.end,600005);
+    AssertEq(r.start,599998);AssertEq(r.stop,600007);
+    rows.view(r,12000001,100,40);
+    AssertEq(r.first,600000);AssertEq(r.end,600006);
+    AssertEq(r.start,599998);AssertEq(r.stop,600008);
+    AssertEq(rows.top(r,r.first)-r.offset,-1);
+    AssertEq(rows.at(r,-1),-1);AssertEq(rows.at(r,r.total),-1);
+    AssertEq(rows.top(r,1000000),r.total);
+    Assert(!rows.measure(r,1,30));AssertEq(r.nodes.Len(),0);
+}
+
+@test
+fn variable_measurements_retain_the_partial_anchor(){
+    let r=rows.variable(12,10);
+    rows.view(r,45,25,6);
+    Assert(rows.measure(r,1,18));
+    AssertEq(r.offset,53);AssertEq(r.first,4);AssertEq(r.end,7);
+    AssertEq(r.start,3);AssertEq(r.stop,8);
+    Assert(rows.measure(r,4,3));
+    AssertEq(r.offset,50);AssertEq(r.first,4);AssertEq(r.end,8);
+    AssertEq(rows.at(r,50),4);AssertEq(rows.at(r,51),5);
+    Assert(rows.measure(r,9,4));AssertEq(r.offset,50);
+    AssertEq(rows.top(r,10),95);AssertEq(r.total,115);
+    Assert(rows.resize(r,6));AssertEq(r.total,61);AssertEq(r.offset,36);
+    Assert(rows.resize(r,12));AssertEq(r.total,121);
+    AssertEq(rows.top(r,10),101);
+}
+
+@test
+fn sparse_measurements_and_recycled_nodes(){
+    let r=rows.variable(1000000000,20);
+    AssertEq(r.nodes.Len(),0);
+    Assert(rows.measure(r,999999998,24));Assert(rows.measure(r,999999999,16));
+    AssertEq(r.total,20000000000);
+    AssertEq(rows.top(r,999999999),19999999984);
+    AssertEq(rows.at(r,19999999983),999999998);
+    AssertEq(rows.at(r,19999999984),999999999);
+    Assert(r.nodes.Len()<40);
+    let peak=r.nodes.Len();
+    Assert(rows.measure(r,999999998,20));Assert(rows.measure(r,999999999,20));
+    AssertEq(r.root,-1);
+    Assert(rows.measure(r,0,3));Assert(rows.measure(r,1,38));
+    AssertEq(r.nodes.Len(),peak);
+    Assert(rows.resize(r,0));AssertEq(r.root,-1);
+    Assert(rows.resize(r,20));AssertEq(r.total,400);
+}
+
+@test
+fn follow_tail_and_user_scroll(){
+    let r=rows.variable(0,10);
+    rows.view(r,0,25,0);rows.follow(r,true);
+    Assert(rows.resize(r,6));AssertEq(r.offset,35);
+    Assert(rows.measure(r,5,20));AssertEq(r.offset,45);
+    rows.view(r,r.offset,20,0);AssertEq(r.offset,50);
+    rows.view(r,47,20,0);Assert(!r.tail);
+    Assert(rows.resize(r,8));AssertEq(r.offset,47);
+    rows.follow(r,true);AssertEq(r.offset,70);
+    Assert(rows.reveal(r,0,"nearest"));Assert(!r.tail);AssertEq(r.offset,0);
+}
+
+@test
+fn reveal_nearest_preserves_fully_visible_or_covering_rows(){
+    let r=rows.variable(10,10);
+    rows.view(r,25,40,0);
+    Assert(rows.reveal(r,3,"nearest"));AssertEq(r.offset,25);
+    Assert(rows.reveal(r,7,"nearest"));AssertEq(r.offset,40);
+    Assert(rows.reveal(r,3,"nearest"));AssertEq(r.offset,30);
+    Assert(rows.reveal(r,5,"center"));AssertEq(r.offset,35);
+    Assert(rows.reveal(r,5,"start"));AssertEq(r.offset,50);
+    Assert(rows.reveal(r,5,"end"));AssertEq(r.offset,20);
+    Assert(rows.measure(r,5,60));
+    Assert(rows.reveal(r,5,"nearest"));AssertEq(r.offset,50);
+    rows.view(r,55,40,0);
+    Assert(rows.reveal(r,5,"nearest"));AssertEq(r.offset,55);
+    Assert(!rows.reveal(r,10,"end"));Assert(!rows.reveal(r,0,"bogus"));
+    AssertEq(r.offset,55);
+}
+
+@test
+fn empty_invalid_and_clipped_views(){
+    Assert(!rows.uniform(-1,12).ok);Assert(!rows.variable(1,0).ok);
+    Assert(!rows.uniform(1073741825,1).ok);Assert(!rows.variable(1,1073741825).ok);
+    let r=rows.variable(0,11);
+    rows.view(r,999,20,500);
+    AssertEq(r.offset,0);AssertEq(r.first,r.end);AssertEq(r.start,r.stop);
+    Assert(!rows.measure(r,0,4));Assert(!rows.resize(r,-1));
+    Assert(rows.resize(r,10));Assert(!rows.measure(r,1,-4));AssertEq(r.total,110);
+    rows.view(r,99,0,50);AssertEq(r.start,r.stop);Assert(!rows.reveal(r,0,"start"));
+    rows.view(r,999,20,500);AssertEq(r.offset,90);
+    AssertEq(r.first,8);AssertEq(r.end,10);AssertEq(r.start,0);AssertEq(r.stop,10);
+    rows.view(r,-12,120,-1);AssertEq(r.offset,0);
+    AssertEq(r.first,0);AssertEq(r.end,10);
+    AssertEq(rows.top(r,-1),-1);AssertEq(rows.top(r,11),-1);
+}

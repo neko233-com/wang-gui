@@ -1,0 +1,34 @@
+// Only the public entry is visible to a named Git dependency.
+import "../src/gui.wang" as gui;
+@version("1")
+
+@test
+fn composed_view_uses_only_the_package_entry(){
+    let a=gui.tracks_axis(4);
+    Assert(gui.tracks_add(a,gui.tracks_track("px",80)));
+    Assert(gui.tracks_add(a,gui.tracks_track("fr",1)));
+    Assert(gui.tracks_layout(a,0,200));
+    let pane=a.items.Get(1);
+    let rows=gui.rows_variable(1000000,20);
+    gui.rows_view(rows,100,40,0);
+    Assert(gui.rows_measure(rows,1,25));
+    AssertEq(rows.first,5);AssertEq(rows.offset,105);
+    let router=gui.events_create();
+    gui.events_begin(router);
+    Assert(gui.events_register(router,rows.first+1,0,true,false));
+    gui.events_finish(router);
+    AssertEq(gui.events_tab(router,false),6);
+    let text=gui.text_create();
+    Assert(gui.text_append(text,"Item ",35));
+    Assert(gui.text_append(text,"long title",100));
+    Assert(gui.text_layout(text,pane.size,1,"none","end",10));
+    AssertEq(gui.text_line_text(text,0),"Item …");
+    let cache=gui.cache_create();let id=gui.cache_add(cache,0);
+    Assert(gui.cache_begin(cache,0));
+    Assert(gui.cache_arrange(cache,id,pane.pos,0,pane.size,24));
+    Assert(gui.cache_record(cache,id));
+    Assert(gui.cache_label(cache,id,0,0,pane.size,gui.text_line_text(text,0),0xffffff,0));
+    Assert(gui.cache_commit(cache,id));
+    Assert(!gui.cache_finish(cache));
+    AssertEq(gui.cache_node(cache,id).commands.Get(0).text,"Item …");
+}

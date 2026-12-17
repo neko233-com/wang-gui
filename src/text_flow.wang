@@ -1,0 +1,203 @@
+// Positions are logical boundaries between caller-shaped, left-to-right
+// clusters. Never slice UTF-8 or guess character widths from code points.
+@version("1")
+
+pub class Cluster {
+    text:string; advance:int64; offset:int64; hard:bool; soft:bool;
+}
+
+// Visible ranges [first,left) and [right,last), separated by an optional
+// ellipsis. For plain clipping the second range is empty.
+pub class Line {
+    first:int64; left:int64; right:int64; last:int64;
+    prefix:int64; width:int64; marked:bool;
+    cached:bool; display:string;
+}
+
+pub class Flow {
+    clusters:List<Cluster>; length:int64; extent:int64;
+    lines:List<Line>; count:int64; truncated:bool; marker:int64;
+    width:int64; limit:int64; wrap:string; mode:string;
+    row:int64; x:int64;
+}
+
+pub fn create()->Flow{
+    return new Flow{clusters:List.New(),length:0,extent:0,lines:List.New(),
+        count:0,truncated:false,marker:0,width:0,limit:0,wrap:"",mode:"",row:-1,x:0};
+}
+
+fn invalidate(f:Flow){
+    f.count=0;f.truncated=false;f.row=-1;f.x=0;
+}
+
+// Keep the high-water storage, release references to old text.
+pub fn clear(f:Flow){
+    var i:int64=0;
+    while(i<f.length){f.clusters.Get(i as int32).text="";i+=1;}
+    var j:int32=0;
+    while(j<f.lines.Len()){
+        let r=f.lines.Get(j);
+        r.display="";r.cached=false;j+=1;
+    }
+    f.extent=0;f.length=0;invalidate(f);
+}
+
+// Use breakAfter for language-specific word boundaries supplied by the host.
+// CRLF must be supplied as a single cluster.
+pub fn append_cluster(f:Flow,s:string,advance:int64,breakAfter:bool)->bool{
+    let hard=s=="\n" || s=="\r" || s=="\r\n";
+    if(s=="" || advance<0 || advance>1000000000 || f.length>=2147483646 ||
+        (!hard && (s.Contains("\n") || s.Contains("\r")))){return false;}
+    let slot=f.length;
+    if(slot==f.clusters.Len()){
+        f.clusters.Push(new Cluster{text:"",advance:0,offset:0,hard:false,soft:false});
+    }
+    let c=f.clusters.Get(slot as int32);
+    c.text=s;c.offset=f.extent;c.hard=hard;c.soft=breakAfter;c.advance=advance;
+    if(hard){c.advance=0;}
+    f.extent+=c.advance;f.length+=1;invalidate(f);
+    return true;
+}
+
+pub fn append(f:Flow,s:string,advance:int64)->bool{
+    return append_cluster(f,s,advance,s==" " || s=="\t" || s=="-");
+}
+
+fn offset(f:Flow,i:int64)->int64{
+    if(i==f.length){return f.extent;}
+    return f.clusters.Get(i as int32).offset;
+}
+
+fn next_line(f:Flow,first:int64,last:int64)->Line{
+    let slot=f.count;
+    if(slot==f.lines.Len()){
+        f.lines.Push(new Line{first:0,left:0,right:0,last:0,prefix:0,width:0,marked:false,cached:false,display:""});
+    }
+    f.count+=1;
+    let r=f.lines.Get(slot as int32);
+    r.first=first;r.left=last;r.right=last;r.last=last;
+    r.prefix=offset(f,last)-offset(f,first);
+    r.width=r.prefix;r.marked=false;r.cached=false;r.display="";
+    return r;
+}
+
+// Grow the shorter side first for middle ellipsis. A wide next cluster may
+// block one side while the other still fits.
+fn fit(f:Flow,r:Line,width:int64,mode:string,hiddenLines:bool){
+    if(!hiddenLines && r.width<=width){return;}
+    f.truncated=true;
+    r.marked=mode!="clip" && f.marker<=width;
+    var budget=width;
+    if(r.marked){budget-=f.marker;}
+    var head=true;var tail=false;
+    if(r.marked && !hiddenLines){
+        head=mode!="start";tail=mode!="end";
+    }
+    var a=r.first;var b=r.last;var front:int64=0;var back:int64=0;
+    while(a<b && (head || tail)){
+        if(head && (!tail || front<=back)){
+            let w=f.clusters.Get(a as int32).advance;
+            if(w<=budget){a+=1;front+=w;budget-=w;}else{head=false;}
+        }else{
+            let prev=b-1;
+            let w=f.clusters.Get(prev as int32).advance;
+            if(w<=budget){b-=1;back+=w;budget-=w;}else{tail=false;}
+        }
+    }
+    r.left=a;r.right=b;r.prefix=front;r.width=width-budget;
+    if(hiddenLines){r.last=f.length;r.right=f.length;}
+}
+
+// Limits apply to visible lines, including empty lines. The last permitted
+// line can elide the remainder of its paragraph. Hidden subsequent paragraphs
+// always use a trailing marker. Zero means unlimited lines.
+pub fn layout(f:Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int64)->bool{
+    if(width<0 || limit<0 || marker<0 ||
+        (wrap!="none" && wrap!="word" && wrap!="cluster") ||
+        (mode!="clip" && mode!="start" && mode!="middle" && mode!="end")){return false;}
+    // A valid layout always has at least one line. Mutations clear count.
+    if(f.count>0 && f.width==width && f.limit==limit && f.wrap==wrap &&
+        f.mode==mode && f.marker==marker){f.row=-1;f.x=0;return true;}
+    invalidate(f);f.marker=marker;f.width=width;f.limit=limit;f.wrap=wrap;f.mode=mode;
+    var first:int64=0;
+    while(first<=f.length){
+        let finalLine=limit==f.count+1;
+        var i=first;var soft=first;
+        while(i<f.length){
+            let c=f.clusters.Get(i as int32);
+            if(c.hard){break;}
+            if(!finalLine && wrap!="none" && i>first && c.offset-offset(f,first)+c.advance>width){
+                if(wrap=="word" && soft>first){i=soft;}
+                break;
+            }
+            i+=1;
+            if(c.soft){soft=i;}
+        }
+        let line=next_line(f,first,i);
+        fit(f,line,width,mode,finalLine && i<f.length);
+        if(finalLine || i==f.length){break;}
+        first=i;
+        if(f.clusters.Get(i as int32).hard){first+=1;}
+    }
+    return true;
+}
+
+// Optional display string. Hosts drawing shaped glyphs can use Line directly.
+pub fn line_text(f:Flow,row:int64)->string{
+    if(row<0 || row>=f.count){return "";}
+    let r=f.lines.Get(row as int32);
+    if(r.cached){return r.display;}
+    let parts:List<string> =List.New();
+    var i=r.first;
+    while(i<r.left){parts.Push(f.clusters.Get(i as int32).text);i+=1;}
+    if(r.marked){parts.Push("…");}
+    i=r.right;
+    while(i<r.last){parts.Push(f.clusters.Get(i as int32).text);i+=1;}
+    r.display=parts.Join("");r.cached=true;
+    return r.display;
+}
+
+// Return the nearest caret, resolving midpoint ties toward the next cluster.
+fn nearest(f:Flow,first:int64,last:int64,x:int64)->int64{
+    if(x<=0){return first;}
+    let start=offset(f,first);
+    if(x>=offset(f,last)-start){return last;}
+    let px=start+x;
+    var lo=first;var hi=last;
+    while(lo<hi){
+        let mid=(lo+hi)/2;
+        let c=f.clusters.Get(mid as int32);
+        if(px-c.offset<(c.advance+1)/2){hi=mid;}else{lo=mid+1;}
+    }
+    return lo;
+}
+
+pub fn hit(f:Flow,row:int64,x:int64)->int64{
+    if(row<0 || row>=f.count){return -1;}
+    let r=f.lines.Get(row as int32);
+    if(x<=r.prefix || !r.marked){return nearest(f,r.first,r.left,x);}
+    let dx=x-r.prefix;
+    if(dx<f.marker){if(dx<f.marker/2+f.marker%2){return r.left;}return r.right;}
+    return nearest(f,r.right,r.last,dx-f.marker);
+}
+
+// Shared soft-wrap boundaries use downstream affinity. Hidden interiors and
+// clipped trailing boundaries have no caret.
+pub fn caret(f:Flow,index:int64)->bool{
+    f.row=-1;f.x=0;
+    if(index<0 || index>f.length || f.count==0){return false;}
+    var lo:int64=0;var hi=f.count;
+    while(lo+1<hi){
+        let mid=(lo+hi)/2;
+        if(f.lines.Get(mid as int32).first<=index){lo=mid;}else{hi=mid;}
+    }
+    let r=f.lines.Get(lo as int32);
+    if(index<=r.left){
+        f.x=offset(f,index)-offset(f,r.first);
+    }else{
+        if(!r.marked || index<r.right || index>r.last){return false;}
+        f.x=r.prefix+f.marker+(offset(f,index)-offset(f,r.right));
+    }
+    f.row=lo;
+    return true;
+}

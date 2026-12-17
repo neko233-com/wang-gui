@@ -1,5 +1,6 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
+import "../src/viewport.wang" as vp;
 @version("1")
 
 // No native handles or driver calls. HWND delivery is tested separately.
@@ -13,7 +14,7 @@ pub fn view()->gui.Ui{
     let hits:List<gui.Hit> = List.New();
     let zones:List<gui.ResizeZone> = List.New();
     let labels:List<gui.Cached> = List.New();
-    return new gui.Ui{origin_x:0,origin_y:0,capture_path:"",host:host,hits:hits,zones:zones,sample_hover:false,labels:labels,
+    return new gui.Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:hits,zones:zones,sample_hover:false,labels:labels,
         next:0,image:gpu.empty(),path:"",width:0,height:0,key:513,text:"",ctrl:false,wheel:0,
         target:"save",close:false,dirty:false};
 }

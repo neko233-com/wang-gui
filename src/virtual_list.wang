@@ -1,0 +1,211 @@
+// Pixel-based rows, independent of the renderer and the application's row model.
+// Intervals are half open. Paint row i at viewportY + top(r,i) - r.offset.
+@version("1")
+
+// A missing subtree consists entirely of estimated heights. Each node stores
+// the difference from that baseline. Child links are indices, never references.
+class Segment {
+    left:int32; right:int32; delta:int64;
+}
+
+pub class Rows {
+    ok:bool; count:int64; total:int64; estimate:int64; dynamic:bool;
+    offset:int64; viewport:int64; overscan:int64; tail:bool;
+    first:int64; end:int64; start:int64; stop:int64;
+    nodes:List<Segment>; root:int32; free:int32;
+}
+
+// 2^30 leaves. Both the maximum extent and intermediate sums fit int64.
+let CAPACITY:int64=1073741824;
+
+fn create(count:int64,height:int64,dynamic:bool)->Rows{
+    let r=new Rows{ok:false,count:0,total:0,estimate:1,dynamic:dynamic,
+        offset:0,viewport:0,overscan:0,tail:false,first:0,end:0,start:0,stop:0,
+        nodes:List.New(),root:-1,free:-1};
+    if(count>=0 && count<=CAPACITY && height>0 && height<=CAPACITY){
+        r.ok=true;r.count=count;r.estimate=height;r.total=count*height;
+    }
+    return r;
+}
+
+pub fn uniform(count:int64,height:int64)->Rows{return create(count,height,false);}
+pub fn variable(count:int64,estimate:int64)->Rows{return create(count,estimate,true);}
+
+fn delta(r:Rows,id:int32)->int64{
+    if(id<0){return 0;}
+    return r.nodes.Get(id).delta;
+}
+
+// Passing count returns the bottom edge. Invalid indices return -1.
+pub fn top(r:Rows,index:int64)->int64{
+    if(!r.ok || index<0 || index>r.count){return -1;}
+    if(index==r.count){return r.total;}
+    var result=index*r.estimate;
+    var id=r.root;
+    var span=CAPACITY;
+    var local=index;
+    while(id>=0 && span>1){
+        let node=r.nodes.Get(id);
+        span=span/2;
+        if(local<span){id=node.left;}
+        else{
+            result+=delta(r,node.left);
+            local-=span;
+            id=node.right;
+        }
+    }
+    return result;
+}
+
+// Locate the actual row at a content pixel. Out-of-bounds hits never clamp.
+pub fn at(r:Rows,y:int64)->int64{
+    if(y<0 || y>=r.total){return -1;}
+    var id=r.root;
+    var span=CAPACITY;
+    var result:int64=0;
+    var local=y;
+    while(id>=0 && span>1){
+        let node=r.nodes.Get(id);
+        span=span/2;
+        let leftHeight=span*r.estimate+delta(r,node.left);
+        if(local<leftHeight){id=node.left;}
+        else{
+            result+=span;
+            local-=leftHeight;
+            id=node.right;
+        }
+    }
+    if(id<0){result+=local/r.estimate;}
+    return result;
+}
+
+fn limit(r:Rows)->int64{return Math.Imax(0,r.total-r.viewport);}
+
+fn refresh(r:Rows,offset:int64){
+    r.offset=Math.Imax(0,Math.Imin(offset,limit(r)));
+    if(r.tail){r.offset=limit(r);}
+    if(r.viewport==0 || r.count==0){
+        r.first=0;r.end=0;r.start=0;r.stop=0;
+        return;
+    }
+    // Clip before adding so even a very large viewport/overscan is safe.
+    let bottom=r.offset+Math.Imin(r.viewport,r.total-r.offset);
+    r.first=at(r,r.offset);
+    r.end=at(r,bottom-1)+1;
+    r.start=r.first;r.stop=r.end;
+    if(r.overscan>0){
+        r.start=at(r,Math.Imax(0,r.offset-r.overscan));
+        r.stop=at(r,bottom-1+Math.Imin(r.overscan,r.total-bottom))+1;
+    }
+}
+
+// Passing the current offset when changing viewport size preserves tail mode.
+// Scrolling away cancels it until the host explicitly enables it again.
+pub fn view(r:Rows,offset:int64,viewport:int64,overscan:int64){
+    r.viewport=Math.Imax(0,viewport);
+    r.overscan=Math.Imax(0,overscan);
+    if(offset!=r.offset && offset<limit(r)){r.tail=false;}
+    refresh(r,offset);
+}
+
+pub fn follow(r:Rows,enabled:bool){
+    r.tail=enabled;
+    refresh(r,r.offset);
+}
+
+pub fn reveal(r:Rows,index:int64,align:string)->bool{
+    if(index<0 || index>=r.count || r.viewport==0){return false;}
+    let a=top(r,index);
+    let b=top(r,index+1);
+    var target=a;
+    if(align=="end"){target=b-r.viewport;}
+    else if(align=="center"){target=a+(b-a-r.viewport)/2;}
+    else if(align=="nearest"){
+        // For oversized rows keep an already covered viewport in place.
+        let lo=Math.Imin(a,b-r.viewport);
+        let hi=Math.Imax(a,b-r.viewport);
+        target=Math.Imax(lo,Math.Imin(hi,r.offset));
+    }else if(align!="start"){return false;}
+    view(r,target,r.viewport,r.overscan);
+    return true;
+}
+
+fn acquire(r:Rows)->int32{
+    let id=r.free;
+    if(id<0){
+        r.nodes.Push(new Segment{left:-1,right:-1,delta:0});
+        return r.nodes.Len()-1;
+    }
+    let node=r.nodes.Get(id);
+    r.free=node.left;
+    node.left=-1;
+    return id;
+}
+
+fn release(r:Rows,id:int32)->int32{
+    let node=r.nodes.Get(id);
+    node.delta=0;node.left=r.free;node.right=-1;r.free=id;
+    return -1;
+}
+
+fn sum(r:Rows,id:int32)->int32{
+    let node=r.nodes.Get(id);
+    // Opposite measurements may cancel. Only prune if both children are gone.
+    if(node.left<0 && node.right<0){return release(r,id);}
+    node.delta=delta(r,node.left)+delta(r,node.right);
+    return id;
+}
+
+// Only measurements different from the estimate occupy space. Reverting a
+// measurement or truncating the model recycles the released segment slots.
+fn update(r:Rows,old:int32,span:int64,index:int64,value:int64)->int32{
+    var id=old;
+    if(id<0){
+        if(value==0){return -1;}
+        id=acquire(r);
+    }
+    let node=r.nodes.Get(id);
+    if(span==1){
+        if(value==0){return release(r,id);}
+        node.delta=value;
+        return id;
+    }
+    let half=span/2;
+    if(index<half){node.left=update(r,node.left,half,index,value);}
+    else{node.right=update(r,node.right,half,index-half,value);}
+    return sum(r,id);
+}
+
+pub fn measure(r:Rows,index:int64,height:int64)->bool{
+    if(!r.dynamic || index<0 || index>=r.count || height<=0 || height>CAPACITY){return false;}
+    let a=top(r,index);
+    let old=top(r,index+1)-a;
+    if(old==height){return true;}
+    var anchor=r.offset;
+    if(a+old<=anchor){anchor+=height-old;}
+    else if(a<=anchor){anchor=Math.Imin(anchor,a+height-1);}
+    r.root=update(r,r.root,CAPACITY,index,height-r.estimate);
+    r.total+=height-old;
+    refresh(r,anchor);
+    return true;
+}
+
+fn trim(r:Rows,id:int32,span:int64,keep:int64)->int32{
+    if(id<0 || keep>=span){return id;}
+    if(span==1){return release(r,id);}
+    let node=r.nodes.Get(id);
+    let half=span/2;
+    node.left=trim(r,node.left,half,keep);
+    node.right=trim(r,node.right,half,keep-half);
+    return sum(r,id);
+}
+
+// Resize at the tail. New rows use the original estimate.
+pub fn resize(r:Rows,count:int64)->bool{
+    if(!r.ok || count<0 || count>CAPACITY){return false;}
+    if(count<r.count){r.root=trim(r,r.root,CAPACITY,count);}
+    r.count=count;
+    r.total=count*r.estimate+delta(r,r.root);
+    refresh(r,r.offset);
+    return true;
+}
