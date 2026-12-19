@@ -51,6 +51,7 @@ pub fn origin(v:Ui,x:int64,y:int64){
     v.origin_y=y;
 }
 pub fn activate(v:Ui)->bool{return gpu.activate(v.host);}
+pub fn gl_proc(name:string)->ptr{return gpu.gl_proc(name);}
 pub fn micros()->int64{return gpu.ticks_us();}
 pub fn move_window(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
     return gpu.move_window(v.host,x,y,w,h);

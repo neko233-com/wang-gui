@@ -11,6 +11,7 @@ fn gl(name:string)->ptr {
     if(is_linux()){return Ptr.Resolve("libGL.so.1",name);}
     return Ptr.Resolve("opengl32.dll",name);
 }
+pub fn gl_proc(name:string)->ptr{return gl(name);}
 pub fn ticks_us()->int64{
     if(is_win()){
         let counter=Ptr.Resolve("kernel32.dll","QueryPerformanceCounter");
