@@ -11,7 +11,7 @@ fn sample()->tf.Flow{
     return f;
 }
 
-@test
+@Test
 fn unicode_clusters_survive_head_middle_tail_and_clip(){
     let f=sample();
     Assert(tf.layout(f,16,0,"none","end",4));
@@ -29,7 +29,7 @@ fn unicode_clusters_survive_head_middle_tail_and_clip(){
     Assert(!f.truncated);
 }
 
-@test
+@Test
 fn hit_and_caret_follow_visible_source_boundaries(){
     let f=sample();
     Assert(tf.layout(f,20,0,"none","middle",4));
@@ -51,7 +51,7 @@ fn hit_and_caret_follow_visible_source_boundaries(){
     Assert(tf.caret(f,3));AssertEq(f.row,1);AssertEq(f.x,4);
 }
 
-@test
+@Test
 fn custom_word_breaks_and_line_clamping(){
     let f=tf.create();
     Assert(tf.append(f,"A",3));Assert(tf.append(f," ",2));
@@ -69,7 +69,7 @@ fn custom_word_breaks_and_line_clamping(){
     AssertEq(tf.line_text(f,1),"BCD");
 }
 
-@test
+@Test
 fn empty_paragraphs_and_trailing_newline_preserve_positions(){
     let f=tf.create();
     Assert(tf.layout(f,0,0,"none","clip",1));AssertEq(f.count,1);
@@ -87,7 +87,7 @@ fn empty_paragraphs_and_trailing_newline_preserve_positions(){
     Assert(!tf.caret(f,3));
 }
 
-@test
+@Test
 fn narrow_cells_make_progress_and_reuse_storage(){
     let f=sample();
     Assert(tf.layout(f,0,0,"word","end",1));
@@ -106,7 +106,7 @@ fn narrow_cells_make_progress_and_reuse_storage(){
     AssertEq(f.clusters.Len(),5);
 }
 
-@test
+@Test
 fn cached_layout_invalidates_on_append_resize_marker_and_clear(){
     let f=sample();
     Assert(tf.layout(f,28,1,"none","end",4));

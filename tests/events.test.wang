@@ -26,7 +26,7 @@ fn build(r:e.Router,dialog:bool,disable:bool){
     e.finish(r);
 }
 
-@test
+@Test
 fn registration_storage_and_reorder(){
     let r=e.create();
     Assert(!e.register(r,100,0,true,false));
@@ -60,7 +60,7 @@ fn registration_storage_and_reorder(){
     AssertEq(e.tab(r,false),0);
 }
 
-@test
+@Test
 fn capture_target_bubble_and_cancel_default(){
     let r=e.create();
     build(r,true,false);
@@ -84,7 +84,7 @@ fn capture_target_bubble_and_cancel_default(){
     Assert(!e.next(r));
 }
 
-@test
+@Test
 fn focus_scope_and_chord_resolution(){
     let r=e.create();
     build(r,true,false);
@@ -130,7 +130,7 @@ fn focus_scope_and_chord_resolution(){
     Assert(!e.push_modal(r,4));
 }
 
-@test
+@Test
 fn drag_capture_clipped_hits_and_cancellation(){
     let r=e.create();
     let other=e.create();

@@ -13,7 +13,7 @@ fn source(v:gui.Ui,t:gui.Texture,x:int64,y:int64,w:int64,h:int64,rgb:int64,alpha
     return gui.projective_triangle(v,t,x,y,w,h,0.0,0.0,1.0,0.0,0.0,
         1.0,0.0,2.0,1.0,0.0,0.0,1.0,3.0,0.0,1.0,rgb,alpha);
 }
-@test
+@Test
 fn triangle_requires_matching_region_and_bounded_source(){
     let v=fixture.view();
     let t=image();
@@ -38,7 +38,7 @@ fn vertex(v:gui.Ui,t:gui.Texture,x:float64,y:float64,w:float64,s:float64,r:float
     return gui.projective_triangle(v,t,0,0,8,4,0.0,0.0,1.0,0.5,0.5,
         1.0,1.0,1.0,0.5,0.5,x,y,w,s,r,0xffffff,0);
 }
-@test
+@Test
 fn triangle_validates_depth_area_and_local_uv_before_skipping_transparency(){
     let v=fixture.view();
     let t=image();

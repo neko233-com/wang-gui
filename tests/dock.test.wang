@@ -12,7 +12,7 @@ fn rect(n:d.Node,x:int64,y:int64,w:int64,h:int64){
     AssertEq(n.x,x);AssertEq(n.y,y);AssertEq(n.w,w);AssertEq(n.h,h);
 }
 
-@test
+@Test
 fn tabs_and_invalid_edits_preserve_state(){
     let t=pair();
     Assert(d.add(t,10,3));Assert(d.select(t,2));
@@ -34,7 +34,7 @@ fn tabs_and_invalid_edits_preserve_state(){
     AssertEq(d.root(t,10),0);Assert(!d.layout(t,10,640,480));
 }
 
-@test
+@Test
 fn nested_splits_promote_the_surviving_sibling(){
     let t=pair();
     Assert(d.add(t,10,3));Assert(d.add(t,10,4));Assert(d.add(t,10,5));
@@ -57,7 +57,7 @@ fn nested_splits_promote_the_surviving_sibling(){
     rect(leaf(t,2),412,0,406,406);
 }
 
-@test
+@Test
 fn cross_window_tear_off_merge_and_return(){
     let t=pair();Assert(d.add(t,10,3));Assert(d.add(t,20,4));
     Assert(d.detach(t,3,30,false));
@@ -79,7 +79,7 @@ fn cross_window_tear_off_merge_and_return(){
     AssertEq(leaf(t,3).tabs.Get(0),3);AssertEq(leaf(t,4).tabs.Get(3),4);
 }
 
-@test
+@Test
 fn divider_minima_and_small_window_recovery(){
     let t=pair();Assert(d.add(t,10,3));
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"right",false));
@@ -110,13 +110,13 @@ fn preview(zone:string,x:int64,y:int64){
     Assert(!d.probe(t,10,307,0));AssertEq(t.zone,"");AssertEq(t.target,0);AssertEq(t.w,0);
     Assert(!d.probe(t,10,0,205));Assert(!d.probe(t,10,-1,0));Assert(!d.probe(t,11,0,0));
 }
-@test
+@Test
 fn preview_matches_odd_pixel_halves(){
     preview("left",0,120);preview("right",306,120);preview("top",80,0);
     preview("bottom",130,204);preview("center",150,100);
 }
 
-@test
+@Test
 fn deep_layout_uses_iterative_storage_and_recycles(){
     let t=d.create();
     Assert(d.add(t,1,1));
@@ -142,7 +142,7 @@ fn deep_layout_uses_iterative_storage_and_recycles(){
     AssertEq(t.nodes.Len(),peak);
 }
 
-@test
+@Test
 fn snapshot_roundtrip_cross_window_and_undo(){
     let t=pair();
     t.minW=100;t.minH=45;t.gap=4;
@@ -182,7 +182,7 @@ fn reject(t:d.Tree,body:string){
     AssertEq(d.hit(t,10,1,1),id);AssertEq(t.target,2);AssertEq(t.zone,"center");
 }
 
-@test
+@Test
 fn malformed_snapshot_cannot_damage_geometry_selection_or_preview(){
     let t=pair();
     Assert(d.layout(t,10,800,600));Assert(d.probe(t,10,400,300));

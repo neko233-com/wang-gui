@@ -10,7 +10,8 @@ pub fn view()->gui.Ui{
         changed:false,code:513,input:"",x:12,y:20,wheel:0,wheel_remainder:0,drag_samples:false,
         track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:p,ctrl:false,context_f10:false,context_apps:false,
         matrix:p,font:p,font_file:"",typeface:"",text_dc:p,token:p,draw:p,begin:p,end:p,
-        color:p,uv:p,region_uv:p,project:p,tint:p,region_id:0,renderer:"",vertices:0,topology:0,batches:0};
+        color:p,uv:p,region_uv:p,project:p,tint:p,region_id:0,renderer:"",vertices:0,topology:0,batches:0,
+        view:p,captured:false};
     let hits:List<gui.Hit> = List.New();
     let zones:List<gui.ResizeZone> = List.New();
     let labels:List<gui.Cached> = List.New();

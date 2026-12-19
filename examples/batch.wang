@@ -26,20 +26,14 @@ fn main() {
     let args=Os.Args();
     var frame:int64=0;
     var elapsed:int64=0;
-    let counter=Ptr.Resolve("kernel32.dll","QueryPerformanceCounter");
-    let ticks=Ptr.Alloc(8);
-    Assert(Ptr.CallI32(Ptr.Resolve("kernel32.dll","QueryPerformanceFrequency"),ticks)!=0);
-    let frequency=Ptr.LoadI64(ticks);
     while(!v.close && frame<55){
         gui.poll(v);
         if(v.close){break;}
         if(v.width==0 || v.height==0){Time.SleepMs(10);continue;}
         gui.begin(v);
-        Ptr.CallI32(counter,ticks);
-        let start=Ptr.LoadI64(ticks);
+        let start=gui.micros();
         panel(v,frame);
-        Ptr.CallI32(counter,ticks);
-        if(frame>=5){elapsed+=Ptr.LoadI64(ticks)-start;}
+        if(frame>=5){elapsed+=gui.micros()-start;}
         if(frame==54 && args.Len()==1){v.capture_path=args.Get(0);}
         gui.present(v);
         AssertEq(v.host.vertices,0);
@@ -48,6 +42,5 @@ fn main() {
     }
     gui.shutdown(v);
     AssertEq(frame,55);
-    Ptr.Free(ticks);
-    Io.Println("panel submission mean us="+ToString(elapsed*1000000/frequency/50));
+    Io.Println("panel submission mean us="+ToString(elapsed/50));
 }

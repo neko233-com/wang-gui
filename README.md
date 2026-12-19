@@ -1,6 +1,6 @@
 # wang-gui
 
-原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 已实测，**未实现 macOS / Linux 宿主**。API 不是 GPUI 的二进制或源码兼容层。
+原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。Windows/macOS/Linux 平台边界都在 `src/windows.wang`，其余源码与控件不直接调用系统库。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
 
 ## 使用
 
@@ -39,7 +39,7 @@ foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
 - `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
 - `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
 - `search / filter / scroll / select_index / list`：过滤后只保存原列表索引。活跃选择和键盘焦点分离。筛选或滚动不改变已选索引，重新排序数据后由调用者按业务 ID 映射回来。`list` 每次只构建一个搜索区域与可见行。
-- `src/windows.wang` 使用系统 Win32 / WGL。仅字形由 GDI 栅格化，PNG 由 GDI+ 解码；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX BMP，调用者指定可信路径。
+- `src/windows.wang` 是唯一平台边界：Windows 用 Win32 / WGL / GDI / GDI+，macOS arm64 用 AppKit / NSOpenGLView / CoreText / CoreGraphics，Linux 用 X11 / GLX / Xft / fontconfig / gdk-pixbuf。仅字形栅格化和 PNG 解码走系统库；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX/BGRA BMP，调用者指定可信路径。
 - 当前使用 OpenGL 兼容上下文；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
 
 ## 组合视图
@@ -63,7 +63,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 
 ## 独立验证
 
-以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。未测其他平台。
+以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。2026-12-19 macOS 15.6 arm64（Apple M4）通过解释器与 native 各 53 项测试，并实测 hello / workbench / docking / batch / mesh 的独立窗口与 BMP 回读；Linux 宿主尚缺硬件实测证据。
 
 ```powershell
 $w = (Get-Command wang -CommandType Application).Source

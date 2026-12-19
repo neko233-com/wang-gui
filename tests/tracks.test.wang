@@ -1,7 +1,7 @@
 import "../src/tracks.wang" as tr;
 @version("1")
 
-@test
+@Test
 fn mixed_tracks_can_be_composed_in_two_axes(){
     let columns=tr.axis(4);
     let icon=tr.track("px",20);
@@ -27,7 +27,7 @@ fn mixed_tracks_can_be_composed_in_two_axes(){
     AssertEq(detail.size,33);AssertEq(actions.size,67);
 }
 
-@test
+@Test
 fn fractional_bounds_redistribute_both_ways(){
     let a=tr.axis(0);
     let one=tr.track("fr",1);
@@ -49,7 +49,7 @@ fn fractional_bounds_redistribute_both_ways(){
     AssertEq(one.size,60);AssertEq(two.size,0);AssertEq(three.size,0);
 }
 
-@test
+@Test
 fn grow_shrink_freeze_and_report_unresolved_overflow(){
     let a=tr.axis(5);
     let x=tr.track("content",30);x.min=25;x.max=50;x.shrink=1;x.grow=1;
@@ -65,7 +65,7 @@ fn grow_shrink_freeze_and_report_unresolved_overflow(){
     Assert(tr.layout(a,0,2));AssertEq(y.pos,-48);
 }
 
-@test
+@Test
 fn align_mirror_and_hide_preserve_slots(){
     let a=tr.axis(4);
     let x=tr.track("px",10);let y=tr.track("px",10);let z=tr.track("px",10);
@@ -85,7 +85,7 @@ fn align_mirror_and_hide_preserve_slots(){
     Assert(tr.layout(a,5,62));AssertEq(a.used,0);AssertEq(a.overflow,0);
 }
 
-@test
+@Test
 fn failed_layout_preserves_geometry_and_clear_detaches(){
     let a=tr.axis(0);let b=tr.axis(1);
     let x=tr.track("px",20);let y=tr.track("fr",1);

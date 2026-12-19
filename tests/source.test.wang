@@ -23,7 +23,18 @@ fn package_only(text: string) -> bool {
 fn system_library(call: string) -> bool {
     return call.StartsWith("\"kernel32.dll\",") || call.StartsWith("\"user32.dll\",")
     || call.StartsWith("\"gdi32.dll\",") || call.StartsWith("\"gdiplus.dll\",")
-    || call.StartsWith("\"dwmapi.dll\",") || call.StartsWith("\"opengl32.dll\",");
+    || call.StartsWith("\"dwmapi.dll\",") || call.StartsWith("\"opengl32.dll\",")
+    || call.StartsWith("\"/usr/lib/libobjc.A.dylib\",")
+    || call.StartsWith("\"/usr/lib/libSystem.B.dylib\",")
+    || call.StartsWith("\"/System/Library/Frameworks/AppKit.framework/AppKit\",")
+    || call.StartsWith("\"/System/Library/Frameworks/Foundation.framework/Foundation\",")
+    || call.StartsWith("\"/System/Library/Frameworks/CoreText.framework/CoreText\",")
+    || call.StartsWith("\"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\",")
+    || call.StartsWith("\"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation\",")
+    || call.StartsWith("\"/System/Library/Frameworks/OpenGL.framework/OpenGL\",")
+    || call.StartsWith("\"libGL.so.1\",") || call.StartsWith("\"libSystem.B.dylib\",") || call.StartsWith("\"libc.so.6\",")
+    || call.StartsWith("\"libX11.so.6\",") || call.StartsWith("\"libXft.so.2\",") || call.StartsWith("\"libfontconfig.so.1\",")
+    || call.StartsWith("\"libgdk_pixbuf-2.0.so.0\",") || call.StartsWith("\"libgobject-2.0.so.0\",") || call.StartsWith("\"libglib-2.0.so.0\",");
 }
 
 fn wang_source(path: string, text: string) -> bool {
@@ -35,6 +46,10 @@ fn wang_source(path: string, text: string) -> bool {
     while (i < lines.Len()) {
         let line = lines.Get(i).Trim();
         if (line.StartsWith("import ")) {
+            if (path == "windows.wang" && line == "import os;") {
+                i += 1;
+                continue;
+            }
             if (path != "gui.wang") {return false;}
             if (line != "import \"windows.wang\" as gpu;" &&
                 line != "import \"viewport.wang\" as vp;" &&
@@ -67,7 +82,7 @@ fn wang_source(path: string, text: string) -> bool {
     return true;
 }
 
-@test
+@Test
 fn library_is_wang_only() {
     Assert(package_only(contents("wang.toml")));
     let result = Sys.FsWalk("src");
@@ -84,7 +99,7 @@ fn library_is_wang_only() {
     }
 }
 
-@test
+@Test
 fn reject_accidental_bridges() {
     Assert(!package_only("[package]\n[dependencies]"));
     Assert(!package_only("[package]\n[build]"));

@@ -4,7 +4,7 @@ No extra compiled plugin should be necessary for a native Wang application.
 
 ## Goals / Non-Goals
 
-Interactive, input-driven redraws, immediate component composition, retained text textures and a replaceable renderer. Windows x64 first. No support claims for untested platforms or GPUI ABI compatibility.
+Interactive, input-driven redraws, immediate component composition, retained text textures and a replaceable renderer. Windows x64 and macOS arm64 verified on hardware; Linux host implemented but awaiting Linux hardware evidence. No support claims for untested platforms or GPUI ABI compatibility.
 
 ## Decisions
 

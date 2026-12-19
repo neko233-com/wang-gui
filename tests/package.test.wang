@@ -2,7 +2,7 @@
 import "../src/gui.wang" as gui;
 @version("1")
 
-@test
+@Test
 fn dock_roundtrip_through_package(){
     let t=gui.dock_create();
     Assert(gui.dock_add(t,1,10));Assert(gui.dock_add(t,2,20));
@@ -14,7 +14,7 @@ fn dock_roundtrip_through_package(){
     AssertEq(gui.dock_save(t),snapshot);
 }
 
-@test
+@Test
 fn composed_view_uses_only_the_package_entry(){
     let a=gui.tracks_axis(4);
     Assert(gui.tracks_add(a,gui.tracks_track("px",80)));

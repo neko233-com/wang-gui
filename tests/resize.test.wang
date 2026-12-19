@@ -5,7 +5,7 @@ fn rect(x:int64,y:int64,w:int64,h:int64)->gui.Hit{
     return new gui.Hit{id:"split",x:x,y:y,w:w,h:h};
 }
 
-@test
+@Test
 fn resize_hint_uses_half_open_bounds(){
     let hits:List<gui.Hit> = List.New();
     let zones:List<gui.ResizeZone> = List.New();
@@ -19,7 +19,7 @@ fn resize_hint_uses_half_open_bounds(){
     AssertEq(gui.resize_hint(zones,hits,14,-1),0);
 }
 
-@test
+@Test
 fn only_later_overlapping_controls_hide_the_hint(){
     let hits:List<gui.Hit> = List.New();
     let zones:List<gui.ResizeZone> = List.New();

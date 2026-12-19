@@ -3,7 +3,7 @@ import "../src/gui.wang" as gui;
 import "headless.wang" as fixture;
 @version("1")
 
-@test
+@Test
 fn independent_axes_pass_remainders_to_parent(){
     let inner=gui.scroll_handle();let outer=gui.scroll_handle();
     Assert(vp.configure(inner,100,80,250,160,"hidden","auto"));
@@ -21,7 +21,7 @@ fn independent_axes_pass_remainders_to_parent(){
     Assert(!vp.configure(inner,1,1,1,1,"bad","scroll"));
     AssertEq(inner.w,100);
 }
-@test
+@Test
 fn reveal_resize_and_thumb_are_bounded(){
     let s=vp.scroll();
     Assert(vp.configure(s,100,100,200,500,"auto","auto"));
@@ -39,7 +39,7 @@ fn reveal_resize_and_thumb_are_bounded(){
     gui.scroll_by(s,0,9223372036854775807);
     AssertEq(s.y,s.maxY);AssertEq(s.thumbY,84);
 }
-@test
+@Test
 fn nested_axis_scissors_match_pick_and_resize_bounds(){
     let v=fixture.view();let s=vp.scroll();
     let stack=v.views;
@@ -63,7 +63,7 @@ fn nested_axis_scissors_match_pick_and_resize_bounds(){
     Assert(vp.pop(stack));AssertEq(vp.current(stack).t,37);
     Assert(vp.pop(stack));Assert(!vp.pop(stack));
 }
-@test
+@Test
 fn popup_escapes_and_restores_parent_clip(){
     let s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
     Assert(!vp.popup(s,420,200,30,25,10,0,20));

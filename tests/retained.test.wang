@@ -17,7 +17,7 @@ fn update(c:rt.Cache,id:int64,text:string)->int64{
     return work;
 }
 
-@test
+@Test
 fn stable_keys_skip_layout_paint_and_idle_frames(){
     let c=rt.create();
     let root=rt.add(c,0);
@@ -47,7 +47,7 @@ fn stable_keys_skip_layout_paint_and_idle_frames(){
     Assert(!rt.finish(c));
 }
 
-@test
+@Test
 fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
     let c=rt.create();
     let root=rt.add(c,0);let side=rt.add(c,root);
@@ -74,7 +74,7 @@ fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
     Assert(!rt.finish(c));
 }
 
-@test
+@Test
 fn interrupted_recordings_retry_without_publishing_partial_commands(){
     let c=rt.create();let root=rt.add(c,0);
     Assert(rt.begin(c,1));update(c,root,"old");Assert(!rt.finish(c));
@@ -94,7 +94,7 @@ fn interrupted_recordings_retry_without_publishing_partial_commands(){
     Assert(!rt.finish(c));
 }
 
-@test
+@Test
 fn independent_clocks_coalesce_preserve_and_reject_reentry(){
     let a=rt.create();let b=rt.create();
     Assert(rt.schedule(a,30));Assert(rt.schedule(a,20));Assert(!rt.schedule(a,22));
@@ -107,7 +107,7 @@ fn independent_clocks_coalesce_preserve_and_reject_reentry(){
     Assert(!rt.finish(a));Assert(!rt.begin(a,20));
 }
 
-@test
+@Test
 fn rebuilding_rejects_stale_handles_and_reuses_command_storage(){
     let c=rt.create();let id=rt.add(c,0);
     Assert(rt.begin(c,0));update(c,id,"hello");Assert(!rt.finish(c));

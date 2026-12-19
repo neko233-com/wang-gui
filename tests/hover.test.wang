@@ -2,7 +2,7 @@ import "../src/gui.wang" as gui;
 import "headless.wang" as fixture;
 @version("1")
 
-@test
+@Test
 fn passive_hover_is_per_view_and_preserves_existing_input(){
     let popup=fixture.view();
     let other=fixture.view();
@@ -16,7 +16,7 @@ fn passive_hover_is_per_view_and_preserves_existing_input(){
     AssertEq(popup.key,513);AssertEq(popup.target,"save");
 }
 
-@test
+@Test
 fn passive_hover_does_not_override_drag_or_resize(){
     let v=fixture.view();
     gui.hit(v,"resize",10,14,4,200);
@@ -30,7 +30,7 @@ fn passive_hover_does_not_override_drag_or_resize(){
     AssertEq(gui.resize_hint(v.zones,v.hits,12,20),1);
 }
 
-@test
+@Test
 fn origins_are_absolute_per_view_and_leave_client_input_alone(){
     let v=fixture.view();
     let other=fixture.view();
@@ -48,7 +48,7 @@ fn origins_are_absolute_per_view_and_leave_client_input_alone(){
     Assert(other.origin_x==0 && other.origin_y==0 && other.hits.Len()==0);
 }
 
-@test
+@Test
 fn translated_separator_keeps_absolute_depth_and_bounds(){
     let v=fixture.view();
     gui.origin(v,200,30);
