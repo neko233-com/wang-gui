@@ -1989,7 +1989,7 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.CallI32(x11("XMapWindow"),dpy,xwin);
     Ptr.CallI32(x11("XFlush"),dpy);
     let ctx=Ptr.CallPtr(gl("glXCreateContext"),dpy,vi,0,1);
-    Ptr.Free(vi);
+    Ptr.CallVoid(x11("XFree"),vi);
     if(Ptr.IsNull(ctx)){fail("GLX context unavailable");}
     if(Ptr.CallI32(gl("glXMakeCurrent"),dpy,xwin,ctx)==0){fail("GLX unavailable");}
     let msg=Ptr.Alloc(128);
@@ -2043,11 +2043,11 @@ fn linux_release_pointer(win:Host){
 
 fn linux_screen_point(win:Host,x:int64,y:int64)->bool{
     if(win.closed){return false;}
-    let out=Ptr.Alloc(32);
-    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_xwin(win),linux_rootwin(win),x,y,out,Ptr.Add(out,8),Ptr.Add(out,16));
+    let out=Ptr.Alloc(16);
+    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_xwin(win),linux_rootwin(win),x,y,out,Ptr.Add(out,4),Ptr.Add(out,8));
     if(ok!=0){
         Ptr.StoreI32(win.rect,Ptr.LoadI32(out));
-        Ptr.StoreI32(Ptr.Add(win.rect,4),Ptr.LoadI32(Ptr.Add(out,8)));
+        Ptr.StoreI32(Ptr.Add(win.rect,4),Ptr.LoadI32(Ptr.Add(out,4)));
     }
     Ptr.Free(out);
     return ok!=0;
@@ -2055,13 +2055,13 @@ fn linux_screen_point(win:Host,x:int64,y:int64)->bool{
 
 fn linux_over_window(win:Host,sx:int64,sy:int64)->bool{
     if(win.closed){return false;}
-    let out=Ptr.Alloc(32);
-    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_rootwin(win),linux_xwin(win),sx,sy,out,Ptr.Add(out,8),Ptr.Add(out,16));
+    let out=Ptr.Alloc(16);
+    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_rootwin(win),linux_xwin(win),sx,sy,out,Ptr.Add(out,4),Ptr.Add(out,8));
     var inside=false;
     if(ok!=0){
         let lx=Ptr.LoadI32(out);
-        let ly=Ptr.LoadI32(Ptr.Add(out,8));
-        let child=Ptr.LoadPtr(Ptr.Add(out,16));
+        let ly=Ptr.LoadI32(Ptr.Add(out,4));
+        let child=Ptr.LoadPtr(Ptr.Add(out,8));
         inside=lx>=0 && ly>=0 && lx<win.width && ly<win.height && Ptr.IsNull(child);
     }
     Ptr.Free(out);
@@ -2316,9 +2316,9 @@ fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
     }
     let img=upload(buf,w,h);
     Ptr.Free(buf);
-    Ptr.Free(rcell);Ptr.Free(fgcol);Ptr.Free(bgcol);
     Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,fgcol);
     Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,bgcol);
+    Ptr.Free(rcell);Ptr.Free(fgcol);Ptr.Free(bgcol);
     Ptr.CallVoid(xft("XftDrawDestroy"),draw);
     Ptr.CallI32(x11("XFreePixmap"),dpy,pix);
     return img;
