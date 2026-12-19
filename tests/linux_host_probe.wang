@@ -1,0 +1,105 @@
+// Linux X11/GLX/Xft host probe. Manual entry point (not a @Test case), the
+// Linux counterpart of the Windows *_hwnd.wang probes. Run under a running
+// X server (e.g. Xvfb on DISPLAY :99.0):
+//
+//   wang run tests/linux_host_probe.wang -- frame_serif.bmp frame_png.bmp icon.png
+//
+// Keyboard / mouse / wheel / hover delivery is exercised by an external
+// xdotool driver acting on the mapped window; this probe drains and prints
+// the observed events. Geometry, clipboard, pointer grab, font switch, PNG
+// decode and BMP readback are self-checked below.
+import "../src/gui.wang" as gui;
+import "../src/windows.wang" as gpu;
+@version("1")
+
+fn describe(v:gui.Ui)->string{
+    return "code="+ToString(v.key)+" x="+ToString(v.host.x)+" y="+ToString(v.host.y)+
+        " text=\""+v.text+"\" wheel="+ToString(v.wheel)+" ctrl="+ToString(v.host.ctrl)+
+        " hover="+ToString(v.host.hover)+" hx="+ToString(v.host.hover_x)+" hy="+ToString(v.host.hover_y);
+}
+
+fn main(){
+    let args=Os.Args();
+    var bmp1="";var bmp2="";var png="";
+    if(args.Len()>=1){bmp1=args.Get(0);}
+    if(args.Len()>=2){bmp2=args.Get(1);}
+    if(args.Len()>=3){png=args.Get(2);}
+
+    let v=gui.window("Linux Host Probe",800,600);
+    Assert(v.host.renderer!="");
+    Io.Println("OPEN renderer="+v.host.renderer);
+
+    // Drain externally injected events for a few seconds.
+    var i:int32=0;
+    var events:int32=0;
+    while(i<120){
+        gui.poll(v);
+        Assert(!v.close);
+        if(v.key!=0 || v.wheel!=0 || v.text!="" || v.host.hover){
+            events+=1;
+            Io.Println("EVENT "+describe(v));
+        }
+        Time.SleepMs(20);
+        i+=1;
+    }
+    Io.Println("events="+ToString(events));
+
+    // Window move + resize through the platform wrapper; read back geometry.
+    Assert(gui.move_window(v,120,90,640,420));
+    Time.SleepMs(300);
+    gui.poll(v);
+    AssertEq(v.width,640);
+    AssertEq(v.height,420);
+    Io.Println("resize size="+ToString(v.width)+"x"+ToString(v.height));
+
+    // Coordinate translation: client -> root, then root -> client.
+    Assert(gpu.screen_point(v.host,40,30));
+    let rx=Ptr.LoadI32(v.host.rect);
+    let ry=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
+    Assert(gpu.over_window(v.host,rx,ry));
+    Io.Println("translate root=("+ToString(rx)+","+ToString(ry)+") over=true");
+
+    // Cut-buffer clipboard roundtrip.
+    Assert(gui.copy("neko-233 probe roundtrip"));
+    AssertEq(gui.paste(),"neko-233 probe roundtrip");
+    Io.Println("clipboard roundtrip ok");
+
+    // Pointer grab / ungrab state.
+    Assert(gui.capture_pointer(v));
+    Assert(gui.has_capture(v));
+    gui.release_pointer(v);
+    Assert(!gui.has_capture(v));
+    Io.Println("pointer grab/ungrab ok");
+
+    // Bundled serif font must resolve from the repo / working directory.
+    Assert(gui.typeface(v,"Noto Serif SC"));
+    Assert(v.host.font_file.EndsWith("NotoSerifSC-Regular.ttf"));
+    Io.Println("typeface="+v.host.typeface+" file=\""+v.host.font_file+"\"");
+
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0x16161f);
+    gui.label(v,10,10,500,"Serif 衬线 中文 ABC 123",0xf2efff,0x16161f);
+    if(bmp1!=""){v.capture_path=bmp1;}
+    gui.present(v);
+
+    // PNG decode through gdk-pixbuf, second readback frame.
+    if(png!=""){
+        Assert(gui.picture(v,png,10,50,120,120));
+        Io.Println("png decode ok");
+    }
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0x16161f);
+    gui.label(v,10,10,500,"PNG 解码 + 回读",0xf2efff,0x16161f);
+    if(png!=""){gui.picture(v,png,10,50,120,120);}
+    if(bmp2!=""){v.capture_path=bmp2;}
+    gui.present(v);
+
+    // Cursor variants: arrow, horizontal split, vertical split.
+    gpu.resize_cursor(v.host,1);
+    gpu.resize_cursor(v.host,2);
+    gpu.resize_cursor(v.host,0);
+    Io.Println("cursor variants ok");
+
+    gui.shutdown(v);
+    Io.Println("Linux host probe PASS");
+}

@@ -63,7 +63,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 
 ## 独立验证
 
-以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。2026-12-19 macOS 15.6 arm64（Apple M4）通过解释器与 native 各 53 项测试，并实测 hello / workbench / docking / batch / mesh 的独立窗口与 BMP 回读；Linux 宿主尚缺硬件实测证据。
+以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。2026-12-19 macOS 15.6 arm64（Apple M4）通过解释器与 native 各 53 项测试，并实测 hello / workbench / docking / batch / mesh 的独立窗口与 BMP 回读；同日 Linux x86_64 在 Xvfb + llvmpipe 下通过解释器与 native 各 53 项测试，探针覆盖输入、指针抓取、缩放移动、字体切换、剪贴板、光标、PNG/BMP 回读，真实 GPU 与 arm64 尚未实测。
 
 ```powershell
 $w = (Get-Command wang -CommandType Application).Source

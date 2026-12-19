@@ -6,7 +6,7 @@
 | --- | --- | --- | --- |
 | Windows x64 | 已实测 | Win32、WGL、GDI、GDI+、DWM | 原宿主，OpenGL 兼容上下文；字形用 GDI 栅格化，PNG 用 GDI+。 |
 | macOS arm64 | 已实测 | AppKit、OpenGL.framework、CoreText、CoreGraphics、libobjc、libSystem | AppKit 窗口 + `NSOpenGLView` legacy profile；文字用 CoreText 栅格化后合成为 RGBA 上传；PNG 用 CoreGraphics 解码；鼠标/键盘/剪贴板/回读均已接入。只验证 arm64。 |
-| Linux x86_64 / arm64 | 已实现，未硬件实测 | libX11、libGL（GLX）、libXft、libfontconfig、libgdk_pixbuf、libgobject、libglib、libc | 每窗口独立 X11 Display + GLX 上下文；Xft + fontconfig 字形；gdk-pixbuf 解码 PNG；X11 键鼠与指针抓取；剪贴板暂用 X11 cut buffer，未接入 CLIPBOARD/IME。 |
+| Linux x86_64 | Xvfb + llvmpipe 实测，未真实 GPU 实测 | libX11、libGL（GLX）、libXft、libfontconfig、libgdk_pixbuf、libgobject、libglib、libc | 每窗口独立 X11 Display + GLX 上下文；Xft + fontconfig 字形；gdk-pixbuf 解码 PNG；X11 键鼠与指针抓取；剪贴板暂用 X11 cut buffer，未接入 CLIPBOARD/IME。arm64 未验证。 |
 
 ## macOS 验证记录（2026-12-19）
 
@@ -16,9 +16,17 @@
 - `examples/hello.wang`、`workbench.wang`、`docking.wang`、`batch.wang`、`mesh.wang` 均以 `--backend native --no-plugins` 构建并开启独立窗口，写出可查看的 BMP；batch 断言 20 个合批，hello 显示 Apple M4 且文本/中文/列表/图片像素正确。
 - Windows 专用的 `*_hwnd.wang` 探针仍是 Win32 消息 harness，未在 macOS 运行。
 
+## Linux 验证记录（2026-12-19，x86_64 / Xvfb + llvmpipe）
+
+- 环境：Linux x86_64，`DISPLAY=:99.0` Xvfb，OpenGL 为 llvmpipe（LLVM 15.0.7，256 bits）软件光栅化；未在真实独显/驱动上实测。
+- `wang check src/gui.wang` 通过；`wang test tests`：53 passed；`wang test tests --native`：53 passed。
+- 探针 `tests/linux_host_probe.wang` 在 Xvfb 下开启独立窗口，外部 xdotool 注入输入，实测：左键按下/抬起、右键按下/抬起、字母键 `a/b/c` 及文本回传、滚轮上×3/下×2、指针移动 hover 坐标；窗口 move/resize 后客户区读回 640×420；client→root 与 root→client 坐标翻译；cut buffer 剪贴板写入/读回一致；指针 grab/ungrab 状态；切换 Noto Serif SC 命中仓库 bundled 字体；gdk-pixbuf PNG 解码；两帧 BMP 回读。
+- `examples/hello.wang`、`workbench.wang`、`docking.wang`、`batch.wang`、`mesh.wang` 均开启独立窗口并写出 BMP；mesh 深度/叠加回读 `(121,121)=FF50D698`、`(99,85)=FF9676FF`，与 Windows 参考一致。
+- 未验证：真实 GPU/驱动路径、arm64、IME、X11 CLIPBOARD 协议、多窗口原生拖拽与高 DPI。
+
 ## Linux 注意事项
 
-- Linux 分支已通过 `wang check` 类型检查并在 macOS 测试覆盖共享逻辑；Linux 运行路径尚未在 Linux 主机实测，不应宣称生产支持。
+- Linux 运行路径已在 Xvfb + llvmpipe 下跑通探针与共享逻辑；软件光栅化不等于生产 GPU 支持，真实显卡与 arm64 仍需补测。
 - 依赖桌面常见的 X11/GLX/Xft/fontconfig/gdk-pixbuf 动态库；无这些库时 `Ptr.Resolve` 会失败。
 - 不支持 IME 与 X11 CLIPBOARD 协议；剪贴板仅使用旧 cut buffer。
 

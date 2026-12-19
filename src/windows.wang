@@ -1866,37 +1866,44 @@ fn linux_font_path(family:string)->string{
     var name="NotoSansSC-Regular.ttf";
     if(family=="BlackEngine Serif" || family=="Noto Serif SC"){name="NotoSerifSC-Regular.ttf";}
     let buf=Ptr.Alloc(8192);
-    Ptr.StoreI32(buf,0);
+    var exeRoot="";
     let exe=Ptr.ToCstr("/proc/self/exe");
+    Ptr.StoreI32(buf,0);
     let n=Ptr.CallI64(libc("readlink"),exe,buf,8190);
     Ptr.Free(exe);
-    var root="";
     if(n>0){
         let full=Ptr.ReadCstr(buf);
         var i:int32=full.Len()-1;
         while(i>=0){
-            if(full.Substr(i,1)=="/"){root=full.Substr(0,i);break;}
+            if(full.Substr(i,1)=="/"){exeRoot=full.Substr(0,i);break;}
             i-=1;
         }
     }
-    if(root==""){
-        Ptr.StoreI32(buf,0);
-        if(!Ptr.IsNull(Ptr.CallPtr(libc("getcwd"),buf,8190))){root=Ptr.ReadCstr(buf);}
-    }
+    var cwd="";
+    Ptr.StoreI32(buf,0);
+    if(!Ptr.IsNull(Ptr.CallPtr(libc("getcwd"),buf,8190))){cwd=Ptr.ReadCstr(buf);}
     Ptr.Free(buf);
-    let candidates:List<string> = List.New();
-    candidates.Push(root+"/fonts/private/"+name);
-    candidates.Push(root+"/fonts/"+name);
-    candidates.Push(root+"/../../fonts/private/"+name);
-    candidates.Push(root+"/../../fonts/"+name);
-    var i:int32=0;
-    while(i<candidates.Len()){
-        let path=candidates.Get(i);
-        let c=Ptr.ToCstr(path);
-        let ok=Ptr.CallI32(libc("access"),c,0)==0;
-        Ptr.Free(c);
-        if(ok){return path;}
-        i+=1;
+    let roots:List<string> = List.New();
+    if(exeRoot!=""){roots.Push(exeRoot);}
+    if(cwd!="" && cwd!=exeRoot){roots.Push(cwd);}
+    var ri:int32=0;
+    while(ri<roots.Len()){
+        let r=roots.Get(ri);
+        let subs:List<string> = List.New();
+        subs.Push(r+"/fonts/private/"+name);
+        subs.Push(r+"/fonts/"+name);
+        subs.Push(r+"/../../fonts/private/"+name);
+        subs.Push(r+"/../../fonts/"+name);
+        var j:int32=0;
+        while(j<subs.Len()){
+            let path=subs.Get(j);
+            let c=Ptr.ToCstr(path);
+            let ok=Ptr.CallI32(libc("access"),c,0)==0;
+            Ptr.Free(c);
+            if(ok){return path;}
+            j+=1;
+        }
+        ri+=1;
     }
     return "";
 }
@@ -1970,7 +1977,7 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI64(Ptr.Add(attrs,8),0);
     Ptr.StoreI64(Ptr.Add(attrs,16),0);
     Ptr.StoreI64(Ptr.Add(attrs,24),0);
-    Ptr.StoreI64(Ptr.Add(attrs,72),163967);
+    Ptr.StoreI64(Ptr.Add(attrs,72),164735); // Key/Button/Enter/Leave/Motion + Exposure + StructureNotify
     Ptr.StoreI64(Ptr.Add(attrs,80),0);
     Ptr.StoreI64(Ptr.Add(attrs,96),cmap);
     let xwin=Ptr.CallI64(x11("XCreateWindow"),dpy,root,80,70,w,h,0,depth,1,visual,10250,attrs);
