@@ -21,3 +21,7 @@
 - Linux 分支已通过 `wang check` 类型检查并在 macOS 测试覆盖共享逻辑；Linux 运行路径尚未在 Linux 主机实测，不应宣称生产支持。
 - 依赖桌面常见的 X11/GLX/Xft/fontconfig/gdk-pixbuf 动态库；无这些库时 `Ptr.Resolve` 会失败。
 - 不支持 IME 与 X11 CLIPBOARD 协议；剪贴板仅使用旧 cut buffer。
+
+## macOS depth buffer fix (2026-12-19)
+
+- `NSOpenGLPFAAccelerated`, `NSOpenGLPFADoubleBuffer` and `NSOpenGLPFADepthSize` are now emitted as a valid attribute list; previously a zero value terminated the list early, leaving no depth buffer and single-buffered output. The mesh depth/overlay probe now passes on Apple M4 (`near=0x50d698`, `UI=0x9676ff`).

@@ -1373,17 +1373,17 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.CallI64(mac_msg(),nsapp,mac_sel("setActivationPolicy:"),0);
     Ptr.CallVoid(mac_msg(),nsapp,mac_sel("finishLaunching"));
     let attrs=Ptr.Alloc(64);
-    mac_gl_attr(attrs,0,99);   // NSOpenGLPFAOpenGLProfile
+    // Boolean pixel-format attributes carry no value; a 0 entry terminates
+    // the attribute list. Keep each flag immediately before the next one.
+    mac_gl_attr(attrs,0,99);    // NSOpenGLPFAOpenGLProfile
     mac_gl_attr(attrs,4,0x1000); // NSOpenGLProfileVersionLegacy
-    mac_gl_attr(attrs,8,73);   // NSOpenGLPFAAccelerated
-    mac_gl_attr(attrs,12,0);
-    mac_gl_attr(attrs,16,5);   // NSOpenGLPFADoubleBuffer
-    mac_gl_attr(attrs,20,0);
-    mac_gl_attr(attrs,24,8);   // NSOpenGLPFAColorSize
+    mac_gl_attr(attrs,8,73);    // NSOpenGLPFAAccelerated
+    mac_gl_attr(attrs,12,5);    // NSOpenGLPFADoubleBuffer
+    mac_gl_attr(attrs,16,8);    // NSOpenGLPFAColorSize
+    mac_gl_attr(attrs,20,24);
+    mac_gl_attr(attrs,24,12);   // NSOpenGLPFADepthSize
     mac_gl_attr(attrs,28,24);
-    mac_gl_attr(attrs,32,12);  // NSOpenGLPFADepthSize
-    mac_gl_attr(attrs,36,24);
-    mac_gl_attr(attrs,40,0);
+    mac_gl_attr(attrs,32,0);
     let fmt=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLPixelFormat"),mac_sel("alloc")),mac_sel("initWithAttributes:"),attrs);
     if(Ptr.IsNull(fmt)){fail("No hardware OpenGL pixel format");}
     let view=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLView"),mac_sel("alloc")),mac_sel("initWithFrame:pixelFormat:"),0.0,0.0,w as float64,h as float64,fmt);
