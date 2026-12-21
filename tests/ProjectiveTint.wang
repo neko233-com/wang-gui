@@ -1,0 +1,78 @@
+// Run from the package root after an AOT build to build/tint.
+import "../src/gui.wang" as gui;
+import png;
+import fs;
+
+@Version("1")
+
+fn Read(frame: bytes, w: int64, h: int64, x: int64) -> int64 {
+    let i = (54 + ((h - 31) * w + x) * 4) as int32;
+    let b = frame[i] as int64;
+    let g = frame[i + 1] as int64;
+    let r = frame[i + 2] as int64;
+    return r * 65536 + g * 256 + b;
+}
+
+fn SaveCapture(frame: bytes, w: int32, h: int32) {
+    let rgba = Bytes.New(w*h*4);
+    var y: int32 = 0;
+    while (y < h) {
+        var x: int32 = 0;
+        while (x < w) {
+            let src = 54 + ((h-1-y)*w+x)*4;
+            let dst = (y*w+x)*4;
+            rgba[dst] = frame[src+2];
+            rgba[dst+1] = frame[src+1];
+            rgba[dst+2] = frame[src];
+            rgba[dst+3] = 255;
+            x += 1;
+        }
+        y += 1;
+    }
+    let out = png.encode_rgba8(rgba, 0, w, h, w*4, 16777216);
+    Assert(out.ok);
+    fs.write_byte_buf("build/tint/colors.png", out.data);
+}
+
+fn main() {
+    let pixels = Bytes.New(4);
+    var i: int32 = 0;
+    while (i < 4) { pixels[i] = 255; i += 1; }
+    let white = png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
+    Assert(white.ok);
+    fs.write_byte_buf("build/tint/white.png", white.data);
+    let v = gui.window("Projective tint", 400, 180);
+    gui.poll(v);
+    let t = gui.texture_for(v, "build/tint/white.png");
+    Assert(t.width == 1 && t.height == 1);
+    gui.begin(v);
+    gui.box(v, 0, 0, 400, 180, 0);
+    gui.regions_begin(v, t, true);
+    Assert(gui.projective_region(v,t,0,0,1,1,0.0,0.0,1.0,100.0,0.0,1.0,
+        100.0,100.0,1.0,0.0,100.0,1.0,0xffffff,255));
+    Assert(gui.projective_triangle(v,t,0,0,1,1,100.0,0.0,1.0,0.0,0.0,
+        200.0,0.0,2.0,1.0,0.0,100.0,100.0,2.0,0.0,1.0,0x247ac9,255));
+    Assert(gui.projective_region(v,t,0,0,1,1,200.0,0.0,1.0,300.0,0.0,1.0,
+        300.0,100.0,1.0,200.0,100.0,1.0,0x00ffff,128));
+    gui.region(v,t,0,0,1,1,300,0,100,100);
+    gui.regions_end(v);
+    v.capture_path = "build/tint/colors.bmp";
+    gui.present(v);
+    let w = v.width;
+    let h = v.height;
+    let renderer = v.host.renderer;
+    gui.release_texture_for(v,t);
+    gui.shutdown(v);
+    let frame = fs.read_byte_buf("build/tint/colors.bmp");
+    Assert(w >= 400 && h >= 100 && frame.Len() == 54 + w*h*4);
+    SaveCapture(frame,w as int32,h as int32);
+    let quad = Read(frame,w,h,30);
+    let tri = Read(frame,w,h,130);
+    let alpha = Read(frame,w,h,230);
+    let plain = Read(frame,w,h,330);
+    Io.Println("{renderer} quad={quad} triangle={tri} alpha={alpha} plain={plain}");
+    AssertEq(quad,0xffffff);
+    AssertEq(tri,0x247ac9);
+    AssertEq(alpha,0x008080);
+    AssertEq(plain,0xffffff);
+}

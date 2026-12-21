@@ -1,5 +1,21 @@
 # 平台宿主边界
 
+## 投影纹理颜色回归
+
+`projective_region` 和 `projective_triangle` 必须逐个传递 0 至 255 的颜色分量。Apple M4 上，修复前白色贴图的白色调制读回 `#FF0000`，三角形 `#247AC9` 读回 `#240000`。修复后分别读回 `#FFFFFF`、`#247AC9`，半透明青色叠黑为 `#008080`，同批普通贴图仍为白色。Windows 和 Linux 尚未复验此项。
+
+在本库根目录和相邻 BlackEngine 开发环境执行。测试自建白纹理和独立窗口，保存 `build/tint/colors.png`。
+
+```powershell
+. ../BlackEngine/scripts/guard.ps1
+$w = Get-Wang
+Invoke-BeProcess $w @('build-bin','tests/ProjectiveTint.wang','--backend','native','--no-plugins','-o','build/tint') 100
+$name = if ($IsWindows) { 'wang-gui.exe' } else { 'wang-gui' }
+Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30
+```
+
+## 宿主实现
+
 全部系统 ABI 集中在 `src/windows.wang`。`gui.wang` 及其余源码只通过该模块的公开函数访问系统服务；`tests/source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
 
 | 平台 | 状态 | 系统库 | 说明 |

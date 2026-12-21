@@ -443,8 +443,12 @@ pub fn present(win:Host) {
     win.changed=false;
 }
 fn color(win:Host,rgb:int64){
-    // glColor3ub reads only the low byte of each Win64 integer argument.
     Ptr.CallVoid(win.color,rgb/65536%256,rgb/256%256,rgb%256);
+}
+fn projective_tint(win:Host,rgb:int64,alpha:int64){
+    // Callers validate RGB24 and alpha. Pass actual byte values to glColor4ub:
+    // on Apple Silicon upper bits in green/blue corrupt modulation.
+    Ptr.CallVoid(win.tint,rgb/65536,rgb/256%256,rgb%256,alpha);
 }
 // One bounded interleaved stream per window. Never leave a GL primitive
 // open between solid draws, so another window can bind its DC at any time.
@@ -816,7 +820,7 @@ pub fn projective_region(win:Host,img:Image,left:int64,top:int64,width:int64,hei
     let r=((left+width) as float64)/(img.w as float64);
     let t=(top as float64)/(img.h as float64);
     let bottom=((top+height) as float64)/(img.h as float64);
-    Ptr.CallVoid(win.tint,rgb/65536,rgb/256,rgb,alpha);
+    projective_tint(win,rgb,alpha);
     corner(win,l,t,x0,y0,w0);
     corner(win,r,t,x1,y1,w1);
     corner(win,r,bottom,x2,y2,w2);
@@ -845,7 +849,7 @@ pub fn projective_triangle(win:Host,img:Image,left:int64,top:int64,width:int64,h
     let h=height as float64;
     let tw=img.w as float64;
     let th=img.h as float64;
-    Ptr.CallVoid(win.tint,rgb/65536,rgb/256,rgb,alpha);
+    projective_tint(win,rgb,alpha);
     corner(win,(x+w*au)/tw,(y+h*av)/th,ax,ay,aw);
     corner(win,(x+w*bu)/tw,(y+h*bv)/th,bx,by,bw);
     corner(win,(x+w*cu)/tw,(y+h*cv)/th,cx,cy,cw);
