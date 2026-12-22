@@ -19,6 +19,19 @@ pub class Flow {
     lines:List<Line>; count:int64; truncated:bool; marker:int64;
     width:int64; limit:int64; wrap:string; mode:string;
     row:int64; x:int64;
+
+    fn AppendLine(first:int64,last:int64,hiddenLines:bool){
+        let slot=self.count;
+        if(slot==self.lines.Len()){
+            self.lines.Push(new Line{first:0,left:0,right:0,last:0,prefix:0,width:0,marked:false,cached:false,display:""});
+        }
+        self.count+=1;
+        let r=self.lines.Get(slot as int32);
+        r.first=first;r.left=last;r.right=last;r.last=last;
+        r.prefix=offset(self,last)-offset(self,first);
+        r.width=r.prefix;r.marked=false;r.cached=false;r.display="";
+        fit(self,r,self.width,self.mode,hiddenLines);
+    }
 }
 
 pub fn create()->Flow{
@@ -68,18 +81,6 @@ fn offset(f:Flow,i:int64)->int64{
     return f.clusters.Get(i as int32).offset;
 }
 
-fn next_line(f:Flow,first:int64,last:int64)->Line{
-    let slot=f.count;
-    if(slot==f.lines.Len()){
-        f.lines.Push(new Line{first:0,left:0,right:0,last:0,prefix:0,width:0,marked:false,cached:false,display:""});
-    }
-    f.count+=1;
-    let r=f.lines.Get(slot as int32);
-    r.first=first;r.left=last;r.right=last;r.last=last;
-    r.prefix=offset(f,last)-offset(f,first);
-    r.width=r.prefix;r.marked=false;r.cached=false;r.display="";
-    return r;
-}
 
 // Grow the shorter side first for middle ellipsis. A wide next cluster may
 // block one side while the other still fits.
@@ -133,8 +134,7 @@ pub fn layout(f:Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int6
             i+=1;
             if(c.soft){soft=i;}
         }
-        let line=next_line(f,first,i);
-        fit(f,line,width,mode,finalLine && i<f.length);
+        f.AppendLine(first,i,finalLine && i<f.length);
         if(finalLine || i==f.length){break;}
         first=i;
         if(f.clusters.Get(i as int32).hard){first+=1;}

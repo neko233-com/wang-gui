@@ -17,24 +17,24 @@ fn workspace(){
     Assert(d.add(t,10,2));
     Assert(d.add(t,10,3));
     Assert(d.move(t,1,2,"left",false));
-    let split=d.node(t,d.root(t,10));
+    let split=t.nodes.Get(d.index(t,d.root(t,10)));
     split.ratio=2500;
     Assert(d.layout(t,10,806,480));
-    AssertEq(d.node(t,d.group(t,1)).w,200);
+    AssertEq(t.nodes.Get(d.index(t,d.group(t,1))).w,200);
     let before=d.save(t);
     Assert(d.detach(t,2,20,true));
     AssertEq(d.owner(t,3),20);
     Assert(d.move(t,3,1,"center",true));
     AssertEq(d.root(t,20),0);
     Assert(d.layout(t,10,806,480));
-    AssertEq(d.node(t,d.root(t,10)).tabs.Len(),3);
+    AssertEq(t.nodes.Get(d.index(t,d.root(t,10))).tabs.Len(),3);
     Assert(d.restore(t,before));
     Assert(d.layout(t,10,806,480));
-    AssertEq(d.node(t,d.group(t,1)).w,200);
+    AssertEq(t.nodes.Get(d.index(t,d.group(t,1))).w,200);
 }
 ```
 
-窗口与面板各用一套稳定的正 `int64` ID。面板在整棵树中唯一。`root(t,window)`、`group(t,panel)` 返回节点句柄，`owner(t,panel)` 返回窗口 ID，找不到均返回 0。节点槽位会复用，跨结构变更只保留业务 ID。先用 `valid(t,id)` 检查旧句柄，再用 `node(t,id)` 读取节点。
+窗口与面板各用一套稳定的正 `int64` ID。面板在整棵树中唯一。`root(t,window)`、`group(t,panel)` 返回节点句柄，`owner(t,panel)` 返回窗口 ID，找不到均返回 0。节点槽位会复用，跨结构变更只保留业务 ID。使用 `let i=d.index(t,id)` 检查句柄，失效时返回 -1。仅在 `i>=0` 时用 `t.nodes.Get(i)` 读取节点。
 
 | 操作 | 结果 |
 | --- | --- |

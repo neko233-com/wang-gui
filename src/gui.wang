@@ -61,7 +61,7 @@ pub fn release_pointer(v:Ui){gpu.release_pointer(v.host);}
 pub fn has_capture(v:Ui)->bool{return gpu.has_capture(v.host);}
 pub fn dock_create()->dk.Tree{return dk.create();}
 pub fn dock_valid(t:dk.Tree,id:int64)->bool{return dk.valid(t,id);}
-pub fn dock_node(t:dk.Tree,id:int64)->dk.Node{return dk.node(t,id);}
+pub fn dock_index(t:dk.Tree,id:int64)->int32{return dk.index(t,id);}
 pub fn dock_root(t:dk.Tree,window:int64)->int64{return dk.root(t,window);}
 pub fn dock_group(t:dk.Tree,panel:int64)->int64{return dk.group(t,panel);}
 pub fn dock_owner(t:dk.Tree,panel:int64)->int64{return dk.owner(t,panel);}
@@ -233,7 +233,7 @@ pub fn begin(v:Ui){
     v.zones.Clear();
 }
 pub fn present(v:Ui){
-    if(vp.current(v.views).active){gpu.clip(v.host,0,0,0,0);}
+    if(v.views.frames.Get(v.views.depth).active){gpu.clip(v.host,0,0,0,0);}
     vp.reset(v.views,v.width,v.height);
     origin(v,0,0);
     if(v.capture_path!=""){
@@ -257,7 +257,7 @@ pub fn line(v:Ui,x:int64,y:int64,a:int64,b:int64,rgb:int64){
     gpu.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
 }
 fn scissor(v:Ui){
-    let p=vp.current(v.views);
+    let p=v.views.frames.Get(v.views.depth);
     if(!p.active){gpu.clip(v.host,0,0,0,0);return;}
     // Width zero is the old host API's disable sentinel. Height zero masks all pixels.
     if(p.r<=p.l || p.b<=p.t){gpu.clip(v.host,0,0,1,0);return;}
@@ -295,8 +295,8 @@ pub fn events_release(r:ev.Router,hit:int64)->int64{return ev.release(r,hit);}
 
 // tracks.wang
 pub fn tracks_axis(gap:int64)->tr.Axis{return tr.axis(gap);}
-pub fn tracks_track(mode:string,value:int64)->tr.Track{return tr.track(mode,value);}
-pub fn tracks_add(a:tr.Axis,t:tr.Track)->bool{return tr.add(a,t);}
+pub fn tracks_append(a:tr.Axis,mode:string,value:int64)->int32{return tr.append(a,mode,value);}
+pub fn tracks_append_detached(a:tr.Axis,t:tr.Track)->int32{return tr.append_detached(a,t);}
 pub fn tracks_clear(a:tr.Axis){tr.clear(a);}
 pub fn tracks_layout(a:tr.Axis,origin:int64,size:int64)->bool{return tr.layout(a,origin,size);}
 
@@ -331,7 +331,8 @@ pub fn cache_schedule(c:rt.Cache,at:int64)->bool{return rt.schedule(c,at);}
 pub fn cache_begin(c:rt.Cache,now:int64)->bool{return rt.begin(c,now);}
 pub fn cache_finish(c:rt.Cache)->bool{return rt.finish(c);}
 pub fn cache_valid(c:rt.Cache,id:int64)->bool{return rt.valid(c,id);}
-pub fn cache_node(c:rt.Cache,id:int64)->rt.Node{return rt.node(c,id);}
+pub fn cache_index(c:rt.Cache,id:int64)->int32{return rt.index(c,id);}
+pub fn cache_buffer_index(c:rt.Cache,id:int64)->int32{return rt.buffer_index(c,id);}
 pub fn cache_invalidate(c:rt.Cache,id:int64,layout:bool)->bool{return rt.invalidate(c,id,layout);}
 pub fn cache_add(c:rt.Cache,parent:int64)->int64{return rt.add(c,parent);}
 pub fn cache_configure(c:rt.Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{return rt.configure(c,id,layoutVersion,paintVersion,availableW,availableH);}
@@ -349,7 +350,7 @@ pub fn scroll_to(s:vp.Scroll,x:int64,y:int64){vp.seek(s,x,y);}
 pub fn drag_thumb(s:vp.Scroll,vertical:bool,start:int64){vp.drag(s,vertical,start);}
 pub fn reveal(s:vp.Scroll,x:int64,y:int64,w:int64,h:int64){vp.reveal(s,x,y,w,h);}
 fn apply_view(v:Ui){
-    let p=vp.current(v.views);
+    let p=v.views.frames.Get(v.views.depth);
     origin(v,p.x,p.y);scissor(v);
 }
 pub fn push_view(v:Ui,s:vp.Scroll,x:int64,y:int64,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
@@ -362,7 +363,7 @@ pub fn push_popup(v:Ui,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
     apply_view(v);return true;
 }
 pub fn pop_view(v:Ui)->bool{
-    let p=vp.current(v.views);
+    let p=v.views.frames.Get(v.views.depth);
     if(!vp.pop(v.views)){return false;}
     origin(v,p.saveX,p.saveY);scissor(v);return true;
 }
@@ -378,14 +379,19 @@ pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,t
         box(v,x+s.w-t,y+s.thumbY,t,s.thumbH,thumb);
     }
 }
-pub fn replay(v:Ui,n:rt.Node){
+pub fn replay(v:Ui,cache:rt.Cache,id:int64)->bool{
+    let slot=rt.index(cache,id);
+    if(slot<0){return false;}
+    let n=cache.nodes.Get(slot);
+    let commands=cache.buffers.Get(n.buffer).commands;
     var i:int32=0;
     while(i<n.count){
-        let c=n.commands.Get(i);
+        let c=commands.Get(i);
         if(c.kind=="box"){box(v,n.x+c.x,n.y+c.y,c.w,c.h,c.color);}
         else{label(v,n.x+c.x,n.y+c.y,c.w,c.text,c.color,c.bg);}
         i+=1;
     }
+    return true;
 }
 pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     if(w<=0 || s.Len()==0){return;}
@@ -411,7 +417,7 @@ pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
 }
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
     let a=x+v.origin_x;let b=y+v.origin_y;
-    let p=vp.current(v.views);
+    let p=v.views.frames.Get(v.views.depth);
     if(!p.active){return new Hit{id:id,x:a,y:b,w:w,h:h};}
     let l=Math.Imax(a,p.l);let t=Math.Imax(b,p.t);
     return new Hit{id:id,x:l,y:t,w:Math.Imin(a+w,p.r)-l,h:Math.Imin(b+h,p.b)-t};

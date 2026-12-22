@@ -19,3 +19,11 @@ The repository SHALL check its library sources and package declaration in Wang, 
 #### Scenario: A bridge is accidentally added
 - **WHEN** a developer adds a foreign file to src, an external package dependency, a project build hook, or routes a control directly to an unapproved native library
 - **THEN** the package check fails before accepting that change
+
+### Requirement: Owner-scoped GUI state
+The library SHALL keep retained command buffers, layout tracks, dock nodes, text lines and viewport frames in their respective owners.
+
+#### Scenario: Reuse after invalidation
+- **WHEN** a caller looks up an invalidated cache or dock handle
+- **THEN** lookup returns a negative index without exposing a recycled object
+- **AND** replay rejects an invalid cache handle

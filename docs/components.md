@@ -19,11 +19,9 @@ import "../src/retained.wang" as rt;
 @test
 fn toolbar(){
     let a=tr.axis(8);
-    let search=tr.track("fr",1);
-    let action=tr.track("px",72);
+    let search=a.items.Get(tr.append(a,"fr",1));
+    let action=a.items.Get(tr.append(a,"px",72));
     search.min=96;
-    Assert(tr.add(a,search));
-    Assert(tr.add(a,action));
     Assert(tr.layout(a,10,300));
     AssertEq(search.size,220);
     AssertEq(action.pos,238);
@@ -35,7 +33,7 @@ fn toolbar(){
 - `px` 和 `content` 分别接收指定尺寸和宿主实测尺寸。`percent` 取 0 到 10000，2500 表示减去间距后空间的 25%。`fr` 的值就是增长权重，取 1 到 65535。
 - 其他轨道用 `grow`、`shrink` 指定增减权重，默认均为零。达到 `min/max` 后重新分配。`used` 包括间距，不含对齐留白。
 - `align` 支持 start、center、end、space-between、space-around、space-evenly。`reverse` 镜像位置。`hidden` 保留注册位置，布局时跳过该项及对应间距。
-- 每轴最多 4096 项。一个轨道只能挂到一个轴上，`clear` 解除关联。布局失败读 `error`，上一次几何仍有效。
+- 每轴最多 4096 项。`append` 在轴内创建轨道并返回槽位，失败返回 -1。`clear` 后槽位失效。`append_detached` 可复制已解绑轨道的约束，布局结果只写回新轴对应槽位。布局失败读 `error`，上一次几何仍有效。
 
 ## 虚拟列表
 
@@ -125,7 +123,7 @@ fn idle_frame(){
     Assert(rt.box(c,id,0,0,120,24,8));
     Assert(rt.label(c,id,2,3,116,"A",9,8));
     Assert(rt.commit(c,id));
-    AssertEq(rt.node(c,id).count,2);
+    AssertEq(c.nodes.Get(rt.index(c,id)).count,2);
     Assert(!rt.finish(c));
     Assert(!rt.begin(c,2));
 }
@@ -133,7 +131,7 @@ fn idle_frame(){
 
 1. 用 `configure` 提交布局版本、绘制版本和可用宽高。影响测量的字体与样式变化须更新布局版本。只改变颜色时更新绘制版本即可。失效沿祖先传播。
 2. `begin` 使用宿主提供的非负单调时间。按 `needs_layout` 决定是否排列，再按 `needs_paint` 决定是否重录。一次只录一个视图，`commit` 后替换旧命令。
-3. 宿主按绘制顺序回放各视图的 `commands[0,count)`，加上视图位置并应用裁剪。提交后勿继续持有旧命令引用。清树后旧句柄失效，取节点前可用 `valid` 检查。
+3. 宿主按绘制顺序调用 `gui.replay(v,c,id)`，传入窗口、缓存和句柄。自行回放时先校验 `rt.valid(c,id)`，节点使用 `c.nodes.Get(rt.index(c,id))`，命令读取 `c.buffers.Get(rt.buffer_index(c,id)).commands` 的 `[0,count)`，加上视图位置并应用裁剪。提交后勿继续持有旧命令引用。清树后旧句柄失效，取节点前可用 `valid` 检查。
 4. `request` 合并立即重绘请求，`schedule` 保留最早的绝对期限。每次成功开始帧后调用 `finish`，返回 true 表示仍需立即绘制。定时唤醒由宿主负责。
 
 以上示例覆盖组件逻辑。窗口输入、真实字体度量、GPU 回读和其他平台宿主需单独验证。各模块的边界回归见 [测试目录](../tests/)。

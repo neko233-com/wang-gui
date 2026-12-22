@@ -21,19 +21,31 @@ let BAND:int64=48;
 
 class Browser {
     input:events.Router; signals:rows.Rows; path:flow.Flow;
-    axis:tracks.Axis; left:tracks.Track; right:tracks.Track;
+    axis:tracks.Axis; left:int32; right:int32;
     library:vp.Scroll; inspector:vp.Scroll;
     selected:int64; band:int64; pathId:int64; compact:bool;
+
+    fn LayoutPanes(width:int64,listing:bool){
+        let libraryPane=self.axis.items.Get(self.left);
+        let inspectorPane=self.axis.items.Get(self.right);
+        self.compact=width<820;
+        libraryPane.hidden=self.compact && !listing;
+        inspectorPane.hidden=self.compact && listing;
+        libraryPane.max=480;
+        if(self.compact){libraryPane.max=width;}
+        Assert(tracks.layout(self.axis,20,width-40));
+    }
 }
 
 fn browser()->Browser{
     let b=new Browser{input:events.create(),signals:rows.uniform(1000000,ROW),path:flow.create(),
-        axis:tracks.axis(16),left:tracks.track("fr",1),right:tracks.track("fr",2),
+        axis:tracks.axis(16),left:-1,right:-1,
         library:gui.scroll_handle(),inspector:gui.scroll_handle(),
         selected:2,band:2,pathId:-1,compact:false};
-    b.left.max=480;
-    Assert(tracks.add(b.axis,b.left));
-    Assert(tracks.add(b.axis,b.right));
+    b.left=tracks.append(b.axis,"fr",1);
+    b.right=tracks.append(b.axis,"fr",2);
+    Assert(b.left>=0 && b.right>=0);
+    b.axis.items.Get(b.left).max=480;
     // The two panes are the only tab stops. Arrow commands are scoped to each.
     let r=b.input;
     events.begin(r);
@@ -90,7 +102,7 @@ fn tint(id:int64)->int64{
 }
 
 fn draw_library(v:gui.Ui,b:Browser,h:int64){
-    let x=b.left.pos;let w=b.left.size;
+    let x=b.axis.items.Get(b.left).pos;let w=b.axis.items.Get(b.left).size;
     let s=b.library;
     gui.box(v,x,TOP,w,h,PANEL);
     Assert(gui.push_view(v,s,x,TOP,w,h,w,b.signals.total,"hidden","auto"));
@@ -208,7 +220,7 @@ fn draw_bands(v:gui.Ui,b:Browser,x:int64,w:int64){
 }
 
 fn draw_inspector(v:gui.Ui,b:Browser,h:int64){
-    let x=b.right.pos;let w=b.right.size;
+    let x=b.axis.items.Get(b.right).pos;let w=b.axis.items.Get(b.right).size;
     let s=b.inspector;
     gui.box(v,x,TOP,w,h,PANEL);
     gui.hit(v,"detail",x,TOP,w,h);
@@ -238,12 +250,9 @@ fn paint(v:gui.Ui,b:Browser){
     }
     let h=v.height-TOP-46;
     let listing=b.input.focused==1;
-    b.compact=v.width<820;
-    b.left.hidden=b.compact && !listing;
-    b.right.hidden=b.compact && listing;
-    b.left.max=480;
-    if(b.compact){b.left.max=v.width;}
-    Assert(tracks.layout(b.axis,20,v.width-40));
+    b.LayoutPanes(v.width,listing);
+    let libraryPane=b.axis.items.Get(b.left);
+    let inspectorPane=b.axis.items.Get(b.right);
     gui.box(v,0,0,v.width,56,PANEL);
     gui.box(v,20,23,4,10,MINT);gui.box(v,27,15,4,26,MINT);
     gui.box(v,34,18,4,20,MINT);gui.box(v,41,24,4,8,MINT);
@@ -253,11 +262,11 @@ fn paint(v:gui.Ui,b:Browser){
         heading(v,20,v.width/2-28,"Signals",listing);
         heading(v,v.width/2+8,v.width/2-28,"Inspector",!listing);
     }else{
-        heading(v,b.left.pos,b.left.size,"Signals",listing);
-        heading(v,b.right.pos,b.right.size,"Inspector",!listing);
+        heading(v,libraryPane.pos,libraryPane.size,"Signals",listing);
+        heading(v,inspectorPane.pos,inspectorPane.size,"Inspector",!listing);
     }
-    if(!b.left.hidden){draw_library(v,b,h);}
-    if(!b.right.hidden){draw_inspector(v,b,h);}
+    if(!libraryPane.hidden){draw_library(v,b,h);}
+    if(!inspectorPane.hidden){draw_inspector(v,b,h);}
     var hint="Tab   Switch pane      /      Arrows   Select";
     if(!b.compact){hint+="      /      PgUp  PgDn   Page      /      Home  End   Jump      /      Esc   Close";}
     gui.label(v,20,v.height-35,v.width-40,hint,MUTED,BG);
@@ -306,8 +315,8 @@ fn pointer(v:gui.Ui,b:Browser){
         if(b.compact){events.focus(b.input,2);}
     }
     if(t=="chart"){
-        let local=v.host.x-b.right.pos-24;
-        b.band=((local+1)*8-1)/(b.right.size-48);
+        let local=v.host.x-b.axis.items.Get(b.right).pos-24;
+        b.band=((local+1)*8-1)/(b.axis.items.Get(b.right).size-48);
     }
     if(t=="interval"){b.band=(y+b.inspector.y-BANDS)/BAND;}
     if(t=="library rail"){vp.drag(b.library,true,y-b.library.thumbH/2);}

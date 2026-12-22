@@ -7,7 +7,7 @@ fn pair()->d.Tree{
     Assert(d.add(t,10,2));
     return t;
 }
-fn leaf(t:d.Tree,panel:int64)->d.Node{return d.node(t,d.group(t,panel));}
+fn leaf_index(t:d.Tree,panel:int64)->int32{return d.index(t,d.group(t,panel));}
 fn rect(n:d.Node,x:int64,y:int64,w:int64,h:int64){
     AssertEq(n.x,x);AssertEq(n.y,y);AssertEq(n.w,w);AssertEq(n.h,h);
 }
@@ -16,7 +16,7 @@ fn rect(n:d.Node,x:int64,y:int64,w:int64,h:int64){
 fn tabs_and_invalid_edits_preserve_state(){
     let t=pair();
     Assert(d.add(t,10,3));Assert(d.select(t,2));
-    let n=leaf(t,1);
+    let n=t.nodes.Get(leaf_index(t,1));
     Assert(d.reorder(t,1,2));AssertEq(n.active,2);
     AssertEq(n.tabs.Get(0),2);AssertEq(n.tabs.Get(2),1);
     Assert(d.reorder(t,3,0));
@@ -41,61 +41,87 @@ fn nested_splits_promote_the_surviving_sibling(){
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"right",false));
     Assert(d.move(t,4,1,"top",false));Assert(d.move(t,5,2,"bottom",false));
     Assert(d.layout(t,10,818,406));
-    rect(leaf(t,4),0,0,406,200);
-    rect(leaf(t,1),0,206,406,200);
-    rect(leaf(t,2),412,0,200,200);
-    rect(leaf(t,5),412,206,200,200);
-    rect(leaf(t,3),618,0,200,406);
-    let old=leaf(t,3).parent;
-    let stable=leaf(t,5).parent;
+    rect(t.nodes.Get(leaf_index(t,4)),0,0,406,200);
+    rect(t.nodes.Get(leaf_index(t,1)),0,206,406,200);
+    rect(t.nodes.Get(leaf_index(t,2)),412,0,200,200);
+    rect(t.nodes.Get(leaf_index(t,5)),412,206,200,200);
+    rect(t.nodes.Get(leaf_index(t,3)),618,0,200,406);
+    let old=t.nodes.Get(leaf_index(t,3)).parent;
+    let stable=t.nodes.Get(leaf_index(t,5)).parent;
     Assert(d.remove(t,3));Assert(!d.valid(t,old));
-    AssertEq(leaf(t,5).parent,stable);AssertEq(d.node(t,stable).parent,d.root(t,10));
+    AssertEq(t.nodes.Get(leaf_index(t,5)).parent,stable);AssertEq(t.nodes.Get(d.index(t,stable)).parent,d.root(t,10));
     AssertEq(d.hit(t,10,30,10),0);
-    Assert(d.layout(t,10,818,406));rect(leaf(t,5),412,206,406,200);
+    Assert(d.layout(t,10,818,406));rect(t.nodes.Get(leaf_index(t,5)),412,206,406,200);
     Assert(d.move(t,5,4,"right",true));Assert(!d.valid(t,old));
     Assert(!d.resize(t,old,20,30));Assert(d.layout(t,10,818,406));
-    rect(leaf(t,2),412,0,406,406);
+    rect(t.nodes.Get(leaf_index(t,2)),412,0,406,406);
+}
+
+@Test
+fn detached_groups_preserve_generation_when_slots_are_reused(){
+    let t=pair();
+    Assert(d.detach(t,2,20,false));
+    let retired=d.group(t,2);
+    Assert(d.remove(t,2));
+    Assert(d.add(t,10,3));
+    Assert(d.detach(t,3,30,false));
+    let fresh=d.group(t,3);
+    Assert(!d.valid(t,retired));
+    Assert(d.valid(t,fresh));
+    AssertEq(d.index(t,retired),-1);AssertEq(d.index(t,0),-1);
+    AssertEq(t.nodes.Len(),2);
+    AssertEq(d.root(t,30),fresh);
+    Assert(d.add(t,30,4));
+    Assert(d.detach(t,4,40,true));
+    AssertEq(d.group(t,3),fresh);
+    AssertEq(d.group(t,4),fresh);
+    AssertEq(d.root(t,40),fresh);
+    AssertEq(t.nodes.Get(d.index(t,fresh)).active,4);
+    Assert(d.move(t,3,1,"left",true));
+    AssertEq(d.group(t,4),fresh);
+    AssertEq(d.owner(t,4),10);
+    Assert(!d.valid(t,retired));
 }
 
 @Test
 fn cross_window_tear_off_merge_and_return(){
     let t=pair();Assert(d.add(t,10,3));Assert(d.add(t,20,4));
     Assert(d.detach(t,3,30,false));
-    AssertEq(d.owner(t,3),30);AssertEq(leaf(t,1).active,2);
+    AssertEq(d.owner(t,3),30);AssertEq(t.nodes.Get(leaf_index(t,1)).active,2);
     Assert(d.select(t,1));
     Assert(d.move(t,2,4,"bottom",true));
     AssertEq(d.root(t,10),0);AssertEq(d.owner(t,1),20);
-    AssertEq(leaf(t,2).active,1);AssertEq(leaf(t,2).tabs.Get(0),1);
+    AssertEq(t.nodes.Get(leaf_index(t,2)).active,1);AssertEq(t.nodes.Get(leaf_index(t,2)).tabs.Get(0),1);
     Assert(d.layout(t,20,300,206));Assert(d.layout(t,30,400,600));
     Assert(d.probe(t,20,20,110));AssertEq(t.target,1);
     Assert(d.probe(t,30,20,110));AssertEq(t.target,3);
     Assert(!d.detach(t,1,30,true));AssertEq(d.owner(t,1),20);
-    Assert(d.move(t,1,3,"center",false));AssertEq(leaf(t,2).active,2);
-    AssertEq(leaf(t,3).active,1);AssertEq(leaf(t,3).tabs.Len(),2);
+    Assert(d.move(t,1,3,"center",false));AssertEq(t.nodes.Get(leaf_index(t,2)).active,2);
+    AssertEq(t.nodes.Get(leaf_index(t,3)).active,1);AssertEq(t.nodes.Get(leaf_index(t,3)).tabs.Len(),2);
     Assert(d.detach(t,1,10,true));AssertEq(d.root(t,30),0);
     Assert(d.move(t,2,1,"center",true));Assert(d.move(t,4,1,"center",true));
-    AssertEq(d.root(t,20),0);AssertEq(leaf(t,4).tabs.Len(),4);
+    AssertEq(d.root(t,20),0);AssertEq(t.nodes.Get(leaf_index(t,4)).tabs.Len(),4);
     AssertEq(d.owner(t,4),10);AssertEq(d.owner(t,3),10);
-    AssertEq(leaf(t,3).tabs.Get(0),3);AssertEq(leaf(t,4).tabs.Get(3),4);
+    AssertEq(t.nodes.Get(leaf_index(t,3)).tabs.Get(0),3);AssertEq(t.nodes.Get(leaf_index(t,4)).tabs.Get(3),4);
 }
 
 @Test
 fn divider_minima_and_small_window_recovery(){
     let t=pair();Assert(d.add(t,10,3));
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"right",false));
-    let id=d.root(t,10);let root=d.node(t,id);
+    let id=d.root(t,10);let root=t.nodes.Get(d.index(t,id));
     Assert(d.layout(t,10,606,300));
     AssertEq(root.minW,252);AssertEq(root.minH,60);
     AssertEq(d.splitter(t,10,300,0),id);AssertEq(d.splitter(t,10,305,299),id);
     AssertEq(d.splitter(t,10,306,299),0);Assert(!d.probe(t,10,304,80));
     Assert(d.resize(t,id,9999,4));AssertEq(root.sx,434);
-    AssertEq(leaf(t,2).w,80);AssertEq(leaf(t,3).w,80);
-    Assert(d.resize(t,id,-100,4));AssertEq(leaf(t,1).w,80);
+    AssertEq(t.nodes.Get(leaf_index(t,2)).w,80);AssertEq(t.nodes.Get(leaf_index(t,3)).w,80);
+    Assert(d.resize(t,id,-100,4));AssertEq(t.nodes.Get(leaf_index(t,1)).w,80);
     Assert(d.resize(t,id,153,4));AssertEq(root.ratio,2500);
-    Assert(d.layout(t,10,252,100));AssertEq(leaf(t,1).w,80);
+    Assert(d.layout(t,10,252,100));AssertEq(t.nodes.Get(leaf_index(t,1)).w,80);
     Assert(!d.resize(t,id,120,3));AssertEq(root.ratio,2500);
     Assert(d.layout(t,10,4,0));AssertEq(root.sw,4);
-    AssertEq(leaf(t,1).w,0);AssertEq(leaf(t,2).w,0);AssertEq(leaf(t,3).w,0);
+    AssertEq(t.nodes.Get(leaf_index(t,1)).w,0);AssertEq(t.nodes.Get(leaf_index(t,2)).w,0);AssertEq(t.nodes.Get(leaf_index(t,3)).w,0);
     Assert(d.layout(t,10,806,300));AssertEq(root.sx,200);
     Assert(!d.layout(t,10,-1,100));AssertEq(root.sx,200);
     t.gap=-1;Assert(!d.resize(t,id,303,2));AssertEq(root.ratio,2500);
@@ -106,7 +132,7 @@ fn preview(zone:string,x:int64,y:int64){
     Assert(d.layout(t,10,307,205));
     Assert(d.probe(t,10,x,y));AssertEq(t.target,2);AssertEq(t.zone,zone);
     Assert(d.move(t,1,t.target,t.zone,false));Assert(d.layout(t,10,307,205));
-    rect(leaf(t,1),t.x,t.y,t.w,t.h);
+    rect(t.nodes.Get(leaf_index(t,1)),t.x,t.y,t.w,t.h);
     Assert(!d.probe(t,10,307,0));AssertEq(t.zone,"");AssertEq(t.target,0);AssertEq(t.w,0);
     Assert(!d.probe(t,10,0,205));Assert(!d.probe(t,10,-1,0));Assert(!d.probe(t,11,0,0));
 }
@@ -127,7 +153,7 @@ fn deep_layout_uses_iterative_storage_and_recycles(){
         i+=1;
     }
     Assert(d.layout(t,1,4000,300));
-    AssertEq(d.node(t,d.root(t,1)).minW,3434);
+    AssertEq(t.nodes.Get(d.index(t,d.root(t,1))).minW,3434);
     AssertEq(d.hit(t,1,0,0),d.group(t,1));
     let snapshot=d.save(t);
     Assert(d.restore(t,snapshot));AssertEq(d.save(t),snapshot);
@@ -138,7 +164,7 @@ fn deep_layout_uses_iterative_storage_and_recycles(){
     AssertEq(d.root(t,1),d.group(t,1));
     Assert(d.move(t,1,1,"top",false));Assert(d.layout(t,1,300,206));
     let split=d.splitter(t,1,4,102);Assert(split!=0);
-    Assert(d.resize(t,split,6,83));AssertEq(leaf(t,1).h,80);
+    Assert(d.resize(t,split,6,83));AssertEq(t.nodes.Get(leaf_index(t,1)).h,80);
     AssertEq(t.nodes.Len(),peak);
 }
 
@@ -151,7 +177,7 @@ fn snapshot_roundtrip_cross_window_and_undo(){
     Assert(d.select(t,2));Assert(d.reorder(t,4,0));
     Assert(d.add(t,9223372036854775807,9007199254740993));
     let split=d.root(t,10);
-    d.node(t,split).ratio=2500;
+    t.nodes.Get(d.index(t,split)).ratio=2500;
     Assert(d.layout(t,10,804,400));
     let before=d.save(t);
     Assert(before.Contains("x 2500\nL 1 1\ny 5000\nL 2 4 2\nL 3 3"));
@@ -164,8 +190,8 @@ fn snapshot_roundtrip_cross_window_and_undo(){
     Assert(!d.valid(t,split));AssertEq(d.hit(t,10,4,4),0);
     AssertEq(t.minW,100);AssertEq(t.minH,45);AssertEq(t.gap,4);
     AssertEq(d.save(t),before);AssertEq(d.owner(t,9007199254740993),9223372036854775807);
-    AssertEq(leaf(t,2).active,2);AssertEq(leaf(t,2).tabs.Get(0),4);
-    Assert(d.layout(t,10,804,400));rect(leaf(t,1),0,0,200,400);
+    AssertEq(t.nodes.Get(leaf_index(t,2)).active,2);AssertEq(t.nodes.Get(leaf_index(t,2)).tabs.Get(0),4);
+    Assert(d.layout(t,10,804,400));rect(t.nodes.Get(leaf_index(t,1)),0,0,200,400);
     let old=d.group(t,2);
     Assert(d.restore(t,after.Replace("\n","\r\n")+"\r\n"));
     Assert(!d.valid(t,old));AssertEq(d.save(t),after);

@@ -7,24 +7,108 @@ pub class Command {
     text:string; color:int64; bg:int64;
 }
 
+// One list per live node and one spare shared by recorders. A commit only
+// exchanges slot numbers. Lists and their commands stay owned by this cache.
+pub class Buffer { commands:List<Command>; }
+
 pub class Node {
     parent:int64;
     layoutVersion:int64; paintVersion:int64; availableW:int64; availableH:int64;
     x:int64; y:int64; w:int64; h:int64;
     layoutDirty:bool; paintDirty:bool;
-    commands:List<Command>; count:int32;
+    buffer:int32; count:int32;
 }
 
 pub class Cache {
     nodes:List<Node>; base:int64; size:int64; dirty:int64;
     pending:bool; deadline:int64; running:bool; now:int64;
-    recording:int64; scratch:List<Command>; written:int32;
+    buffers:List<Buffer>; recording:int64; scratch:int32; written:int32;
+
+    fn Invalidate(id:int64,layout:bool)->bool{
+        if(!valid(self,id)){return false;}
+        var current=id;
+        while(current!=0){
+            let n=self.nodes.Get(index(self,current));
+            if(layout){n.layoutDirty=true;}
+            if(!n.paintDirty){n.paintDirty=true;self.dirty+=1;}
+            if(current==self.recording){self.recording=0;}
+            current=n.parent;
+        }
+        if(!self.running){request(self);}
+        return true;
+    }
+
+    fn Add(parent:int64)->int64{
+        if((parent!=0 && !valid(self,parent)) || self.size>=2147483646){return 0;}
+        if(self.size==self.nodes.Len()){
+            self.nodes.Push(new Node{parent:0,layoutVersion:0,paintVersion:0,availableW:0,availableH:0,
+                x:0,y:0,w:0,h:0,layoutDirty:false,paintDirty:false,
+                buffer:self.buffers.Len(),count:0});
+            self.buffers.Push(new Buffer{commands:List.New()});
+        }
+        self.size+=1;
+        let id=self.base+self.size;
+        let n=self.nodes.Get(index(self,id));
+        n.parent=parent;n.layoutVersion=0;n.paintVersion=0;
+        n.availableW=0;n.availableH=0;n.x=0;n.y=0;n.w=0;n.h=0;
+        n.layoutDirty=false;n.paintDirty=false;n.count=0;
+        self.Invalidate(id,true);
+        return id;
+    }
+
+    fn Configure(id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{
+        if(!valid(self,id) || availableW<0 || availableH<0){return false;}
+        let n=self.nodes.Get(index(self,id));
+        let layout=n.layoutVersion!=layoutVersion || n.availableW!=availableW || n.availableH!=availableH;
+        if(layout || n.paintVersion!=paintVersion){
+            n.layoutVersion=layoutVersion;n.paintVersion=paintVersion;
+            n.availableW=availableW;n.availableH=availableH;
+            self.Invalidate(id,layout);
+        }
+        return true;
+    }
+
+    fn Arrange(id:int64,x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.running || !valid(self,id) || w<0 || h<0){return false;}
+        let n=self.nodes.Get(index(self,id));
+        if(n.x!=x || n.y!=y || n.w!=w || n.h!=h){
+            n.x=x;n.y=y;n.w=w;n.h=h;
+            self.Invalidate(id,false);
+        }
+        n.layoutDirty=false;
+        return true;
+    }
+
+    fn Commit(id:int64)->bool{
+        if(id==0 || self.recording!=id){return false;}
+        let n=self.nodes.Get(index(self,id));
+        let previous=n.buffer;
+        n.buffer=self.scratch;n.count=self.written;self.scratch=previous;
+        n.paintDirty=false;self.dirty-=1;self.recording=0;
+        return true;
+    }
+
+    fn Emit(id:int64,kind:string,x:int64,y:int64,w:int64,h:int64,text:string,color:int64,bg:int64)->bool{
+        if(id==0 || self.recording!=id){return false;}
+        if(w<0 || h<0){self.recording=0;return false;}
+        let commands=self.buffers.Get(self.scratch).commands;
+        if(self.written==commands.Len()){
+            commands.Push(new Command{kind:"",x:0,y:0,w:0,h:0,text:"",color:0,bg:0});
+        }
+        let item=commands.Get(self.written);
+        item.kind=kind;item.x=x;item.y=y;item.w=w;item.h=h;
+        item.text=text;item.color=color;item.bg=bg;
+        self.written+=1;
+        return true;
+    }
 }
 
 pub fn create()->Cache{
-    return new Cache{nodes:List.New(),base:0,size:0,dirty:0,
+    let c=new Cache{nodes:List.New(),base:0,size:0,dirty:0,
         pending:false,deadline:-1,running:false,now:-1,
-        recording:0,scratch:List.New(),written:0};
+        buffers:List.New(),recording:0,scratch:0,written:0};
+    c.buffers.Push(new Buffer{commands:List.New()});
+    return c;
 }
 
 // True only on transition to an immediate wakeup. A request made while a
@@ -69,78 +153,48 @@ pub fn valid(c:Cache,id:int64)->bool{
     return id>c.base && id<=c.base+c.size;
 }
 
-// Use only with a valid handle. Treat returned state as read-only.
-pub fn node(c:Cache,id:int64)->Node{
+// Borrow c.nodes.Get(i) locally for reading. Do not save slots across clear.
+pub fn index(c:Cache,id:int64)->int32{
+    if(!valid(c,id)){return -1;}
     let slot=id-c.base-1;
-    return c.nodes.Get(slot as int32);
+    return slot as int32;
+}
+
+// Do not save command slots across commits.
+pub fn buffer_index(c:Cache,id:int64)->int32{
+    let i=index(c,id);
+    if(i<0){return -1;}
+    return c.nodes.Get(i).buffer;
 }
 
 // Dirty paths reach all containing views, never siblings. A geometry change
 // requires repaint as well. Propagation also cancels affected recordings.
 pub fn invalidate(c:Cache,id:int64,layout:bool)->bool{
-    if(!valid(c,id)){return false;}
-    var current=id;
-    while(current!=0){
-        let n=node(c,current);
-        if(layout){n.layoutDirty=true;}
-        if(!n.paintDirty){n.paintDirty=true;c.dirty+=1;}
-        if(current==c.recording){c.recording=0;}
-        current=n.parent;
-    }
-    if(!c.running){request(c);}
-    return true;
+    return c.Invalidate(id,layout);
 }
 
 pub fn add(c:Cache,parent:int64)->int64{
-    if((parent!=0 && !valid(c,parent)) || c.size>=2147483647){return 0;}
-    if(c.size==c.nodes.Len()){
-        c.nodes.Push(new Node{parent:0,layoutVersion:0,paintVersion:0,availableW:0,availableH:0,
-            x:0,y:0,w:0,h:0,layoutDirty:false,paintDirty:false,
-            commands:List.New(),count:0});
-    }
-    c.size+=1;
-    let id=c.base+c.size;
-    let n=node(c,id);
-    n.parent=parent;n.layoutVersion=0;n.paintVersion=0;
-    n.availableW=0;n.availableH=0;n.x=0;n.y=0;n.w=0;n.h=0;
-    n.layoutDirty=false;n.paintDirty=false;n.count=0;
-    invalidate(c,id,true);
-    return id;
+    return c.Add(parent);
 }
 
 // Update dependencies before checking dirty flags. Include fonts and style
 // in the layout revision when they affect intrinsic measurements.
 pub fn configure(c:Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{
-    if(!valid(c,id) || availableW<0 || availableH<0){return false;}
-    let n=node(c,id);
-    let layout=n.layoutVersion!=layoutVersion || n.availableW!=availableW || n.availableH!=availableH;
-    if(layout || n.paintVersion!=paintVersion){
-        n.layoutVersion=layoutVersion;n.paintVersion=paintVersion;
-        n.availableW=availableW;n.availableH=availableH;
-        invalidate(c,id,layout);
-    }
-    return true;
+    return c.Configure(id,layoutVersion,paintVersion,availableW,availableH);
 }
 
 pub fn needs_layout(c:Cache,id:int64)->bool{
-    return valid(c,id) && node(c,id).layoutDirty;
+    return valid(c,id) && c.nodes.Get(index(c,id)).layoutDirty;
 }
 
 pub fn needs_paint(c:Cache,id:int64)->bool{
-    return valid(c,id) && node(c,id).paintDirty;
+    return valid(c,id) && c.nodes.Get(index(c,id)).paintDirty;
 }
 
 // Complete layout before recording. If a parent moves an otherwise clean
 // child, this also invalidates that child's old paint.
 pub fn arrange(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(!c.running || !valid(c,id) || w<0 || h<0){return false;}
-    let n=node(c,id);
-    if(n.x!=x || n.y!=y || n.w!=w || n.h!=h){
-        n.x=x;n.y=y;n.w=w;n.h=h;
-        invalidate(c,id,false);
-    }
-    n.layoutDirty=false;
-    return true;
+    return c.Arrange(id,x,y,w,h);
 }
 
 // Record one view at a time into a spare command list. Old commands remain
@@ -151,35 +205,17 @@ pub fn record(c:Cache,id:int64)->bool{
     return true;
 }
 
-fn emit(c:Cache,id:int64,kind:string,x:int64,y:int64,w:int64,h:int64,text:string,color:int64,bg:int64)->bool{
-    if(id==0 || c.recording!=id){return false;}
-    if(w<0 || h<0){c.recording=0;return false;}
-    if(c.written==c.scratch.Len()){
-        c.scratch.Push(new Command{kind:"",x:0,y:0,w:0,h:0,text:"",color:0,bg:0});
-    }
-    let item=c.scratch.Get(c.written);
-    item.kind=kind;item.x=x;item.y=y;item.w=w;item.h=h;
-    item.text=text;item.color=color;item.bg=bg;
-    c.written+=1;
-    return true;
-}
-
 pub fn box(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{
-    return emit(c,id,"box",x,y,w,h,"",color,0);
+    return c.Emit(id,"box",x,y,w,h,"",color,0);
 }
 
 pub fn label(c:Cache,id:int64,x:int64,y:int64,w:int64,text:string,fg:int64,bg:int64)->bool{
-    return emit(c,id,"label",x,y,w,0,text,fg,bg);
+    return c.Emit(id,"label",x,y,w,0,text,fg,bg);
 }
 
 // Replay only [0,count). Never retain a command reference across commits.
 pub fn commit(c:Cache,id:int64)->bool{
-    if(id==0 || c.recording!=id){return false;}
-    let n=node(c,id);
-    let previous=n.commands;
-    n.commands=c.scratch;n.count=c.written;c.scratch=previous;
-    n.paintDirty=false;c.dirty-=1;c.recording=0;
-    return true;
+    return c.Commit(id);
 }
 
 fn release_text(commands:List<Command>){
@@ -191,8 +227,12 @@ fn release_text(commands:List<Command>){
 // frame even for an empty replacement so the host can erase old content.
 pub fn clear(c:Cache){
     var i:int64=0;
-    while(i<c.size){release_text(c.nodes.Get(i as int32).commands);i+=1;}
-    release_text(c.scratch);
+    while(i<c.size){
+        let slot=c.nodes.Get(i as int32).buffer;
+        release_text(c.buffers.Get(slot).commands);
+        i+=1;
+    }
+    release_text(c.buffers.Get(c.scratch).commands);
     c.recording=0;c.written=0;c.base+=c.size;c.size=0;c.dirty=0;
     request(c);
 }

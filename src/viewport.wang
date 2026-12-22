@@ -81,55 +81,77 @@ fn scope()->Scope{
     return new Scope{x:0,y:0,saveX:0,saveY:0,left:0,top:0,right:0,bottom:0,
         l:0,t:0,r:0,b:0,active:false};
 }
-pub class Stack {frames:List<Scope>;depth:int32;}
+pub class Stack {
+    frames:List<Scope>;depth:int32;
+
+    fn Enter(ox:int64,oy:int64){
+        self.depth+=1;
+        if(self.depth==self.frames.Len()){self.frames.Push(scope());}
+        let p=self.frames.Get(self.depth);p.saveX=ox;p.saveY=oy;
+    }
+
+    fn Reset(w:int64,h:int64){
+        self.depth=0;
+        let p=self.frames.Get(self.depth);
+        p.active=false;p.left=0;p.top=0;p.right=w;p.bottom=h;
+        p.l=0;p.t=0;p.r=w;p.b=h;
+    }
+
+    fn Crop(x:int64,y:int64,w:int64,h:int64){
+        let p=self.frames.Get(self.depth);
+        p.active=self.depth>0 || w!=0;
+        p.l=p.left;p.t=p.top;p.r=p.right;p.b=p.bottom;
+        if(w!=0){
+            p.l=Math.Imax(p.l,x);p.t=Math.Imax(p.t,y);
+            p.r=Math.Imin(p.r,x+w);p.b=Math.Imin(p.b,y+h);
+        }
+    }
+
+    fn Push(a:Scroll,ox:int64,oy:int64,x:int64,y:int64){
+        let parent=self.frames.Get(self.depth);
+        self.Enter(ox,oy);
+        let p=self.frames.Get(self.depth);
+        p.x=ox+x-a.x;p.y=oy+y-a.y;
+        p.left=parent.l;p.top=parent.t;p.right=parent.r;p.bottom=parent.b;
+        if(a.modeX!="visible"){p.left=Math.Imax(p.left,ox+x);p.right=Math.Imin(p.right,ox+x+a.w);}
+        if(a.modeY!="visible"){p.top=Math.Imax(p.top,oy+y);p.bottom=Math.Imin(p.bottom,oy+y+a.h);}
+        crop(self,0,0,0,0);
+    }
+
+    fn Popup(ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
+        if(w<=0 || h<=0 || anchorH<0){return false;}
+        let root=self.frames.Get(0);
+        self.Enter(ox,oy);
+        let p=self.frames.Get(self.depth);
+        let below=oy+y+anchorH;
+        p.x=clamp(ox+x,root.right-w);
+        p.y=below;
+        if(below+h>root.bottom && oy+y>root.bottom-below){p.y=oy+y-h;}
+        p.y=clamp(p.y,root.bottom-h);
+        p.left=p.x;p.top=p.y;p.right=Math.Imin(p.x+w,root.right);p.bottom=Math.Imin(p.y+h,root.bottom);
+        crop(self,0,0,0,0);return true;
+    }
+}
 pub fn stack()->Stack{
     let s=new Stack{frames:List.New(),depth:0};
     s.frames.Push(scope());return s;
 }
-pub fn current(s:Stack)->Scope{return s.frames.Get(s.depth);}
+// Borrow s.frames.Get(s.depth) in the current scope. Entering or leaving
+// a view changes the active slot and never returns a borrowed Scope.
 pub fn reset(s:Stack,w:int64,h:int64){
-    s.depth=0;
-    let p=current(s);
-    p.active=false;p.left=0;p.top=0;p.right=w;p.bottom=h;
-    p.l=0;p.t=0;p.r=w;p.b=h;
+    s.Reset(w,h);
 }
 // Replacing a local clip can never widen the surrounding scope.
 pub fn crop(s:Stack,x:int64,y:int64,w:int64,h:int64){
-    let p=current(s);
-    p.active=s.depth>0 || w!=0;
-    p.l=p.left;p.t=p.top;p.r=p.right;p.b=p.bottom;
-    if(w!=0){
-        p.l=Math.Imax(p.l,x);p.t=Math.Imax(p.t,y);
-        p.r=Math.Imin(p.r,x+w);p.b=Math.Imin(p.b,y+h);
-    }
-}
-fn enter(s:Stack,ox:int64,oy:int64)->Scope{
-    s.depth+=1;
-    if(s.depth==s.frames.Len()){s.frames.Push(scope());}
-    let p=current(s);p.saveX=ox;p.saveY=oy;return p;
+    s.Crop(x,y,w,h);
 }
 pub fn push(s:Stack,a:Scroll,ox:int64,oy:int64,x:int64,y:int64){
-    let parent=current(s);
-    let p=enter(s,ox,oy);
-    p.x=ox+x-a.x;p.y=oy+y-a.y;
-    p.left=parent.l;p.top=parent.t;p.right=parent.r;p.bottom=parent.b;
-    if(a.modeX!="visible"){p.left=Math.Imax(p.left,ox+x);p.right=Math.Imin(p.right,ox+x+a.w);}
-    if(a.modeY!="visible"){p.top=Math.Imax(p.top,oy+y);p.bottom=Math.Imin(p.bottom,oy+y+a.h);}
-    crop(s,0,0,0,0);
+    s.Push(a,ox,oy,x,y);
 }
 // Place against the client area, escaping the anchor's ancestors. Call last
 // for topmost paint and hit order, using the same scroll origin as the anchor.
 pub fn popup(s:Stack,ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
-    if(w<=0 || h<=0 || anchorH<0){return false;}
-    let root=s.frames.Get(0);
-    let p=enter(s,ox,oy);
-    let below=oy+y+anchorH;
-    p.x=clamp(ox+x,root.right-w);
-    p.y=below;
-    if(below+h>root.bottom && oy+y>root.bottom-below){p.y=oy+y-h;}
-    p.y=clamp(p.y,root.bottom-h);
-    p.left=p.x;p.top=p.y;p.right=Math.Imin(p.x+w,root.right);p.bottom=Math.Imin(p.y+h,root.bottom);
-    crop(s,0,0,0,0);return true;
+    return s.Popup(ox,oy,x,y,anchorH,w,h);
 }
 pub fn pop(s:Stack)->bool{
     if(s.depth==0){return false;}

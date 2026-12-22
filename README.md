@@ -8,8 +8,16 @@
 
 ```toml
 [dependencies]
-gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.2.0" }
+gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.4.0" }
 ```
+
+### 从 v0.3.3 迁移
+
+- 用 `dock_index(tree,id)`、`cache_index(cache,id)`、`cache_buffer_index(cache,id)` 查询槽位。无效句柄返回 -1。跨结构变动保存句柄，下次访问时重新查槽。见 [停靠树](docs/dock.md)。
+- `tracks_append(axis,mode,value)` 代替创建再添加，返回的非负下标用于访问 `axis.items`。`tracks_append_detached` 复制解绑轨道的约束，失败返回 -1。缓存重放改为 `replay(window,cache,id)`。见 [布局和缓存](docs/components.md)。
+- 直接导入 viewport 的调用方可在当前作用域内读取 `stack.frames.Get(stack.depth)`。不要在出栈或复用后保存旧引用。
+
+macOS arm64 验证了 dock、retained、tracks、viewport、text_flow、package 和 source 的 VM 与 native 用例。此次修复了 8 个借用逃逸。单独执行 `wang check src/gui.wang` 仍会报告只读借用写入，当前工具链为 565 条，升级前同一工具链为 631 条。Windows 和 Linux 本次未复验。升级失败时将依赖声明与锁文件一起恢复至原版本。
 
 应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。每个窗口使用独立的 HWND、DC、WGL 上下文、命中区、字体纹理缓存和绘制队列。坐标统一使用物理像素。
 
@@ -59,7 +67,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 - `push_view(v,s,x,y,w,h,contentW,contentH,modeX,modeY)` 每轴允许 visible、hidden、auto、scroll。visible 继承外层裁剪，hidden 只裁剪，auto 溢出时显示滚动条，scroll 始终显示。滚动条覆盖视口内边缘。成功入栈后即使完全不可见也需 pop。无效参数返回 false，栈保持原状。
 - `scroll_to`、`reveal(s,x,y,w,h)` 支持跳转和焦点跟随。将 `s.restX/s.restY` 交给外层 scroll_by 即可继续滚动。拖动时给 `drag_thumb(s,vertical,start)` 传滑块起点相对轨道的像素值。滚动后重新布局。视口每轴最大 10⁹ px，内容最大 2⁶⁰ px，向 GPU 只提交可见附近的元素。
 - `clip` 只替换当前范围内的裁剪。宽为零恢复当前范围。命中与光标区域都受裁剪影响。用 `push_popup(v,x,y,anchorH,w,h)` 在锚点下方打开弹层，可自动翻转并限制在窗口内。弹层应最后画，成功后以 `pop_view` 恢复。手工构造 Ui 时新增字段 `views:vp.stack()`，见 tests/headless.wang。
-- Git 用户只需 `import gui;`。文档中 tracks、virtual_list、text_flow、events、retained 的函数分别加 `tracks_`、`rows_`、`text_`、`events_`、`cache_` 前缀，参数顺序相同。例如 `gui.rows_uniform(1000000,48)`。需要呈现时用 `gui.replay(v,gui.cache_node(c,id))` 重放。缓存跳过未变更的布局和绘制命令构建，WGL 仍提交完整帧。
+- Git 用户只需 `import gui;`。文档中 tracks、virtual_list、text_flow、events、retained 的函数分别加 `tracks_`、`rows_`、`text_`、`events_`、`cache_` 前缀，参数顺序相同。例如 `gui.rows_uniform(1000000,48)`。需要呈现时用 `gui.replay(v,c,id)` 重放。缓存跳过未变更的布局和绘制命令构建，WGL 仍提交完整帧。
 
 ## 独立验证
 

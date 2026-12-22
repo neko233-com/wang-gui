@@ -141,8 +141,8 @@ fn main(){
     Assert(dk.group(nested,11)!=dk.group(nested,21));
     AssertEq(dk.root(nested,3),0);
     Assert(dk.layout(nested,2,b.width,b.height));
-    let left=dk.node(nested,dk.group(nested,11));
-    let right=dk.node(nested,dk.group(nested,21));
+    let left=nested.nodes.Get(dk.index(nested,dk.group(nested,11)));
+    let right=nested.nodes.Get(dk.index(nested,dk.group(nested,21)));
     Assert(left.x==0 && left.w>0 && left.x+left.w+nested.gap==right.x);
     AssertEq(right.x+right.w,b.width);
 

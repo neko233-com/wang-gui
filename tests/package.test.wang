@@ -17,8 +17,8 @@ fn dock_roundtrip_through_package(){
 @Test
 fn composed_view_uses_only_the_package_entry(){
     let a=gui.tracks_axis(4);
-    Assert(gui.tracks_add(a,gui.tracks_track("px",80)));
-    Assert(gui.tracks_add(a,gui.tracks_track("fr",1)));
+    AssertEq(gui.tracks_append(a,"px",80),0);
+    AssertEq(gui.tracks_append(a,"fr",1),1);
     Assert(gui.tracks_layout(a,0,200));
     let pane=a.items.Get(1);
     let rows=gui.rows_variable(1000000,20);
@@ -42,5 +42,5 @@ fn composed_view_uses_only_the_package_entry(){
     Assert(gui.cache_label(cache,id,0,0,pane.size,gui.text_line_text(text,0),0xffffff,0));
     Assert(gui.cache_commit(cache,id));
     Assert(!gui.cache_finish(cache));
-    AssertEq(gui.cache_node(cache,id).commands.Get(0).text,"Item …");
+    AssertEq(cache.buffers.Get(gui.cache_buffer_index(cache,id)).commands.Get(0).text,"Item …");
 }

@@ -107,6 +107,24 @@ fn narrow_cells_make_progress_and_reuse_storage(){
 }
 
 @Test
+fn reused_lines_reflect_new_wrap_and_hidden_paragraphs(){
+    let f=tf.create();
+    Assert(tf.append(f,"A",4));Assert(tf.append(f,"B",4));
+    Assert(tf.append(f,"\n",0));Assert(tf.append(f,"C",4));
+    Assert(tf.layout(f,8,0,"cluster","clip",2));
+    let first=f.lines.Get(0);
+    let second=f.lines.Get(1);
+    AssertEq(tf.line_text(f,0),"AB");AssertEq(tf.line_text(f,1),"C");
+    Assert(tf.layout(f,6,1,"cluster","end",2));
+    Assert(first.marked);AssertEq(first.last,f.length);
+    AssertEq(first.width,6);AssertEq(tf.line_text(f,0),"A…");
+    Assert(tf.layout(f,4,0,"cluster","clip",2));
+    Assert(!first.marked);AssertEq(first.width,4);
+    AssertEq(second.first,1);AssertEq(tf.line_text(f,1),"B");
+    AssertEq(second.display,"B");AssertEq(tf.line_text(f,2),"C");
+}
+
+@Test
 fn cached_layout_invalidates_on_append_resize_marker_and_clear(){
     let f=sample();
     Assert(tf.layout(f,28,1,"none","end",4));

@@ -14,6 +14,24 @@ pub class Track {
 pub class Axis {
     items:List<Track>; gap:int64; align:string; reverse:bool;
     used:int64; overflow:int64; error:string;
+
+    fn Append(mode:string,value:int64)->int32{
+        let i=self.items.Len();
+        if(i>=4096){self.error="Too many tracks";return -1;}
+        self.items.Push(track(mode,value));
+        self.error="";
+        return i;
+    }
+
+    fn AppendDetached(t:Track)->int32{
+        if(t.attached){self.error="Track already attached";return -1;}
+        let i=self.Append(t.mode,t.value);
+        if(i>=0){
+            let item=self.items.Get(i);
+            item.min=t.min;item.max=t.max;item.grow=t.grow;item.shrink=t.shrink;item.hidden=t.hidden;
+        }
+        return i;
+    }
 }
 
 pub fn axis(gap:int64)->Axis{
@@ -23,19 +41,24 @@ pub fn axis(gap:int64)->Axis{
 
 // px and content take a pixel value (the host supplies intrinsic measurement).
 // fr uses value as the growth weight. Other tracks only flex when requested.
-pub fn track(mode:string,value:int64)->Track{
+fn track(mode:string,value:int64)->Track{
     return new Track{mode:mode,value:value,min:0,max:1000000000,
-        grow:0,shrink:0,hidden:false,pos:0,size:0,attached:false,
+        grow:0,shrink:0,hidden:false,pos:0,size:0,attached:true,
         base:0,weight:0,low:0,high:0,share:0,request:0};
 }
 
 fn fail(a:Axis,message:string)->bool{a.error=message;return false;}
 
-pub fn add(a:Axis,t:Track)->bool{
-    if(t.attached){return fail(a,"Track already attached");}
-    if(a.items.Len()>=4096){return fail(a,"Too many tracks");}
-    a.items.Push(t);t.attached=true;a.error="";
-    return true;
+// The axis owns every track. Borrow a.items.Get(i) locally for constraints
+// and live layout results. Indices are stable until clear. Failure returns -1.
+pub fn append(a:Axis,mode:string,value:int64)->int32{
+    return a.Append(mode,value);
+}
+
+// A detached track's layout constraints may be reused on another axis.
+// Its solver state and geometry remain local to the original object.
+pub fn append_detached(a:Axis,t:Track)->int32{
+    return a.AppendDetached(t);
 }
 
 pub fn clear(a:Axis){

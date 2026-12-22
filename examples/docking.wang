@@ -19,6 +19,11 @@ pub class Studio {
     tree:dk.Tree; windows:List<Frame>; drag:gui.DockDrag;
     source:int64; split:int64; ratio:int64; dx:int64; dy:int64;
     region:int64; cursor:int64;
+
+    fn RestoreRatio(){
+        let slot=dk.index(self.tree,self.split);
+        if(slot>=0){self.tree.nodes.Get(slot).ratio=self.ratio;}
+    }
 }
 
 fn tab_name(panel:int64)->string{
@@ -48,10 +53,10 @@ pub fn workspace()->Studio{
     Assert(dk.move(t,4,2,"bottom",false));
     Assert(dk.move(t,5,4,"center",false));
     Assert(dk.select(t,4));
-    let outer=dk.node(t,dk.root(t,1));
-    let inner=dk.node(t,outer.second);
+    let outer=t.nodes.Get(dk.index(t,dk.root(t,1)));
+    let inner=t.nodes.Get(dk.index(t,outer.second));
     outer.ratio=2000;inner.ratio=7350;
-    dk.node(t,inner.first).ratio=6850;
+    t.nodes.Get(dk.index(t,inner.first)).ratio=6850;
     let s=new Studio{tree:t,windows:List.New(),drag:gui.dock_drag(),
         source:0,split:0,ratio:0,dx:0,dy:0,region:2,cursor:143};
     s.windows.Push(new Frame{id:1,v:gui.window("Terrain Studio - Wang GUI",1360,840)});
@@ -270,7 +275,7 @@ fn paint_split(v:gui.Ui,s:Studio,n:dk.Node){
 fn reorder_slot(s:Studio)->int64{
     let d=s.drag;
     if(d.window!=s.source || d.whole){return -1;}
-    let n=dk.node(s.tree,dk.group(s.tree,d.panel));
+    let n=s.tree.nodes.Get(dk.index(s.tree,dk.group(s.tree,d.panel)));
     if(d.x<n.x || d.x>=n.x+n.w || d.y<n.y || d.y>=n.y+Math.Imin(n.h,HEADER)){return -1;}
     return Math.Imin((d.x-n.x)/tab_width(n),n.tabs.Len()-1);
 }
@@ -278,7 +283,7 @@ fn preview(v:gui.Ui,s:Studio){
     let t=s.tree;
     let slot=reorder_slot(s);
     if(slot>=0){
-        let n=dk.node(t,dk.group(t,s.drag.panel));
+        let n=t.nodes.Get(dk.index(t,dk.group(t,s.drag.panel)));
         gui.box(v,n.x+slot*tab_width(n),n.y+HEADER-3,tab_width(n),3,PEACH);
         return;
     }
@@ -346,7 +351,7 @@ fn press(s:Studio,f:Frame){
     let split=dk.splitter(t,f.id,x,y);
     if(split!=0){
         if(gui.capture_pointer(v)){
-            let n=dk.node(t,split);
+            let n=t.nodes.Get(dk.index(t,split));
             s.split=split;s.source=f.id;s.ratio=n.ratio;
             s.dx=n.sx+n.sw/2-x;s.dy=n.sy+n.sh/2-y;
         }
@@ -377,7 +382,7 @@ fn cancel(s:Studio){
         let f=s.windows.Get(i);
         if(s.source==f.id){
             if(s.split!=0){
-                dk.node(s.tree,s.split).ratio=s.ratio;
+                s.RestoreRatio();
                 gui.release_pointer(f.v);
             }else{gui.drag_cancel(s.drag,f.v);}
             break;
@@ -465,7 +470,7 @@ fn retire_empty(s:Studio){
         if(dk.root(s.tree,f.id)==0){
             gui.shutdown(f.v);
             let last=s.windows.Len()-1;
-            if(i!=last){s.windows.Set(i,s.windows.Get(last));}
+            if(i!=last){s.windows.Swap(i,last);}
             s.windows.Pop();
         }
         i-=1;

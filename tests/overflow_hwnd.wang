@@ -23,7 +23,7 @@ fn main(){
         gui.begin(v);gui.box(v,0,0,v.width,v.height,0x10161d);
         gui.origin(v,10,20);
         Assert(gui.push_view(v,a,30,30,200,160,300,300,"hidden","auto"));
-        gui.replay(v,rt.node(c,id));
+        Assert(gui.replay(v,c,id));
         Assert(gui.push_view(v,b,120,90,140,90,140,90,"hidden","hidden"));
         gui.box(v,0,0,140,90,0x9757d9);
         gui.hit(v,"row",0,0,140,90);

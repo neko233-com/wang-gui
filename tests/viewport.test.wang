@@ -46,10 +46,10 @@ fn nested_axis_scissors_match_pick_and_resize_bounds(){
     vp.reset(stack,800,600);
     Assert(vp.configure(s,100,80,100,150,"hidden","auto"));
     vp.seek(s,0,20);vp.push(stack,s,5,7,20,30);
-    let a=vp.current(stack);AssertEq(a.x,25);AssertEq(a.y,17);
+    let a=stack.frames.Get(stack.depth);AssertEq(a.x,25);AssertEq(a.y,17);
     Assert(vp.configure(s,20,20,150,150,"visible","hidden"));
     vp.push(stack,s,a.x,a.y,70,30);
-    let b=vp.current(stack);gui.origin(v,b.x,b.y);
+    let b=stack.frames.Get(stack.depth);gui.origin(v,b.x,b.y);
     gui.hit(v,"partial",-80,-10,150,20);
     gui.hit(v,"gone",31,0,50,20);
     gui.resize_zone(v,20,0,80,30,false);
@@ -60,7 +60,7 @@ fn nested_axis_scissors_match_pick_and_resize_bounds(){
     vp.crop(stack,0,0,10,10);gui.hit(v,"empty",0,0,20,20);
     AssertEq(v.hits.Len(),1);
     vp.crop(stack,0,0,0,0);AssertEq(b.l,25);AssertEq(b.r,125);
-    Assert(vp.pop(stack));AssertEq(vp.current(stack).t,37);
+    Assert(vp.pop(stack));AssertEq(stack.frames.Get(stack.depth).t,37);
     Assert(vp.pop(stack));Assert(!vp.pop(stack));
 }
 @Test
@@ -68,11 +68,11 @@ fn popup_escapes_and_restores_parent_clip(){
     let s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
     Assert(!vp.popup(s,420,200,30,25,10,0,20));
     Assert(vp.popup(s,420,200,30,25,10,120,100));
-    let p=vp.current(s);
+    let p=s.frames.Get(s.depth);
     AssertEq(p.x,380);AssertEq(p.y,125);AssertEq(p.r,500);
-    Assert(vp.pop(s));AssertEq(vp.current(s).r,460);
+    Assert(vp.pop(s));AssertEq(s.frames.Get(s.depth).r,460);
     Assert(vp.popup(s,0,0,0,0,10,600,600));
-    AssertEq(vp.current(s).r,500);AssertEq(vp.current(s).b,300);
-    vp.reset(s,100,200);AssertEq(s.depth,0);Assert(!vp.current(s).active);
+    AssertEq(s.frames.Get(s.depth).r,500);AssertEq(s.frames.Get(s.depth).b,300);
+    vp.reset(s,100,200);AssertEq(s.depth,0);Assert(!s.frames.Get(s.depth).active);
     AssertEq(s.frames.Len(),2);
 }

@@ -4,22 +4,19 @@ import "../src/tracks.wang" as tr;
 @Test
 fn mixed_tracks_can_be_composed_in_two_axes(){
     let columns=tr.axis(4);
-    let icon=tr.track("px",20);
-    let title=tr.track("content",48);
-    let value=tr.track("percent",2500);
-    let detail=tr.track("fr",1);
-    let actions=tr.track("fr",2);
-    Assert(tr.add(columns,icon));Assert(tr.add(columns,title));Assert(tr.add(columns,value));
-    Assert(tr.add(columns,detail));Assert(tr.add(columns,actions));
+    let icon=columns.items.Get(tr.append(columns,"px",20));
+    let title=columns.items.Get(tr.append(columns,"content",48));
+    let value=columns.items.Get(tr.append(columns,"percent",2500));
+    let detail=columns.items.Get(tr.append(columns,"fr",1));
+    let actions=columns.items.Get(tr.append(columns,"fr",2));
     Assert(tr.layout(columns,10,216));
     AssertEq(title.pos,34);AssertEq(value.pos,86);AssertEq(value.size,50);
     AssertEq(detail.pos,140);AssertEq(detail.size,27);
     AssertEq(actions.pos,171);AssertEq(actions.size,55);
     AssertEq(columns.used,216);AssertEq(columns.overflow,0);
     let rows=tr.axis(6);
-    let header=tr.track("content",30);
-    let body=tr.track("fr",1);
-    Assert(tr.add(rows,header));Assert(tr.add(rows,body));
+    let header=rows.items.Get(tr.append(rows,"content",30));
+    let body=rows.items.Get(tr.append(rows,"fr",1));
     Assert(tr.layout(rows,20,100));
     AssertEq(body.pos,56);AssertEq(body.size,64);
     title.value=30;
@@ -30,10 +27,9 @@ fn mixed_tracks_can_be_composed_in_two_axes(){
 @Test
 fn fractional_bounds_redistribute_both_ways(){
     let a=tr.axis(0);
-    let one=tr.track("fr",1);
-    let two=tr.track("fr",1);
-    let three=tr.track("fr",1);
-    Assert(tr.add(a,one));Assert(tr.add(a,two));Assert(tr.add(a,three));
+    let one=a.items.Get(tr.append(a,"fr",1));
+    let two=a.items.Get(tr.append(a,"fr",1));
+    let three=a.items.Get(tr.append(a,"fr",1));
     one.min=20;two.max=80;
     Assert(tr.layout(a,0,120));
     AssertEq(one.size,40);AssertEq(two.size,40);AssertEq(three.size,40);
@@ -52,9 +48,8 @@ fn fractional_bounds_redistribute_both_ways(){
 @Test
 fn grow_shrink_freeze_and_report_unresolved_overflow(){
     let a=tr.axis(5);
-    let x=tr.track("content",30);x.min=25;x.max=50;x.shrink=1;x.grow=1;
-    let y=tr.track("px",40);y.min=20;y.max=100;y.shrink=1;y.grow=3;
-    Assert(tr.add(a,x));Assert(tr.add(a,y));
+    let x=a.items.Get(tr.append(a,"content",30));x.min=25;x.max=50;x.shrink=1;x.grow=1;
+    let y=a.items.Get(tr.append(a,"px",40));y.min=20;y.max=100;y.shrink=1;y.grow=3;
     Assert(tr.layout(a,0,115));AssertEq(x.size,40);AssertEq(y.size,70);
     Assert(tr.layout(a,0,200));AssertEq(a.used,155);
     AssertEq(x.size,50);AssertEq(y.size,100);
@@ -68,8 +63,7 @@ fn grow_shrink_freeze_and_report_unresolved_overflow(){
 @Test
 fn align_mirror_and_hide_preserve_slots(){
     let a=tr.axis(4);
-    let x=tr.track("px",10);let y=tr.track("px",10);let z=tr.track("px",10);
-    Assert(tr.add(a,x));Assert(tr.add(a,y));Assert(tr.add(a,z));
+    let x=a.items.Get(tr.append(a,"px",10));let y=a.items.Get(tr.append(a,"px",10));let z=a.items.Get(tr.append(a,"px",10));
     a.align="space-between";
     Assert(tr.layout(a,5,62));AssertEq(x.pos,5);AssertEq(y.pos,31);AssertEq(z.pos,57);
     a.align="space-around";
@@ -88,8 +82,9 @@ fn align_mirror_and_hide_preserve_slots(){
 @Test
 fn failed_layout_preserves_geometry_and_clear_detaches(){
     let a=tr.axis(0);let b=tr.axis(1);
-    let x=tr.track("px",20);let y=tr.track("fr",1);
-    Assert(tr.add(a,x));Assert(!tr.add(a,x));Assert(!tr.add(b,x));Assert(tr.add(a,y));
+    let x=a.items.Get(tr.append(a,"px",20));let y=a.items.Get(tr.append(a,"fr",1));
+    AssertEq(tr.append_detached(a,x),-1);AssertEq(tr.append_detached(b,x),-1);
+    AssertEq(a.items.Len(),2);AssertEq(b.items.Len(),0);
     Assert(tr.layout(a,2,100));
     x.value=90;y.value=0;
     Assert(!tr.layout(a,0,10));Assert(a.error!="");
@@ -98,5 +93,18 @@ fn failed_layout_preserves_geometry_and_clear_detaches(){
     y.max=40;a.align="invalid";Assert(!tr.layout(a,0,10));
     a.align="start";Assert(!tr.layout(a,0,-1));
     tr.clear(a);AssertEq(x.size,0);AssertEq(y.pos,0);
-    Assert(tr.layout(a,0,0));Assert(tr.add(b,x));
+    Assert(tr.layout(a,0,0));AssertEq(tr.append_detached(b,x),0);
+    Assert(tr.layout(b,3,100));AssertEq(b.items.Get(0).size,90);
+    AssertEq(x.size,0);Assert(!x.attached);Assert(b.items.Get(0).attached);
+}
+
+@Test
+fn track_limit_preserves_slots(){
+    let a=tr.axis(0);
+    var i:int32=0;
+    while(i<4096){AssertEq(tr.append(a,"px",1),i);i+=1;}
+    AssertEq(tr.append(a,"px",2),-1);AssertEq(a.items.Len(),4096);
+    AssertEq(a.error,"Too many tracks");
+    tr.clear(a);
+    AssertEq(tr.append(a,"px",3),0);AssertEq(a.error,"");
 }
