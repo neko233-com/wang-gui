@@ -1,0 +1,34 @@
+import os;
+import "../src/dx12_host.wang" as dx;
+@version("1")
+
+@Test
+fn dx12_rejects_glsl_without_fallback() {
+    Assert(!dx.supports_glsl());
+}
+
+@Test
+fn dx12_offscreen_and_lifecycle_contract() {
+    if (os.platform() == "windows") {
+        let win = dx.new_offscreen(64, 64);
+        Assert(dx.valid(win));
+        Assert(dx.device_name(win).Len() > 0);
+        dx.begin(win, 0x101828);
+        dx.rgba(win, 8, 8, 32, 32, 1.0, 0.0, 0.0, 1.0);
+        dx.end(win);
+        let p = dx.read_bgra(win);
+        Assert(!Ptr.IsNull(p));
+        // BGRA little-endian at center of the red quad (x=20, y=20).
+        let off = (20 * 64 + 20) * 4;
+        AssertEq(Ptr.LoadU8(Ptr.Add(p, off)) as int64, 0);
+        AssertEq(Ptr.LoadU8(Ptr.Add(p, off + 1)) as int64, 0);
+        Assert(Ptr.LoadU8(Ptr.Add(p, off + 2)) as int64 >= 253);
+        AssertEq(Ptr.LoadU8(Ptr.Add(p, off + 3)) as int64, 255);
+        dx.free_pixels(p);
+        dx.close(win);
+    } else {
+        let win = dx.new_offscreen(64, 64);
+        Assert(!dx.valid(win));
+        dx.close(win);
+    }
+}

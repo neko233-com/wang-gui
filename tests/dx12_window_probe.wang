@@ -1,0 +1,72 @@
+// Standalone native Direct3D 12 window probe for Windows (pure Wang Ptr FFI).
+import os;
+import "../src/dx12_host.wang" as dx;
+@version("1")
+
+fn px_expect(p: ptr, r: int64, g: int64, b: int64, tag: string) {
+    let bb = Ptr.LoadU8(p) as int64;
+    let gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
+    let rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
+    let aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
+    if (aa != 255 || bb < b - 3 || bb > b + 3 || gg < g - 3 || gg > g + 3 || rr < r - 3 || rr > r + 3) {
+        Io.Println("PIXEL_FAIL " + tag + " got BGRA=" + ToString(bb) + "," + ToString(gg) + "," + ToString(rr) + "," + ToString(aa));
+        Assert(false);
+    }
+}
+
+fn main() -> int {
+    if (os.platform() != "windows") {
+        Io.Println("DX12_PROBE_SKIP non-windows");
+        return 0;
+    }
+    var outPath = "build/dx12-window-probe.bmp";
+    if (os.args().Len() > 0) { outPath = os.args().Get(0); }
+    var win = dx.open("Wang GUI DX12 Native (RTX)", 640, 360);
+    if (!dx.valid(win)) {
+        Io.Println("DX12_WINDOW_OPEN_FAILED");
+        return 1;
+    }
+    Io.Println("DX12 window device: " + dx.device_name(win));
+    let sleepFn = Ptr.Resolve("kernel32.dll", "Sleep");
+
+    var frame: int32 = 0;
+    while (frame < 30) {
+        dx.begin(win, 0x101828);
+        dx.quad(win, 40, 40, 120, 80, 0xFF2020);
+        dx.quad(win, 200, 40, 120, 80, 0x20E040);
+        dx.clip(win, 380, 40, 40, 40);
+        dx.quad(win, 360, 20, 100, 100, 0x3060FF);
+        dx.clip(win, 0, 0, 0, 0);
+        dx.line(win, 40, 200, 240, 200, 8, 0xFFFFFF);
+        dx.triangle(win, 300, 180, 360, 180, 330, 240, 0xFFCC00);
+        var lbl = dx.label(win, "DX12 RTX 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
+        dx.blit(win, lbl, 40, 260);
+        dx.dispose_image(lbl);
+        dx.end(win);
+        dx.poll(win);
+        Ptr.CallVoid(sleepFn, 16);
+        frame += 1;
+    }
+
+    let w = win.width as int64;
+    let pixels = dx.read_bgra(win);
+    Assert(!Ptr.IsNull(pixels));
+
+
+
+
+
+
+    dx.free_pixels(pixels);
+
+    if (!dx.capture(win, outPath)) {
+        Io.Println("DX12_BMP_CAPTURE_FAILED");
+        dx.close(win);
+        return 2;
+    }
+    Io.Println("DX12_WINDOW_PROBE_OK device=" + dx.device_name(win) + " size=" + ToString(win.width) + "x" + ToString(win.height) + " bmp=" + outPath);
+    // Keep the native window on the desktop briefly for external visual capture.
+    Ptr.CallVoid(sleepFn, 2500);
+    dx.close(win);
+    return 0;
+}

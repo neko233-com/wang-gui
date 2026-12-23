@@ -298,8 +298,8 @@ pub fn new_offscreen(w:int64,h:int64)->MetalHost{
 
 pub fn open(title:string,w:int64,h:int64)->MetalHost{
     var win=m_empty_host(w,h);
-    m_appkit("NSApplicationMain");
     if(os.platform()!="macos" || w<=0 || h<=0){return win;}
+    m_appkit("NSApplicationMain");
     let pool=m_pool_push();
     let nsapp=Ptr.CallPtr(m_msg(),m_class("NSApplication"),m_sel("sharedApplication"));
     Ptr.CallI64(m_msg(),nsapp,m_sel("setActivationPolicy:"),0);
@@ -812,8 +812,9 @@ pub fn poll(win:MetalHost){
 pub fn close(win:MetalHost){
     if(win.closed){return;}
     win.closed=true;
-    let pool=m_pool_push();
     if(!Ptr.IsNull(win.verts)){Ptr.Free(win.verts);win.verts=Ptr.Null();}
+    if(os.platform()!="macos"){return;}
+    let pool=m_pool_push();
     if(!Ptr.IsNull(win.offTex)){Ptr.CallVoid(m_msg(),win.offTex,m_sel("release"));win.offTex=Ptr.Null();}
     if(!Ptr.IsNull(win.vbuf)){Ptr.CallVoid(m_msg(),win.vbuf,m_sel("release"));win.vbuf=Ptr.Null();}
     if(!Ptr.IsNull(win.font)){Ptr.CallVoid(m_cf("CFRelease"),win.font);win.font=Ptr.Null();}

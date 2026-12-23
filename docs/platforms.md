@@ -61,4 +61,14 @@ Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bri
   - `tests/metal_window_probe.wang`: real 640x360 NSWindow + CAMetalLayer renders 60 frames, 6 pixel readback assertions pass, BMP readback written (`METAL_WINDOW_PROBE_OK device=Apple M4`).
   - Full `wang test tests` and `wang test tests --native` both pass 58/58.
 - Note: automated OS-level window screenshot via `screencapture` on the build host is blocked by Screen Recording (TCC) permission for the shell session; pixel verification uses Metal GPU readback (`getBytes:bytesPerRow:...`) and drawable presentation.
-- DX12 native backend (`src/dx12_host.wang`) is not implemented in this commit; Windows host remains `src/windows.wang` (Win32/WGL) until verified on Windows GPU hardware.
+## Native DX12 host (`src/dx12_host.wang`, Windows x64)
+
+Pure Wang Direct3D 12 backend (`import os;` + `Ptr` FFI + GDI text rasterization only; zero C/Rust/`extern` bridge, no OpenGL or software rendering fallback).
+- API: `Dx12Host` / `Dx12Image` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label`, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize, `close`, `dispose_image`). `supports_glsl()` returns `false` (`supports_dxil()` capability marker for native pipeline).
+- Render path: root-signature 32-bit constants (`b0`, 16 DWORDs) + pixel-shader SRV descriptor table (`t0`) in a shader-visible `CBV_SRV_UAV` heap; separate solid / triangle / textured `D3D12_PIPELINE_STATE` objects (`D3D12_FILL_MODE_SOLID`, `CULL_MODE_NONE`, alpha blend); renders to an offscreen `B8G8R8A8_UNORM` texture and blits to the swap-chain back buffers (`FLIP_DISCARD`) with fence sync, or directly offscreen.
+- Lifetime safety: textures referenced by in-flight draw batches are `IUnknown::AddRef`-pinned into `refsToRelease` and released only after `end()` has waited on the submission fence (and at `begin`/`close`), so disposing or reusing images right after drawing never causes GPU use-after-free or TDR (`DEVICE_HUNG`).
+- Verified on Windows x64 (NVIDIA RTX GPU via D3D12 hardware adapter) with Wang compiler containing the MSVC `HOSTED_C_OPTIONS` / git config fixes, across all three execution modes:
+  - Pure AOT (`wang build-bin tests/dx12_window_probe.wang --no-plugins`): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - Hybrid AOT (`wang build-bin tests/dx12_window_probe.wang` with plugins): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - Interpreter (`wang run tests/dx12_window_probe.wang`): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - `tests/dx12_window_probe.wang` opens a real 640×360 window, renders 30 frames (solid quads, scissor-clipped quad, thick line, triangle, Latin+CJK `label` uploaded as SRV texture, `blit` + `dispose_image` before `end()` to stress lifetime pinning), checks 6 pixel assertions via `read_bgra`, and writes `build/dx12-window-probe.bmp` (`921654` bytes).
