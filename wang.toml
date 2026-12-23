@@ -1,4 +1,4 @@
 [package]
 name = "wang-gui"
-version = "0.4.0"
+version = "0.5.0"
 entry = "src/gui.wang"

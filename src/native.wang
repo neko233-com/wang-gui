@@ -1,0 +1,209 @@
+// Cross-platform native window facade: Direct3D 12 on Windows, Metal on macOS.
+// Pure Wang orchestration; FFI lives exclusively in dx12_host.wang / metal_host.wang.
+import os;
+import "dx12_host.wang" as dx;
+import "metal_host.wang" as mt;
+
+pub class NativeImage {
+    d: List<dx.Dx12Image>;
+    m: List<mt.MetalImage>;
+    w: int64;
+    h: int64;
+}
+
+pub class NativeLabel {
+    key: string;
+    img: NativeImage;
+}
+
+fn empty_img() -> NativeImage {
+    let dl: List<dx.Dx12Image> = List.New();
+    let ml: List<mt.MetalImage> = List.New();
+    return new NativeImage { d: dl, m: ml, w: 0, h: 0 };
+}
+
+
+
+pub class NativeWindow {
+    d: dx.Dx12Host;
+    m: mt.MetalHost;
+    labels: List<NativeLabel>;
+    closed: bool;
+    width: int64;
+    height: int64;
+    code: int64;
+    input: string;
+    x: int64;
+    y: int64;
+    wheel: int64;
+    ctrl: bool;
+    shift: bool;
+    lbtn: bool;
+    rbtn: bool;
+    mbtn: bool;
+    changed: bool;
+    backend: string;
+
+    pub fn poll() {
+        self.code = 0; self.input = ""; self.wheel = 0; self.changed = false;
+        if (os.platform() == "windows") {
+            self.d.poll();
+            self.closed = self.d.closed; self.width = self.d.width; self.height = self.d.height;
+            self.code = self.d.code; self.input = self.d.input; self.x = self.d.x; self.y = self.d.y;
+            self.wheel = self.d.wheel; self.ctrl = self.d.ctrl; self.shift = self.d.shift;
+            self.lbtn = self.d.lbtn; self.rbtn = self.d.rbtn; self.mbtn = self.d.mbtn; self.changed = self.d.changed;
+        } else if (os.platform() == "macos") {
+            self.m.poll();
+            self.closed = self.m.closed; self.width = self.m.width; self.height = self.m.height;
+            self.code = self.m.code; self.input = self.m.input; self.x = self.m.x; self.y = self.m.y;
+            self.wheel = self.m.wheel; self.ctrl = self.m.ctrl; self.shift = self.m.shift;
+            self.lbtn = self.m.lbtn; self.rbtn = self.m.rbtn; self.mbtn = self.m.mbtn; self.changed = self.m.changed;
+        }
+    }
+
+    pub fn begin(clearRgb: int64) {
+        if (os.platform() == "windows") { self.d.begin(clearRgb); }
+        else if (os.platform() == "macos") { self.m.begin(clearRgb); }
+    }
+
+    pub fn end() {
+        if (os.platform() == "windows") { self.d.end(); }
+        else if (os.platform() == "macos") { self.m.end(); }
+    }
+
+    pub fn quad(x: int64, y: int64, w: int64, h: int64, rgb: int64) {
+        if (os.platform() == "windows") { self.d.quad(x, y, w, h, rgb); }
+        else if (os.platform() == "macos") { self.m.quad(x, y, w, h, rgb); }
+    }
+
+    pub fn rgba(x: int64, y: int64, w: int64, h: int64, r: float64, g: float64, b: float64, a: float64) {
+        if (os.platform() == "windows") { self.d.rgba(x, y, w, h, r, g, b, a); }
+        else if (os.platform() == "macos") { self.m.rgba(x, y, w, h, r, g, b, a); }
+    }
+
+    pub fn line(x0: int64, y0: int64, x1: int64, y1: int64, thickness: int64, rgb: int64) {
+        if (os.platform() == "windows") { self.d.line(x0, y0, x1, y1, thickness, rgb); }
+        else if (os.platform() == "macos") { self.m.line(x0, y0, x1, y1, thickness, rgb); }
+    }
+
+    pub fn triangle(x0: int64, y0: int64, x1: int64, y1: int64, x2: int64, y2: int64, rgb: int64) {
+        if (os.platform() == "windows") { self.d.triangle(x0, y0, x1, y1, x2, y2, rgb); }
+        else if (os.platform() == "macos") { self.m.triangle(x0, y0, x1, y1, x2, y2, rgb); }
+    }
+
+    pub fn clip(x: int64, y: int64, w: int64, h: int64) {
+        if (os.platform() == "windows") { self.d.clip(x, y, w, h); }
+        else if (os.platform() == "macos") { self.m.clip(x, y, w, h); }
+    }
+
+    pub fn from_bgra(p: ptr, w: int64, h: int64) -> NativeImage {
+        // Call before begin() on Direct3D 12 (upload resets the command list).
+        if (os.platform() == "windows") {
+            let im = self.d.image_from_bgra(p, w, h);
+            let dl: List<dx.Dx12Image> = List.New(); dl.Push(im);
+            return new NativeImage { d: dl, m: List.New(), w: im.w, h: im.h };
+        }
+        if (os.platform() == "macos") {
+            let im = self.m.image_from_bgra(p, w, h);
+            let ml: List<mt.MetalImage> = List.New(); ml.Push(im);
+            return new NativeImage { d: List.New(), m: ml, w: im.w, h: im.h };
+        }
+        return empty_img();
+    }
+
+    pub fn dispose_img(img: NativeImage) {
+        var i: int32 = 0;
+        while (i < img.d.Len()) { img.d.Get(i).dispose(); i += 1; }
+        i = 0;
+        while (i < img.m.Len()) { img.m.Get(i).dispose(); i += 1; }
+    }
+
+    pub fn blit(img: NativeImage, x: int64, y: int64) {
+        if (os.platform() == "windows") {
+            var i: int32 = 0;
+            while (i < img.d.Len()) { self.d.blit(img.d.Get(i), x, y); i += 1; }
+        } else if (os.platform() == "macos") {
+            var j: int32 = 0;
+            while (j < img.m.Len()) { self.m.blit(img.m.Get(j), x, y); j += 1; }
+        }
+    }
+
+    pub fn region(img: NativeImage, dx0: int64, dy0: int64, dw: int64, dh: int64, u0: float64, v0: float64, u1: float64, v1: float64) {
+        if (os.platform() == "windows") {
+            var i: int32 = 0;
+            while (i < img.d.Len()) { self.d.region(img.d.Get(i), dx0, dy0, dw, dh, u0, v0, u1, v1); i += 1; }
+        } else if (os.platform() == "macos") {
+            var j: int32 = 0;
+            while (j < img.m.Len()) { self.m.region(img.m.Get(j), dx0, dy0, dw, dh, u0, v0, u1, v1); j += 1; }
+        }
+    }
+
+    pub fn text(s: string, x: int64, y: int64, w: int64, fg: int64, bg: int64) {
+        if (s == "" || w <= 0) { return; }
+        let key = ToString(w) + "|" + ToString(fg) + "|" + ToString(bg) + "|" + s;
+        var i: int32 = 0;
+        while (i < self.labels.Len()) {
+            let c = self.labels.Get(i);
+            if (c.key == key) { self.blit(c.img, x, y); return; }
+            i += 1;
+        }
+        var im = empty_img();
+        if (os.platform() == "windows") {
+            let t = self.d.label(s, w, fg, bg);
+            let dl: List<dx.Dx12Image> = List.New(); dl.Push(t);
+            im = new NativeImage { d: dl, m: List.New(), w: t.w, h: t.h };
+        } else if (os.platform() == "macos") {
+            let t = self.m.label(s, w, fg, bg);
+            let ml: List<mt.MetalImage> = List.New(); ml.Push(t);
+            im = new NativeImage { d: List.New(), m: ml, w: t.w, h: t.h };
+        }
+        self.labels.Push(new NativeLabel { key: key, img: im });
+        self.blit(im, x, y);
+    }
+
+    pub fn device_name() -> string {
+        if (os.platform() == "windows") { return dx.device_name(self.d); }
+        if (os.platform() == "macos") { return mt.device_name(self.m); }
+        return "unsupported";
+    }
+
+    pub fn capture(file: string) -> bool {
+        if (os.platform() == "windows") { return dx.capture(self.d, file); }
+        if (os.platform() == "macos") { return mt.capture(self.m, file); }
+        return false;
+    }
+
+    pub fn close() {
+        var i: int32 = 0;
+        while (i < self.labels.Len()) {
+            let c = self.labels.Get(i);
+            self.dispose_img(c.img);
+            i += 1;
+        }
+        self.labels.Clear();
+        if (os.platform() == "windows") { self.d.close(); }
+        if (os.platform() == "macos") { self.m.close(); }
+        self.closed = true;
+    }
+}
+
+pub fn open_window(title: string, w: int64, h: int64) -> NativeWindow {
+    let labels: List<NativeLabel> = List.New();
+    var win = new NativeWindow {
+        d: dx.null_host(), m: mt.null_host(), labels: labels,
+        closed: false, width: w, height: h, code: 0, input: "", x: 0, y: 0,
+        wheel: 0, ctrl: false, shift: false, lbtn: false, rbtn: false, mbtn: false,
+        changed: false, backend: "",
+    };
+    if (os.platform() == "windows") {
+        win.d = dx.open(title, w, h);
+        win.backend = "dx12";
+    } else if (os.platform() == "macos") {
+        win.m = mt.open(title, w, h);
+        win.backend = "metal";
+    } else {
+        win.closed = true;
+        win.backend = "unsupported";
+    }
+    return win;
+}

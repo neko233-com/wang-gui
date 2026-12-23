@@ -68,6 +68,20 @@ fn d_iid(h:string)->ptr{
     return buf;
 }
 
+
+fn d_utf8_char(u:int64)->string{
+    let buf=Ptr.Alloc(8);
+    Ptr.StoreI32(buf,0);Ptr.StoreI32(Ptr.Add(buf,4),0);
+    var v:int32=u as int32;
+    if(u<128){v=u as int32;}
+    else if(u<2048){v=((u/64+192) + (u%64)*256) as int32;}
+    else{v=((u/4096+224) + ((u/64)%64)*256 + (u%64)*65536) as int32;}
+    Ptr.StoreI32(buf,v);
+    let out=Ptr.ReadCstr(buf);
+    Ptr.Free(buf);
+    return out;
+}
+
 fn d_hlsl_solid()->string{
     return r#"
 cbuffer CB : register(b0) { float4 p0; float4 p1; float4 col; float4 vsz; };
@@ -165,7 +179,7 @@ fn d_compile(entry:string,target:string,src:string,errOut:ptr)->ptr{
     return blob;
 }
 
-pub class Dx12Image { tex:ptr; w:int64; h:int64; device:ptr; srvGpu:int64; slot:int64; fn dispose() { if(!Ptr.IsNull(self.tex)){ d_rel(self.tex); self.tex=Ptr.Null(); } } }
+pub class Dx12Image { tex:ptr; w:int64; h:int64; device:ptr; srvGpu:int64; slot:int64; pub fn dispose() { if(!Ptr.IsNull(self.tex)){ d_rel(self.tex); self.tex=Ptr.Null(); } } }
 class Dx12Draw {
     kind:int64;
     x0:float64; y0:float64; x1:float64; y1:float64; x2:float64; y2:float64;
@@ -185,10 +199,11 @@ pub class Dx12Host {
     hwndOwner:ptr; factory:ptr;
     deviceLabel:string;
     width:int64; height:int64; closed:bool; changed:bool;
-    code:int64; input:string; x:int64; y:int64; wheel:int64; wheel_rem:int64; ctrl:bool;
+    code:int64; input:string; x:int64; y:int64; wheel:int64; wheel_rem:int64; ctrl:bool; shift:bool;
+    lbtn:bool; rbtn:bool; mbtn:bool; inStream:bool; nextStreamSrv:int64;
     draws:List<Dx12Draw>; refsToRelease:List<ptr>;
     clipOn:bool; clipX:int64; clipY:int64; clipW:int64; clipH:int64;
-fn d_init_root_sig()->bool{
+pub fn d_init_root_sig()->bool{
     let params=Ptr.Alloc(64);
     Ptr.StoreI32(Ptr.Add(params,0),1);
     Ptr.StoreI32(Ptr.Add(params,8),0);
@@ -624,9 +639,16 @@ fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
     self.d_submit_wait();
     d_rel(staging);
 
-    if(self.nextSrv>=1000){self.nextSrv=8;}
-    let slot=self.nextSrv;
-    self.nextSrv+=1;
+    var slot:int64=0;
+    if(self.inStream){
+        if(self.nextStreamSrv>=999 || self.nextStreamSrv<900){self.nextStreamSrv=900;}
+        slot=self.nextStreamSrv;
+        self.nextStreamSrv+=1;
+    }else{
+        if(self.nextSrv>=800){self.nextSrv=8;}
+        slot=self.nextSrv;
+        self.nextSrv+=1;
+    }
     let srvd=Ptr.Alloc(40);
     Ptr.StoreI32(srvd,87);
     Ptr.StoreI32(Ptr.Add(srvd,4),4);
@@ -697,7 +719,7 @@ fn png(path:string)->Dx12Image{
     return img;
 }
 
-fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
+pub fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
     var out=empty_image();
     if(!self.valid() || w<=0 || w>4096){return out;}
     let h:int64=24;
@@ -754,7 +776,7 @@ fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
     return out;
 }
 
-fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){
+pub fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){
     if(!self.valid() || w<=0 || h<=0){return;}
     var d=d_mkdraw(0);
     d.x0=x as float64;d.y0=y as float64;d.x1=w as float64;d.y1=h as float64;
@@ -763,14 +785,14 @@ fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64)
     self.draws.Push(d);
 }
 
-fn quad(x:int64,y:int64,w:int64,h:int64,rgb:int64){
+pub fn quad(x:int64,y:int64,w:int64,h:int64,rgb:int64){
     let r=(((rgb/65536)%256) as float64)/255.0;
     let g=(((rgb/256)%256) as float64)/255.0;
     let b=((rgb%256) as float64)/255.0;
     self.rgba(x,y,w,h,r,g,b,1.0);
 }
 
-fn begin(clearRgb:int64){
+pub fn begin(clearRgb:int64){
     if(!self.valid()){return;}
     var ri:int32=0;
     while(ri<self.refsToRelease.Len()){
@@ -783,7 +805,7 @@ fn begin(clearRgb:int64){
     self.quad(0,0,self.width,self.height,clearRgb);
 }
 
-fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
+pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
     if(!self.valid()){return;}
     var d=d_mkdraw(1);
     d.x0=x0 as float64;d.y0=y0 as float64;d.x1=x1 as float64;d.y1=y1 as float64;d.x2=x2 as float64;d.y2=y2 as float64;
@@ -795,7 +817,7 @@ fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
     self.draws.Push(d);
 }
 
-fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
+pub fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
     if(thickness<=0){return;}
     let dx=(x1-x0) as float64;
     let dy=(y1-y0) as float64;
@@ -811,12 +833,12 @@ fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
     self.triangle((cx0) as int64,(cy0) as int64,(bx) as int64,(by) as int64,(dx0) as int64,(dy0) as int64,rgb);
 }
 
-fn clip(x:int64,y:int64,w:int64,h:int64){
+pub fn clip(x:int64,y:int64,w:int64,h:int64){
     if(w==0 || h<=0){self.clipOn=false;return;}
     self.clipOn=true;self.clipX=x;self.clipY=y;self.clipW=w;self.clipH=h;
 }
 
-fn region(img:Dx12Image,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){
+pub fn region(img:Dx12Image,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){
     if(!self.valid() || Ptr.IsNull(img.tex) || img.device!=self.device || dw<=0 || dh<=0){return;}
     var d=d_mkdraw(2);
     d.x0=dx as float64;d.y0=dy as float64;d.x1=dw as float64;d.y1=dh as float64;
@@ -828,7 +850,7 @@ fn region(img:Dx12Image,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float6
     self.draws.Push(d);
 }
 
-fn blit(img:Dx12Image,x:int64,y:int64){
+pub fn blit(img:Dx12Image,x:int64,y:int64){
     if(Ptr.IsNull(img.tex)){return;}
     self.region(img,x,y,img.w,img.h,0.0,0.0,1.0,1.0);
 }
@@ -893,7 +915,7 @@ fn d_encode_pass(target:ptr,rtvHandle:int64,beforeState:int64,isOff:bool){
     if(!isOff){d_barrier(self.list,target,4,0);}
 }
 
-fn end(){
+pub fn end(){
     if(!self.valid()){return;}
     self.d_reset_list();
     self.d_encode_pass(self.offTex,self.cpuRtv,self.offState,true);
@@ -1006,14 +1028,24 @@ fn capture(file:string)->bool{
     return ok;
 }
 
-fn poll(){
+pub fn image_from_bgra(buf:ptr,w:int64,h:int64)->Dx12Image{
+    if(!self.valid() || Ptr.IsNull(buf) || w<=0 || h<=0){return empty_image();}
+    self.inStream=true;
+    let out=self.d_upload_tex(buf,w,h);
+    self.inStream=false;
+    return out;
+}
+
+pub fn poll(){
     if(!self.valid() || Ptr.IsNull(self.win)){return;}
-    self.code=0;self.wheel=0;self.input="";
+    self.code=0;self.wheel=0;self.input="";self.changed=false;
+    var ck=Ptr.CallI32(d_u("GetAsyncKeyState"),17)%65536;if(ck<0){ck+=65536;}self.ctrl=ck>=32768;
+    var sk=Ptr.CallI32(d_u("GetAsyncKeyState"),16)%65536;if(sk<0){sk+=65536;}self.shift=sk>=32768;
     if(Ptr.CallI32(d_u("IsWindow"),self.win)==0){self.closed=true;return;}
     let msg=Ptr.Alloc(64);
     let peek=d_u("PeekMessageW");
     var guard:int32=0;
-    while(guard<64){
+    while(guard<128){
         guard+=1;
         if(Ptr.CallI32(peek,msg,self.win,0,0,1)==0){break;}
         let kind=Ptr.LoadI32(Ptr.Add(msg,8));
@@ -1022,14 +1054,19 @@ fn poll(){
         }
         Ptr.CallI32(d_u("TranslateMessage"),msg);
         Ptr.CallI32(d_u("DispatchMessageW"),msg);
-        if(kind==513 || kind==516){
-            self.code=kind;
-            let lp=Ptr.LoadI32(Ptr.Add(msg,24));
-            self.x=lp%65536;if(self.x>32767){self.x-=65536;}
-            self.y=lp/65536;if(self.y>32767){self.y-=65536;}
-        }else if(kind==514 || kind==517){
-            self.code=kind;
-        }else if(kind==522){
+        if(kind==512 || kind==513 || kind==516 || kind==519){
+            let lp=Ptr.LoadI64(Ptr.Add(msg,24));
+            var mx=lp%65536;if(mx>32767){mx-=65536;}
+            var my=(lp/65536)%65536;if(my>32767){my-=65536;}
+            self.x=mx;self.y=my;
+        }
+        if(kind==513){self.lbtn=true;self.code=513;}
+        else if(kind==514){self.lbtn=false;if(self.code==0){self.code=514;}}
+        else if(kind==516){self.rbtn=true;self.code=516;}
+        else if(kind==517){self.rbtn=false;if(self.code==0){self.code=517;}}
+        else if(kind==519){self.mbtn=true;self.code=519;}
+        else if(kind==520){self.mbtn=false;if(self.code==0){self.code=520;}}
+        else if(kind==522){
             var delta=Ptr.LoadU8(Ptr.Add(msg,18))+256*Ptr.LoadU8(Ptr.Add(msg,19));
             if(delta>32767){delta-=65536;}
             self.wheel_rem+=delta;
@@ -1037,9 +1074,10 @@ fn poll(){
             self.wheel_rem-=self.wheel*120;
             self.code=522;
         }else if(kind==256){
-            let vk=Ptr.LoadI64(Ptr.Add(msg,16));
-            self.code=vk;
-            if(vk>=65 && vk<=90){self.input="";}
+            self.code=Ptr.LoadI64(Ptr.Add(msg,16));
+        }else if(kind==258){
+            let u=Ptr.LoadI64(Ptr.Add(msg,16));
+            if(u>=32 && !self.ctrl){self.input=self.input+d_utf8_char(u);}
         }
     }
     Ptr.Free(msg);
@@ -1060,7 +1098,7 @@ fn poll(){
     }
 }
 
-fn close(){
+pub fn close(){
     if(self.closed){return;}
     self.closed=true;
     if(os.platform()!="windows"){return;}
@@ -1106,7 +1144,7 @@ fn d_empty_host(w:int64,h:int64)->Dx12Host{
         offTex:Ptr.Null(),bb0:Ptr.Null(),bb1:Ptr.Null(),offState:4,
         psoColor:Ptr.Null(),psoTri:Ptr.Null(),psoTex:Ptr.Null(),rootSig:Ptr.Null(),readback:Ptr.Null(),readCap:0,nextSrv:8,
         hwndOwner:Ptr.Null(),factory:Ptr.Null(),deviceLabel:"",
-        width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_rem:0,ctrl:false,
+        width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_rem:0,ctrl:false,shift:false,lbtn:false,rbtn:false,mbtn:false,inStream:false,nextStreamSrv:900,
         draws:draws,refsToRelease:List.New(),clipOn:false,clipX:0,clipY:0,clipW:0,clipH:0};
 }
 
@@ -1241,6 +1279,8 @@ pub fn read_bgra(win:Dx12Host)->ptr{ return win.read_bgra(); }
 pub fn capture(win:Dx12Host,file:string)->bool{ return win.capture(file); }
 pub fn png(win:Dx12Host,path:string)->Dx12Image{ return win.png(path); }
 pub fn label(win:Dx12Host,s:string,w:int64,fg:int64,bg:int64)->Dx12Image{ return win.label(s,w,fg,bg); }
+pub fn null_host()->Dx12Host{ return d_empty_host(64,64); }
+
 pub fn poll(win:Dx12Host){ win.poll(); }
 pub fn close(win:Dx12Host){ win.close(); }
 pub fn dispose_image(img:Dx12Image){ img.dispose(); }

@@ -8,6 +8,7 @@ import "tracks.wang" as tr;
 import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "dock.wang" as dk;
+import "native.wang" as nat;
 @version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -616,4 +617,9 @@ pub fn end_shader(shader:MeshShader){gpu.end_program(shader.program);}
 pub fn release_shader(shader:MeshShader){
     gpu.dispose_program(shader.program);
     shader.error=shader.program.error;
+}
+
+// Cross-platform native window (macOS Metal / Windows Direct3D 12) for model editors.
+pub fn open_native_window(title:string, width:int64, height:int64) -> nat.NativeWindow {
+    return nat.open_window(title, width, height);
 }
