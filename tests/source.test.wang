@@ -20,10 +20,16 @@ fn package_only(text: string) -> bool {
     return true;
 }
 
+fn native_gpu_host(path: string) -> bool {
+    return path == "metal_host.wang" || path == "dx12_host.wang";
+}
+
 fn system_library(call: string) -> bool {
     return call.StartsWith("\"kernel32.dll\",") || call.StartsWith("\"user32.dll\",")
     || call.StartsWith("\"gdi32.dll\",") || call.StartsWith("\"gdiplus.dll\",")
     || call.StartsWith("\"dwmapi.dll\",") || call.StartsWith("\"opengl32.dll\",")
+    || call.StartsWith("\"d3d12.dll\",") || call.StartsWith("\"dxgi.dll\",")
+    || call.StartsWith("\"d3dcompiler_47.dll\",")
     || call.StartsWith("\"/usr/lib/libobjc.A.dylib\",")
     || call.StartsWith("\"/usr/lib/libSystem.B.dylib\",")
     || call.StartsWith("\"/System/Library/Frameworks/AppKit.framework/AppKit\",")
@@ -31,6 +37,8 @@ fn system_library(call: string) -> bool {
     || call.StartsWith("\"/System/Library/Frameworks/CoreText.framework/CoreText\",")
     || call.StartsWith("\"/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics\",")
     || call.StartsWith("\"/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation\",")
+    || call.StartsWith("\"/System/Library/Frameworks/Metal.framework/Metal\",")
+    || call.StartsWith("\"/System/Library/Frameworks/QuartzCore.framework/QuartzCore\",")
     || call.StartsWith("\"/System/Library/Frameworks/OpenGL.framework/OpenGL\",")
     || call.StartsWith("\"libGL.so.1\",") || call.StartsWith("\"libSystem.B.dylib\",") || call.StartsWith("\"libc.so.6\",")
     || call.StartsWith("\"libX11.so.6\",") || call.StartsWith("\"libXft.so.2\",") || call.StartsWith("\"libfontconfig.so.1\",")
@@ -46,7 +54,7 @@ fn wang_source(path: string, text: string) -> bool {
     while (i < lines.Len()) {
         let line = lines.Get(i).Trim();
         if (line.StartsWith("import ")) {
-            if (path == "windows.wang" && line == "import os;") {
+            if ((path == "windows.wang" || native_gpu_host(path)) && line == "import os;") {
                 i += 1;
                 continue;
             }
@@ -64,7 +72,7 @@ fn wang_source(path: string, text: string) -> bool {
             return false;
         }
         if (line.IndexOf("Ptr.Resolve") >= 0) {
-            if (path != "windows.wang") {
+            if (path != "windows.wang" && !native_gpu_host(path)) {
                 return false;
             }
             let parts = line.Split("Ptr.Resolve");
@@ -110,4 +118,9 @@ fn reject_accidental_bridges() {
     Assert(!wang_source("windows.wang", "Ptr.Resolve(\"bridge.dll\", name)"));
     Assert(!wang_source("windows.wang", "Ptr.Resolve(lib, name)"));
     Assert(wang_source("windows.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
+    Assert(wang_source("metal_host.wang", "import os;"));
+    Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"/System/Library/Frameworks/Metal.framework/Metal\", name)"));
+    Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
+    Assert(wang_source("dx12_host.wang", "Ptr.Resolve(\"d3d12.dll\", name)"));
+    Assert(!wang_source("dx12_host.wang", "Ptr.Resolve(\"d3d12.dll\", name2); Ptr.Resolve(lib, name)"));
 }

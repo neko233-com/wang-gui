@@ -1,0 +1,67 @@
+import os;
+import "../src/metal_host.wang" as mh;
+@version("1")
+
+fn px_expect(p: ptr, r: int64, g: int64, b: int64) {
+    // BGRA little-endian memory layout: byte0=B, byte1=G, byte2=R, byte3=A.
+    let bb = Ptr.LoadU8(p) as int64;
+    let gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
+    let rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
+    let aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
+    AssertEq(aa, 255);
+    Assert(bb >= b - 2 && bb <= b + 2);
+    Assert(gg >= g - 2 && gg <= g + 2);
+    Assert(rr >= r - 2 && rr <= r + 2);
+}
+
+@Test
+fn metal_rejects_glsl_without_fallback() {
+    Assert(!mh.supports_glsl());
+    if (os.platform() != "macos") {
+        let w = mh.new_offscreen(64, 64);
+        Assert(!mh.valid(w));
+        mh.close(w);
+    }
+}
+
+@Test
+fn metal_native_gpu_draw_and_readback() {
+    if (os.platform() != "macos") { return; }
+    let w = mh.new_offscreen(128, 96);
+    Assert(mh.valid(w));
+    Assert(mh.device_name(w).Len() > 0);
+
+    mh.begin(w, 0x101828);
+    mh.quad(w, 8, 8, 40, 32, 0xFF2020);
+    mh.clip(w, 64, 8, 20, 20);
+    mh.quad(w, 56, 8, 48, 32, 0x20E040);
+    mh.clip(w, 0, 0, 0, 0);
+    mh.triangle(w, 20, 56, 52, 56, 36, 88, 0x2040FF);
+    mh.end(w);
+
+    let pixels = mh.read_bgra(w);
+    Assert(!Ptr.IsNull(pixels));
+    // Background
+    px_expect(Ptr.Add(pixels, (4 * 128 + 4) * 4), 16, 24, 40);
+    // Red quad center
+    px_expect(Ptr.Add(pixels, (20 * 128 + 20) * 4), 255, 32, 32);
+    // Scissor-inside green region (x=64..84)
+    px_expect(Ptr.Add(pixels, (15 * 128 + 70) * 4), 32, 224, 64);
+    // Scissor-excluded part of green quad (x=90 is outside clip width 20 starting at 64)
+    px_expect(Ptr.Add(pixels, (15 * 128 + 90) * 4), 16, 24, 40);
+    // Triangle interior
+    px_expect(Ptr.Add(pixels, (64 * 128 + 36) * 4), 32, 64, 255);
+
+    // CoreText label uploads a non-null Metal texture.
+    let lbl = mh.label(w, "Metal 标签 ABC", 220, 0xFFFFFF, 0x101828);
+    Assert(!Ptr.IsNull(lbl.tex));
+    Assert(lbl.w == 220 && lbl.h == 24);
+    mh.region(w, lbl, 0, 64, 64, 24, 0.0, 0.0, 1.0, 1.0);
+    mh.end(w);
+    let pixels2 = mh.read_bgra(w);
+    Assert(!Ptr.IsNull(pixels2));
+    mh.free_pixels(pixels2);
+    mh.free_pixels(pixels);
+    mh.dispose_image(lbl);
+    mh.close(w);
+}

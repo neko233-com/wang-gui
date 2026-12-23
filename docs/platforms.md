@@ -49,3 +49,16 @@ Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30
 ## macOS depth buffer fix (2026-12-19)
 
 - `NSOpenGLPFAAccelerated`, `NSOpenGLPFADoubleBuffer` and `NSOpenGLPFADepthSize` are now emitted as a valid attribute list; previously a zero value terminated the list early, leaving no depth buffer and single-buffered output. The mesh depth/overlay probe now passes on Apple M4 (`near=0x50d698`, `UI=0x9676ff`).
+
+## Native Metal host (`src/metal_host.wang`, macOS)
+
+Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bridge, no OpenGL or software fallback).
+- API: `MetalHost` / `MetalImage` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label` via CoreText/CoreGraphics, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize + `CAMetalLayer` drawable size update, `close`, `dispose_image`).
+- Presentation renders to a Shared BGRA8Unorm offscreen texture (MSL `vs_main`/`fs_main`/`fs_tex` pipeline with alpha blending and `MTLScissorRect`) and blits to `CAMetalLayer.nextDrawable` with `presentDrawable:` on `end`/`present`.
+- Explicit non-fallback contract: `supports_glsl()` returns `false`; custom GLSL `mesh_shader` is not provided on Metal.
+- Verified on Apple M4 (macOS arm64) with Wang AOT (`build-bin --backend native --no-plugins`):
+  - `tests/metal_host.test.wang` (native and interpreter): background/rect/scissor-inside/scissor-outside/triangle pixel readback + CoreText CJK/Latin texture checks pass.
+  - `tests/metal_window_probe.wang`: real 640x360 NSWindow + CAMetalLayer renders 60 frames, 6 pixel readback assertions pass, BMP readback written (`METAL_WINDOW_PROBE_OK device=Apple M4`).
+  - Full `wang test tests` and `wang test tests --native` both pass 58/58.
+- Note: automated OS-level window screenshot via `screencapture` on the build host is blocked by Screen Recording (TCC) permission for the shell session; pixel verification uses Metal GPU readback (`getBytes:bytesPerRow:...`) and drawable presentation.
+- DX12 native backend (`src/dx12_host.wang`) is not implemented in this commit; Windows host remains `src/windows.wang` (Win32/WGL) until verified on Windows GPU hardware.

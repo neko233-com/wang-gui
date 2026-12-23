@@ -1,0 +1,73 @@
+// Standalone native Metal hardware window probe for macOS Apple Silicon.
+// Opens a real CAMetalLayer-backed NSWindow, renders via MSL pipelines, verifies
+// Metal GPU texture readback pixels and writes a native BMP capture.
+import os;
+import "../src/metal_host.wang" as mh;
+@version("1")
+
+fn px_expect(p: ptr, r: int64, g: int64, b: int64, tag: string) {
+    let bb = Ptr.LoadU8(p) as int64;
+    let gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
+    let rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
+    let aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
+    if (aa != 255 || bb < b - 3 || bb > b + 3 || gg < g - 3 || gg > g + 3 || rr < r - 3 || rr > r + 3) {
+        Io.Println("PIXEL_FAIL " + tag + " got BGRA=" + ToString(bb) + "," + ToString(gg) + "," + ToString(rr) + "," + ToString(aa));
+        Assert(false);
+    }
+}
+
+fn main() -> int {
+    if (os.platform() != "macos") {
+        Io.Println("METAL_PROBE_SKIP non-macOS");
+        return 0;
+    }
+    var outPath = "build/metal-window-probe.bmp";
+    if (os.args().Len() > 0) { outPath = os.args().Get(0); }
+    let win = mh.open("Wang GUI Metal Native (Apple Silicon)", 640, 360);
+    if (!mh.valid(win)) {
+        Io.Println("METAL_WINDOW_OPEN_FAILED");
+        return 1;
+    }
+    let devName = mh.device_name(win);
+    Io.Println("Metal window device: " + devName);
+
+    var frame: int32 = 0;
+    while (frame < 60) {
+        mh.begin(win, 0x101828);
+        mh.quad(win, 40, 40, 120, 80, 0xFF2020);
+        mh.quad(win, 200, 40, 120, 80, 0x20E040);
+        mh.clip(win, 380, 40, 40, 40);
+        mh.quad(win, 360, 20, 100, 100, 0x3060FF);
+        mh.clip(win, 0, 0, 0, 0);
+        mh.line(win, 40, 200, 240, 200, 8, 0xFFFFFF);
+        mh.triangle(win, 300, 180, 360, 180, 330, 240, 0xFFCC00);
+        let lbl = mh.label(win, "Metal M4 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
+        mh.region(win, lbl, 40, 260, 360, 24, 0.0, 0.0, 1.0, 1.0);
+        mh.end(win);
+        mh.poll(win);
+        let poolSys = Ptr.Resolve("/usr/lib/libSystem.B.dylib", "usleep");
+        Ptr.CallPtr(poolSys, 40000);
+        frame += 1;
+    }
+
+    let w = win.width as int64;
+    let pixels = mh.read_bgra(win);
+    Assert(!Ptr.IsNull(pixels));
+    px_expect(Ptr.Add(pixels, (80 * w + 80) * 4), 255, 32, 32, "red_quad");
+    px_expect(Ptr.Add(pixels, (80 * w + 250) * 4), 32, 224, 64, "green_quad");
+    px_expect(Ptr.Add(pixels, (50 * w + 390) * 4), 48, 96, 255, "clip_inside_blue");
+    px_expect(Ptr.Add(pixels, (50 * w + 365) * 4), 16, 24, 40, "clip_outside_bg");
+    px_expect(Ptr.Add(pixels, (200 * w + 100) * 4), 255, 255, 255, "white_line");
+    px_expect(Ptr.Add(pixels, (195 * w + 330) * 4), 255, 204, 0, "yellow_triangle");
+    mh.free_pixels(pixels);
+
+    if (!mh.capture(win, outPath)) {
+        Io.Println("METAL_BMP_CAPTURE_FAILED");
+        mh.close(win);
+        return 2;
+    }
+    Io.Println("METAL_WINDOW_PROBE_OK device=" + devName + " size=" + ToString(win.width) + "x" + ToString(win.height) + " bmp=" + outPath);
+    mh.close(win);
+    return 0;
+}
+
