@@ -305,7 +305,6 @@ fn d_commit_res(hpType:int64,rd:ptr,state:int64)->ptr{
     let res=Ptr.LoadPtr(outCell);
     Ptr.Free(outCell);
     if(hr<0){
-        Io.Eprintln("CreateCommittedResource failed hr="+ToString(hr)+" heap="+ToString(hpType)+" removed="+ToString(Ptr.CallI32(d_vt(self.device,37),self.device)));
         return Ptr.Null();
     }
     return res;
