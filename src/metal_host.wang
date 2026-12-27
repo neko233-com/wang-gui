@@ -171,6 +171,7 @@ fn m_make_font(family:string,size:float64,privateRequired:bool)->ptr{
 
 pub class MetalImage {
     tex:ptr; w:int64; h:int64; device:ptr;
+    pub fn dispose(){self.dispose_image();}
     fn dispose_image(){
         if(!Ptr.IsNull(self.tex)){
             Ptr.CallVoid(m_msg(),self.tex,m_sel("release"));
@@ -178,6 +179,7 @@ pub class MetalImage {
         }
     }
 }
+
 class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; }
 
 pub class MetalHost {
@@ -186,9 +188,16 @@ pub class MetalHost {
     submitted:ptr; drawableSubmitted:bool;
     captureManager:ptr;
     width:int64; height:int64; closed:bool; changed:bool;
-    code:int64; input:string; x:int64; y:int64; wheel:int64; ctrl:bool;
+    code:int64; input:string; x:int64; y:int64; wheel:int64; ctrl:bool; shift:bool;
+    lbtn:bool; rbtn:bool; mbtn:bool;
     verts:ptr; vertCount:int64; vertCap:int64; draws:List<MetalDraw>;
     clipOn:bool; clipX:int64; clipY:int64; clipW:int64; clipH:int64;
+
+    pub fn valid()->bool{return !Ptr.IsNull(self.device);}
+    pub fn device_name()->string{
+        if(!self.valid()){return "";}
+        return m_utf8(Ptr.CallPtr(m_msg(),self.device,m_sel("name")));
+    }
 
     fn set_capture(manager:ptr){self.captureManager=manager;}
 
@@ -277,15 +286,15 @@ pub class MetalHost {
         self.vertCount+=1;
     }
 
-    fn begin(clearRgb:int64){
-        if(!valid(self) || self.closed){return;}
+    pub fn begin(clearRgb:int64){
+        if(!self.valid() || self.closed){return;}
         self.vertCount=0;
         self.release_draws();
         self.clipOn=false;
-        quad(self,0,0,self.width,self.height,clearRgb);
+        self.quad(0,0,self.width,self.height,clearRgb);
     }
 
-    fn clip(x:int64,y:int64,w:int64,h:int64){
+    pub fn clip(x:int64,y:int64,w:int64,h:int64){
         if(w==0){
             self.clipOn=false;
             return;
@@ -293,8 +302,8 @@ pub class MetalHost {
         self.clipOn=true;self.clipX=x;self.clipY=y;self.clipW=w;self.clipH=h;
     }
 
-    fn resize(w:int64,h:int64)->bool{
-        if(!valid(self) || self.closed || w<1 || h<1 || w>8192 || h>8192){return false;}
+    pub fn resize(w:int64,h:int64)->bool{
+        if(!self.valid() || self.closed || w<1 || h<1 || w>8192 || h>8192){return false;}
         if(w==self.width && h==self.height){return true;}
         let pool=m_pool_push();
         let replacement=m_make_offscreen(self.device,w,h);
@@ -318,8 +327,8 @@ pub class MetalHost {
         return true;
     }
 
-    fn set_typeface(family:string)->bool{
-        if(!valid(self) || self.closed){return false;}
+    pub fn set_typeface(family:string)->bool{
+        if(!self.valid() || self.closed){return false;}
         let strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
         if(!strict && family!="System" && family!="Noto Sans SC" && family!="Noto Serif SC"){return false;}
         let pool=m_pool_push();
@@ -332,8 +341,8 @@ pub class MetalHost {
         return true;
     }
 
-    fn end(){
-        if(!valid(self) || self.closed || Ptr.IsNull(self.offTex)){return;}
+    pub fn end(){
+        if(!self.valid() || self.closed || Ptr.IsNull(self.offTex)){return;}
         let pool=m_pool_push();
         self.drawableSubmitted=false;
         m_wait_frame(self);
@@ -370,9 +379,10 @@ pub class MetalHost {
         return true;
     }
 
-    fn poll(){
-        if(!valid(self) || Ptr.IsNull(self.win) || self.closed){return;}
-        self.code=0;self.wheel=0;self.input="";
+    pub fn poll(){
+        if(!self.valid() || Ptr.IsNull(self.win) || self.closed){return;}
+        self.code=0;self.wheel=0;self.input="";self.changed=false;
+        self.lbtn=false;self.rbtn=false;self.mbtn=false;
         let pool=m_pool_push();
         let rect=Ptr.Alloc(32);
         if(m_invoke_rect(self.view,m_sel("frame"),rect)){
@@ -396,6 +406,7 @@ pub class MetalHost {
             if(evwin!=0 && evwin!=number){continue;}
             let flags=Ptr.CallI64(m_msg(),ev,m_sel("modifierFlags"));
             self.ctrl=(flags/262144)%2==1 || (flags/1048576)%2==1;
+            self.shift=(flags/131072)%2==1;
             if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7){
                 if(!m_event_coords(self,ev)){continue;}
                 var code:int64=512;
@@ -425,9 +436,36 @@ pub class MetalHost {
             }
         }
         m_pool_pop(pool);
+        let buttons=Ptr.CallI64(m_msg(),m_class("NSEvent"),m_sel("pressedMouseButtons"));
+        self.lbtn=(buttons%2)==1;
+        self.rbtn=((buttons/2)%2)==1;
+        self.mbtn=((buttons/4)%2)==1;
     }
 
-    fn close(){
+    pub fn png(path:string)->MetalImage{return png(self,path);}
+    pub fn label(s:string,w:int64,fg:int64,bg:int64)->MetalImage{return label(self,s,w,fg,bg);}
+    pub fn image_from_bgra(buf:ptr,w:int64,h:int64)->MetalImage{
+        if(!self.valid() || Ptr.IsNull(buf) || w<=0 || h<=0 || w>8192 || h>8192 || w*h>16777216){
+            return new MetalImage{tex:Ptr.Null(),w:0,h:0,device:self.device};
+        }
+        return m_upload_texture(self,buf,w,h);
+    }
+    pub fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){rgba(self,x,y,w,h,r,g,b,a);}
+    pub fn quad(x:int64,y:int64,w:int64,h:int64,rgb:int64){quad(self,x,y,w,h,rgb);}
+    pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
+        triangle(self,x0,y0,x1,y1,x2,y2,rgb);
+    }
+    pub fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
+        line(self,x0,y0,x1,y1,thickness,rgb);
+    }
+    pub fn region(img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,
+        u0:float64,v0:float64,u1:float64,v1:float64){region(self,img,dx,dy,dw,dh,u0,v0,u1,v1);}
+    pub fn blit(img:MetalImage,x:int64,y:int64){blit(self,img,x,y);}
+    pub fn present(){present(self);}
+    pub fn read_bgra()->ptr{return read_bgra(self);}
+    pub fn capture(file:string)->bool{return capture(self,file);}
+
+    pub fn close(){
         self.closed=true;
         if(!Ptr.IsNull(self.verts)){Ptr.Free(self.verts);self.verts=Ptr.Null();}
         if(os.platform()!="macos"){return;}
@@ -465,14 +503,13 @@ fn m_empty_host(w:int64,h:int64)->MetalHost{
         psoColor:Ptr.Null(),psoTex:Ptr.Null(),psoBackdrop:Ptr.Null(),sampler:Ptr.Null(),samplerLinear:Ptr.Null(),
         offTex:Ptr.Null(),backdropTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),
         submitted:Ptr.Null(),drawableSubmitted:false,captureManager:Ptr.Null(),
-        width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,ctrl:false,
+        width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,ctrl:false,shift:false,
+        lbtn:false,rbtn:false,mbtn:false,
         verts:Ptr.Null(),vertCount:0,vertCap:65536,draws:draws,
         clipOn:false,clipX:0,clipY:0,clipW:0,clipH:0};
 }
 
-pub fn valid(win:MetalHost)->bool{
-    return !Ptr.IsNull(win.device);
-}
+pub fn valid(win:MetalHost)->bool{return win.valid();}
 
 pub fn resize(win:MetalHost,w:int64,h:int64)->bool{return win.resize(w,h);}
 pub fn set_typeface(win:MetalHost,family:string)->bool{return win.set_typeface(family);}
@@ -573,15 +610,15 @@ fn m_msl_backdrop()->string{
     return r#"#include <metal_stdlib>
 using namespace metal;
 struct V { float x, y, u, v, r, g, b, a, weight; };
-struct O { float4 pos [[position]]; float2 uv; float4 tint; };
+struct O { float4 pos [[position]]; float2 uv; float4 tint; float radius; };
 vertex O vbackdrop(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant float* vsz [[buffer(1)]]) {
   V v = verts[id];
   float2 p = float2(v.x / vsz[0] * 2.0 - 1.0, 1.0 - v.y / vsz[1] * 2.0);
   O o; o.pos = float4(p, 0.0, 1.0); o.uv = float2(v.x / vsz[0], v.y / vsz[1]);
-  o.tint = float4(v.r, v.g, v.b, v.a); return o;
+  o.tint = float4(v.r, v.g, v.b, v.a); o.radius = v.u; return o;
 }
 fragment float4 fbackdrop(O in [[stage_in]], texture2d<float> source [[texture(0)]], sampler smp [[sampler(0)]]) {
-  float2 step = float2(3.0 / float(source.get_width()), 3.0 / float(source.get_height()));
+  float2 step = float2(in.radius / float(source.get_width()), in.radius / float(source.get_height()));
   float3 sum = source.sample(smp, in.uv).rgb * 4.0;
   sum += source.sample(smp, in.uv + float2(-step.x, 0.0)).rgb * 2.0;
   sum += source.sample(smp, in.uv + float2( step.x, 0.0)).rgb * 2.0;
@@ -653,11 +690,13 @@ fn m_sampler(device:ptr,filter:int64)->ptr{
 
 fn m_gpu_init(win:MetalHost)->bool{return win.m_gpu_init();}
 
+pub fn null_host()->MetalHost{return m_empty_host(64,64);}
+
 // Create a Metal GPU host with an offscreen Shared render target only (no AppKit window).
 pub fn new_offscreen(w:int64,h:int64)->MetalHost{
     let win=m_empty_host(w,h);
     if(os.platform()!="macos" || w<=0 || h<=0){return win;}
-    if(!m_gpu_init(win)){win.closed=true;}
+    if(!win.m_gpu_init()){win.closed=true;}
     return win;
 }
 
@@ -677,7 +716,7 @@ pub fn open(title:string,w:int64,h:int64)->MetalHost{
         m_pool_pop(pool);
         return win;
     }
-    if(!m_gpu_init(win)){
+    if(!win.m_gpu_init()){
         m_pool_pop(pool);
         win.closed=true;
         return win;
@@ -708,6 +747,8 @@ pub fn open(title:string,w:int64,h:int64)->MetalHost{
     m_pool_pop(pool);
     return win;
 }
+
+
 
 fn m_upload_texture(win:MetalHost,buf:ptr,w:int64,h:int64)->MetalImage{
     var img=new MetalImage{tex:Ptr.Null(),w:w,h:h,device:win.device};
@@ -849,6 +890,36 @@ fn m_push_draw(win:MetalHost,start:int64,count:int32,tex:ptr,textured:bool){win.
 
 fn m_vtx(win:MetalHost,tmp:ptr,x:float64,y:float64,u:float64,v:float64,r:float64,g:float64,b:float64,a:float64){win.m_vtx(tmp,x,y,u,v,r,g,b,a,1.0);}
 
+
+
+// GPU-only backdrop blur. The current offscreen scene is copied lazily once
+// during end(), then this pane samples that separate immutable snapshot.
+pub fn backdrop_radius(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64)->bool{
+    if(!valid(win) || win.closed || w<=0 || h<=0 || w>8192 || h>8192 ||
+        x< -8192 || x>8192 || y< -8192 || y>8192 || rgb<0 || rgb>0xffffff ||
+        tintAlpha!=tintAlpha || tintAlpha<0.0 || tintAlpha>1.0 || radius<1 || radius>24 || win.vertCount+6>win.vertCap ||
+        (win.clipOn && (win.clipW<=0 || win.clipH<=0))){return false;}
+    if(!win.prepare_backdrop()){return false;}
+    let tmp=Ptr.Alloc(8);
+    let start=win.vertCount;
+    let r=(((rgb/65536)%256) as float64)/255.0;
+    let g=(((rgb/256)%256) as float64)/255.0;
+    let b=((rgb%256) as float64)/255.0;
+    m_vtx(win,tmp,x as float64,y as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,(y+h) as float64,radius as float64,0.0,r,g,b,tintAlpha);
+    Ptr.Free(tmp);
+    win.push_backdrop(start,6);
+    return true;
+}
+
+pub fn backdrop(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
+    return backdrop_radius(win,x,y,w,h,rgb,tintAlpha,3);
+}
+
 pub fn rgba(win:MetalHost,x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){
     if(!valid(win) || w<=0 || h<=0){return;}
     let tmp=Ptr.Alloc(8);
@@ -870,30 +941,6 @@ pub fn quad(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64){
     rgba(win,x,y,w,h,r,g,b,1.0);
 }
 
-// GPU-only backdrop blur. The current offscreen scene is copied lazily once
-// during end(), then this pane samples that separate immutable snapshot.
-pub fn backdrop(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
-    if(!valid(win) || win.closed || w<=0 || h<=0 || w>8192 || h>8192 ||
-        x< -8192 || x>8192 || y< -8192 || y>8192 || rgb<0 || rgb>0xffffff ||
-        tintAlpha!=tintAlpha || tintAlpha<0.0 || tintAlpha>1.0 || win.vertCount+6>win.vertCap ||
-        (win.clipOn && (win.clipW<=0 || win.clipH<=0))){return false;}
-    if(!win.prepare_backdrop()){return false;}
-    let tmp=Ptr.Alloc(8);
-    let start=win.vertCount;
-    let r=(((rgb/65536)%256) as float64)/255.0;
-    let g=(((rgb/256)%256) as float64)/255.0;
-    let b=((rgb%256) as float64)/255.0;
-    m_vtx(win,tmp,x as float64,y as float64,0.0,0.0,r,g,b,tintAlpha);
-    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,tintAlpha);
-    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,tintAlpha);
-    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,tintAlpha);
-    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,tintAlpha);
-    m_vtx(win,tmp,(x+w) as float64,(y+h) as float64,1.0,1.0,r,g,b,tintAlpha);
-    Ptr.Free(tmp);
-    win.push_backdrop(start,6);
-    return true;
-}
-
 pub fn begin(win:MetalHost,clearRgb:int64){win.begin(clearRgb);}
 
 pub fn triangle(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
@@ -910,6 +957,8 @@ pub fn triangle(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:in
     m_push_draw(win,start,3,Ptr.Null(),false);
 }
 
+
+// Match windows.wang clip: w==0 disables scissor, otherwise scissor rectangle in top-left coords.
 pub fn line(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
     if(thickness<=0){return;}
     let dx=(x1-x0) as float64;
@@ -935,7 +984,6 @@ pub fn line(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rg
     m_push_draw(win,start,6,Ptr.Null(),false);
 }
 
-// Match windows.wang clip: w==0 disables scissor, otherwise scissor rectangle in top-left coords.
 pub fn clip(win:MetalHost,x:int64,y:int64,w:int64,h:int64){win.clip(x,y,w,h);}
 
 pub fn region(win:MetalHost,img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){
@@ -991,6 +1039,7 @@ pub fn textured_triangle(win:MetalHost,img:MetalImage,
     win.push_draw(start,3,img.tex,true,cached_sampler(win,point));
     return true;
 }
+
 
 pub fn blit(win:MetalHost,img:MetalImage,x:int64,y:int64){
     if(Ptr.IsNull(img.tex)){return;}
@@ -1109,6 +1158,8 @@ pub fn free_pixels(p:ptr){
 }
 
 // Write last rendered frame as a 32-bit BGRA bottom-up BMP (native Metal readback, not OpenGL).
+
+// Explicit Metal policy: OpenGL GLSL mesh_program shaders are rejected, never silently emulated.
 pub fn capture(win:MetalHost,file:string)->bool{
     if(!valid(win)){return false;}
     let pixels=read_bgra(win);

@@ -180,6 +180,10 @@ pub fn backdrop(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:flo
     if(!metal.valid(win.surface)){return false;}
     return metal.backdrop(win.surface,x,y,w,h,rgb,tintAlpha);
 }
+pub fn backdrop_radius(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64)->bool{
+    if(!metal.valid(win.surface)){return false;}
+    return metal.backdrop_radius(win.surface,x,y,w,h,rgb,tintAlpha,radius);
+}
 
 pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     if(is_mac()){return mac_open(title,w,h,maximized);}

@@ -8,6 +8,7 @@ import "tracks.wang" as tr;
 import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "dock.wang" as dk;
+import "native.wang" as nat;
 @version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -65,6 +66,29 @@ pub fn start_gpu_trace(v:Ui,path:string)->string{return gpu.start_gpu_trace(v.ho
 pub fn stop_gpu_trace(v:Ui)->bool{return gpu.stop_gpu_trace(v.host);}
 pub fn backdrop(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
     return gpu.backdrop(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,tintAlpha);
+}
+
+pub class FrostedGlass {
+    enabled:bool;
+    radius:int64;
+    tint:int64;
+    opacity:int64;
+
+    pub fn configure(radius:int64,tint:int64,opacity:int64)->bool{
+        if(radius<1 || radius>24 || tint<0 || tint>0xffffff || opacity<0 || opacity>256){return false;}
+        self.radius=radius;self.tint=tint;self.opacity=opacity;
+        return true;
+    }
+
+    // Paint after the scene and before this container's controls.
+    pub fn paint(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.enabled){return true;}
+        let alpha=(self.opacity as float64)/256.0;
+        return gpu.backdrop_radius(v.host,x+v.origin_x,y+v.origin_y,w,h,self.tint,alpha,self.radius);
+    }
+}
+pub fn frosted_glass()->FrostedGlass{
+    return new FrostedGlass{enabled:true,radius:6,tint:0x25364d,opacity:72};
 }
 pub fn gl_proc(name:string)->ptr{return gpu.gl_proc(name);}
 pub fn micros()->int64{return gpu.ticks_us();}
@@ -654,4 +678,9 @@ pub fn end_shader(shader:MeshShader){gpu.end_program(shader.program);}
 pub fn release_shader(shader:MeshShader){
     gpu.dispose_program(shader.program);
     shader.error=shader.program.error;
+}
+
+// Cross-platform native window (macOS Metal / Windows Direct3D 12) for model editors.
+pub fn open_native_window(title:string, width:int64, height:int64) -> nat.NativeWindow {
+    return nat.open_window(title, width, height);
 }

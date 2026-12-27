@@ -40,6 +40,10 @@ fn metal_backdrop_gpu_order_tint_and_resize(){
     metal.quad(host,32,0,32,64,0x0000ff);
     Assert(!metal.backdrop(host,8,8,40,40,0xffffff,1.1));
     Assert(!metal.backdrop(host,8,8,9000,40,0xffffff,0.0));
+    Assert(!metal.backdrop_radius(host,8,8,40,40,0xffffff,0.0,0));
+    Assert(!metal.backdrop_radius(host,8,8,40,40,0xffffff,0.0,25));
+    Assert(metal.backdrop_radius(host,0,0,1,1,0xffffff,0.0,1));
+    Assert(metal.backdrop_radius(host,1,0,1,1,0xffffff,0.0,24));
     Assert(metal.backdrop(host,16,8,32,48,0x00ff00,0.25));
     metal.end(host);
     let pixels=metal.read_bgra(host);
@@ -64,11 +68,11 @@ fn metal_backdrop_gpu_order_tint_and_resize(){
     metal.begin(host,0x000000);
     metal.quad(host,0,0,40,48,0xff0000);
     metal.quad(host,40,0,40,48,0x0000ff);
-    Assert(metal.backdrop(host,20,4,40,40,0xffffff,0.0));
+    Assert(metal.backdrop_radius(host,20,4,40,40,0xffffff,0.0,6));
     metal.end(host);
     let resized=metal.read_bgra(host);
     Assert(!Ptr.IsNull(resized));
-    let resizedBoundary=Ptr.Add(resized,(24*80+39)*4);
+    let resizedBoundary=Ptr.Add(resized,(24*80+36)*4);
     Assert(px(resizedBoundary,2)>0 && px(resizedBoundary,0)>0);
     let resizedRed=px(resizedBoundary,2);let resizedBlue=px(resizedBoundary,0);
     metal.free_pixels(resized);
