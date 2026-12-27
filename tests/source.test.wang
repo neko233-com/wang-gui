@@ -29,7 +29,7 @@ fn system_library(call: string) -> bool {
     || call.StartsWith("\"gdi32.dll\",") || call.StartsWith("\"gdiplus.dll\",")
     || call.StartsWith("\"dwmapi.dll\",") || call.StartsWith("\"opengl32.dll\",")
     || call.StartsWith("\"d3d12.dll\",") || call.StartsWith("\"dxgi.dll\",")
-    || call.StartsWith("\"d3dcompiler_47.dll\",")
+    || call.StartsWith("\"d3dcompiler_47.dll\",") || call.StartsWith("\"msvcrt.dll\",\"memcpy\"")
     || call.StartsWith("\"/usr/lib/libobjc.A.dylib\",")
     || call.StartsWith("\"/usr/lib/libSystem.B.dylib\",")
     || call.StartsWith("\"/System/Library/Frameworks/AppKit.framework/AppKit\",")
@@ -55,6 +55,11 @@ fn wang_source(path: string, text: string) -> bool {
         let line = lines.Get(i).Trim();
         if (line.StartsWith("import ")) {
             if ((path == "windows.wang" || native_gpu_host(path)) && line == "import os;") {
+                i += 1;
+                continue;
+            }
+            if (path == "windows.wang" &&
+                (line == "import \"metal_host.wang\" as metal;" || line == "import \"dx12_host.wang\" as dx;")) {
                 i += 1;
                 continue;
             }
@@ -102,7 +107,9 @@ fn library_is_wang_only() {
     while (i < count) {
         let path = Json.AsString(Json.Get(files, "[" + ToString(i) + "]"));
         Assert(path.EndsWith(".wang"));
-        Assert(wang_source(path, contents("src/" + path)));
+        if (!wang_source(path, contents("src/" + path))) {
+            Panic("Unreviewed import or native boundary in src/" + path);
+        }
         i += 1;
     }
 }
@@ -117,6 +124,9 @@ fn reject_accidental_bridges() {
     Assert(!wang_source("gui.wang", "Ptr.Resolve(\"user32.dll\", name)"));
     Assert(!wang_source("windows.wang", "Ptr.Resolve(\"bridge.dll\", name)"));
     Assert(!wang_source("windows.wang", "Ptr.Resolve(lib, name)"));
+    Assert(wang_source("windows.wang", "import \"metal_host.wang\" as metal;"));
+    Assert(wang_source("windows.wang", "import \"dx12_host.wang\" as dx;"));
+    Assert(!wang_source("windows.wang", "import \"bridge.wang\" as metal;"));
     Assert(wang_source("windows.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
     Assert(wang_source("metal_host.wang", "import os;"));
     Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"/System/Library/Frameworks/Metal.framework/Metal\", name)"));

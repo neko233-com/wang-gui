@@ -14,6 +14,10 @@ fn d_rel(obj:ptr){
     if(!Ptr.IsNull(obj)){Ptr.CallI32(d_vt(obj,2),obj);}
 }
 
+fn d_retain(obj:ptr){
+    if(!Ptr.IsNull(obj)){Ptr.CallI32(d_vt(obj,1),obj);}
+}
+
 fn d_wide(s:string)->ptr{
     let c=Ptr.ToCstr(s);
     let size=Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,0,0);
@@ -165,6 +169,96 @@ fn d_compile(entry:string,target:string,src:string,errOut:ptr)->ptr{
     return blob;
 }
 
+fn d_scene_shader()->string{
+    return r#"
+cbuffer Scene : register(b0) { column_major float4x4 clipFromObject; float4 color; };
+float4 SceneVertex(float3 position : POSITION) : SV_Position {
+    return mul(clipFromObject, float4(position, 1.0));
+}
+float4 ClearVertex(uint id : SV_VertexID) : SV_Position {
+    float2 position = id == 0u ? float2(-1.0, -1.0) : (id == 1u ? float2(3.0, -1.0) : float2(-1.0, 3.0));
+    return float4(position, 1.0, 1.0);
+}
+float4 SceneFragment() : SV_Target0 { return color; }
+"#;
+}
+
+fn d_scene_root(device:ptr)->ptr{
+    let args=Ptr.Alloc(32);
+    Ptr.StoreI32(args,1); // 32BIT_CONSTANTS
+    Ptr.StoreI32(Ptr.Add(args,16),20);
+    let desc=Ptr.Alloc(40);
+    Ptr.StoreI32(desc,1);
+    Ptr.StorePtr(Ptr.Add(desc,8),args);
+    Ptr.StoreI32(Ptr.Add(desc,32),1); // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+    let out=Ptr.Alloc(8);
+    let errors=Ptr.Alloc(8);
+    let status=Ptr.CallI32(Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature"),desc,1,out,errors);
+    let blob=Ptr.LoadPtr(out);
+    d_rel(Ptr.LoadPtr(errors));
+    Ptr.Free(errors);Ptr.Free(args);Ptr.Free(desc);
+    var result=Ptr.Null();
+    if(status==0 && !Ptr.IsNull(blob)){
+        let iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
+        Ptr.StorePtr(out,Ptr.Null());
+        let bytes=Ptr.CallPtr(d_vt(blob,3),blob);
+        let size=Ptr.CallI64(d_vt(blob,4),blob);
+        if(Ptr.CallI32(d_vt(device,16),device,0,bytes,size,iid,out)==0){result=Ptr.LoadPtr(out);}
+        Ptr.Free(iid);
+    }
+    d_rel(blob);Ptr.Free(out);
+    return result;
+}
+
+fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
+    let desc=Ptr.Alloc(656);
+    Ptr.StorePtr(desc,root);
+    Ptr.StorePtr(Ptr.Add(desc,8),Ptr.CallPtr(d_vt(vs,3),vs));
+    Ptr.StoreI64(Ptr.Add(desc,16),Ptr.CallI64(d_vt(vs,4),vs));
+    Ptr.StorePtr(Ptr.Add(desc,24),Ptr.CallPtr(d_vt(ps,3),ps));
+    Ptr.StoreI64(Ptr.Add(desc,32),Ptr.CallI64(d_vt(ps,4),ps));
+    // Opaque, exact RGB24 output for both visible geometry and object IDs.
+    Ptr.StoreI32(Ptr.Add(desc,136),2);Ptr.StoreI32(Ptr.Add(desc,140),1);Ptr.StoreI32(Ptr.Add(desc,144),1);
+    Ptr.StoreI32(Ptr.Add(desc,148),2);Ptr.StoreI32(Ptr.Add(desc,152),1);Ptr.StoreI32(Ptr.Add(desc,156),1);
+    Ptr.StoreI32(Ptr.Add(desc,164),15);
+    Ptr.StoreI32(Ptr.Add(desc,448),-1);
+    Ptr.StoreI32(Ptr.Add(desc,452),3);
+    Ptr.StoreI32(Ptr.Add(desc,456),1);
+    Ptr.StoreI32(Ptr.Add(desc,476),1);
+    let depth=Ptr.Add(desc,496);
+    Ptr.StoreI32(depth,1);Ptr.StoreI32(Ptr.Add(depth,4),1);
+    var comparison:int64=4; // LESS_EQUAL
+    if(clear){comparison=8;}
+    Ptr.StoreI32(Ptr.Add(depth,8),comparison);
+    Ptr.StoreI32(Ptr.Add(depth,16),65535);
+    var face:int64=20;
+    while(face<=36){
+        Ptr.StoreI32(Ptr.Add(depth,face),1);Ptr.StoreI32(Ptr.Add(depth,face+4),1);
+        Ptr.StoreI32(Ptr.Add(depth,face+8),1);Ptr.StoreI32(Ptr.Add(depth,face+12),8);
+        face+=16;
+    }
+    let element=Ptr.Alloc(32);
+    let semantic=Ptr.ToCstr("POSITION");
+    if(!clear){
+        Ptr.StorePtr(element,semantic);
+        Ptr.StoreI32(Ptr.Add(element,12),6); // R32G32B32_FLOAT
+        Ptr.StorePtr(Ptr.Add(desc,552),element);
+        Ptr.StoreI32(Ptr.Add(desc,560),1);
+    }
+    Ptr.StoreI32(Ptr.Add(desc,572),3); // TRIANGLE
+    Ptr.StoreI32(Ptr.Add(desc,576),1);
+    Ptr.StoreI32(Ptr.Add(desc,580),87); // BGRA8_UNORM
+    Ptr.StoreI32(Ptr.Add(desc,612),40); // D32_FLOAT
+    Ptr.StoreI32(Ptr.Add(desc,616),1);
+    let iid=d_iid("f3305a7624f66f4ca828ace948622445");
+    let out=Ptr.Alloc(8);
+    let status=Ptr.CallI32(d_vt(device,10),device,desc,iid,out);
+    var pipeline=Ptr.Null();
+    if(status==0){pipeline=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(semantic);Ptr.Free(element);Ptr.Free(desc);
+    return pipeline;
+}
+
 pub class Dx12Image { tex:ptr; w:int64; h:int64; device:ptr; srvGpu:int64; slot:int64; fn dispose() { if(!Ptr.IsNull(self.tex)){ d_rel(self.tex); self.tex=Ptr.Null(); } } }
 class Dx12Draw {
     kind:int64;
@@ -285,7 +379,8 @@ fn d_make_pso(vsBlob:ptr,psBlob:ptr)->ptr{
 }
 
 fn valid()->bool{
-    return os.platform()=="windows" && !Ptr.IsNull(self.device) && !Ptr.IsNull(self.offTex) && !self.closed;
+    return os.platform()=="windows" && !Ptr.IsNull(self.device) && !Ptr.IsNull(self.offTex) && !self.closed &&
+        (Ptr.IsNull(self.swap) || (!Ptr.IsNull(self.bb0) && !Ptr.IsNull(self.bb1)));
 }
 
 fn device_name()->string{
@@ -352,8 +447,12 @@ fn d_heap_gpu(heap:ptr)->int64{
 }
 
 fn d_recreate_offtex(){
+    self.d_install_offtex(self.d_create_tex(self.width,self.height,1,4));
+}
+
+fn d_install_offtex(next:ptr){
     d_rel(self.offTex);
-    self.offTex=self.d_create_tex(self.width,self.height,1,4);
+    self.offTex=next;
     self.offState=4;
     if(!Ptr.IsNull(self.offTex)){
         let h=Ptr.Alloc(16);
@@ -362,6 +461,43 @@ fn d_recreate_offtex(){
         Ptr.CallVoid(d_vt(self.device,20),self.device,self.offTex,h,self.d_heap_cpu(self.rtHeap));
         Ptr.Free(h);
     }
+}
+
+fn d_wait_resize()->bool{
+    if(Ptr.IsNull(self.queue) || Ptr.IsNull(self.fence) || Ptr.IsNull(self.ev)){return false;}
+    self.fenceVal+=1;
+    let value=self.fenceVal;
+    if(Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,value)!=0){return false;}
+    let completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+    if(completed<0){return false;}
+    if(completed>=value){return true;}
+    if(Ptr.CallI32(d_k("ResetEvent"),self.ev)==0 || Ptr.CallI32(d_vt(self.fence,9),self.fence,value,self.ev)!=0){return false;}
+    if(Ptr.CallI32(d_k("WaitForSingleObject"),self.ev,5000)!=0){return false;}
+    return Ptr.CallI64(d_vt(self.fence,8),self.fence)>=value;
+}
+
+// The owning Win32 event dispatcher supplies the current client pixels.
+// Standalone probes can still drive this through poll().
+fn resize(w:int64,h:int64)->bool{
+    if(!self.valid() || w<1 || h<1 || w>8192 || h>8192){return false;}
+    if(w==self.width && h==self.height){return true;}
+    let next=self.d_create_tex(w,h,1,4);
+    if(Ptr.IsNull(next)){return false;}
+    if(!self.d_wait_resize()){d_rel(next);return false;}
+    if(!Ptr.IsNull(self.swap)){
+        // Forget the old frame's recorded references after the fence drains.
+        if(Ptr.CallI32(d_vt(self.alloc,8),self.alloc)!=0 ||
+           Ptr.CallI32(d_vt(self.list,10),self.list,self.alloc,self.psoColor)!=0 ||
+           Ptr.CallI32(d_vt(self.list,9),self.list)!=0){d_rel(next);return false;}
+        d_rel(self.bb0);self.bb0=Ptr.Null();
+        d_rel(self.bb1);self.bb1=Ptr.Null();
+        let status=Ptr.CallI32(d_vt(self.swap,13),self.swap,2,w,h,87,0);
+        self.d_bind_backbuffers();
+        if(status!=0 || Ptr.IsNull(self.bb0) || Ptr.IsNull(self.bb1)){d_rel(next);return false;}
+    }
+    self.d_install_offtex(next);
+    self.width=w;self.height=h;self.changed=true;
+    return true;
 }
 
 fn d_load_bb(index:int64)->ptr{
@@ -624,9 +760,16 @@ fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
     self.d_submit_wait();
     d_rel(staging);
 
+    let slot=self.d_texture_slot(tex);
+    img.tex=tex;
+    img.slot=slot;
+    img.srvGpu=self.gpuSrv+slot*self.srvInc;
+    return img;
+}
+
+fn d_texture_slot(tex:ptr)->int64{
     if(self.nextSrv>=1000){self.nextSrv=8;}
-    let slot=self.nextSrv;
-    self.nextSrv+=1;
+    let slot=self.nextSrv;self.nextSrv+=1;
     let srvd=Ptr.Alloc(40);
     Ptr.StoreI32(srvd,87);
     Ptr.StoreI32(Ptr.Add(srvd,4),4);
@@ -634,10 +777,16 @@ fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
     Ptr.StoreI32(Ptr.Add(srvd,20),1);
     Ptr.CallVoid(d_vt(self.device,18),self.device,tex,srvd,self.cpuSrv+slot*self.srvInc);
     Ptr.Free(srvd);
-    img.tex=tex;
-    img.slot=slot;
-    img.srvGpu=self.gpuSrv+slot*self.srvInc;
-    return img;
+    return slot;
+}
+
+fn d_scene_region(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(!self.valid() || !scene_valid(s) || s.queue!=self.queue || s.active || !s.submitted || w<=0 || h<=0){return false;}
+    let slot=self.d_texture_slot(s.color);
+    let image=new Dx12Image{tex:s.color,w:s.width,h:s.height,device:self.device,srvGpu:self.gpuSrv+slot*self.srvInc,slot:slot};
+    // region() retains this color resource until the queued UI frame finishes.
+    self.region(image,x,y,w,h,0.0,0.0,1.0,1.0);
+    return true;
 }
 
 fn png(path:string)->Dx12Image{
@@ -698,6 +847,12 @@ fn png(path:string)->Dx12Image{
 }
 
 fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
+    return self.label_with_font(s,w,fg,bg,Ptr.Null());
+}
+
+// A supplied HFONT belongs to the caller. GDI selects it only while this
+// label is rasterized, then restores the previous DC font.
+fn label_with_font(s:string,w:int64,fg:int64,bg:int64,supplied:ptr)->Dx12Image{
     var out=empty_image();
     if(!self.valid() || w<=0 || w>4096){return out;}
     let h:int64=24;
@@ -726,28 +881,37 @@ fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
     Ptr.CallVoid(d_g("DeleteObject"),brush);
     Ptr.CallI32(d_g("SetBkMode"),hdc,1);
     Ptr.CallI32(d_g("SetTextColor"),hdc,fgBgr);
-    let face=d_wide("Microsoft YaHei UI");
-    let font=Ptr.CallPtr(d_g("CreateFontW"),16,0,0,0,400,0,0,0,1,0,0,0,0,face);
-    Ptr.Free(face);
-    let oldFont=Ptr.CallPtr(d_g("SelectObject"),hdc,font);
-    let ws=d_wide(s);
-    let slen=Ptr.CallI32(d_k("lstrlenW"),ws);
-    Ptr.CallI32(d_g("TextOutW"),hdc,4,3,ws,slen);
-    Ptr.Free(ws);
-    Ptr.CallI32(d_g("GdiFlush"));
-    let dIB=Ptr.Alloc(w*h*4+4);
-    var i:int64=0;
-    while(i<w*h){
-        let px=Ptr.LoadI32(Ptr.Add(bitsPtr,i*4));
-        var low24=px%16777216;
-        if(low24<0){low24+=16777216;}
-        Ptr.StoreI32(Ptr.Add(dIB,i*4),low24+4278190080);
-        i+=1;
+    var font=supplied;
+    let owns=Ptr.IsNull(font);
+    if(owns){
+        let face=d_wide("Microsoft YaHei UI");
+        font=Ptr.CallPtr(d_g("CreateFontW"),16,0,0,0,400,0,0,0,1,0,0,0,0,face);
+        Ptr.Free(face);
     }
-    out=self.d_upload_tex(dIB,w,h);
-    Ptr.Free(dIB);
-    Ptr.CallVoid(d_g("SelectObject"),hdc,oldFont);
-    Ptr.CallVoid(d_g("DeleteObject"),font);
+    if(!Ptr.IsNull(font)){
+        let oldFont=Ptr.CallPtr(d_g("SelectObject"),hdc,font);
+        if(!Ptr.IsNull(oldFont)){
+            let ws=d_wide(s);
+            let slen=Ptr.CallI32(d_k("lstrlenW"),ws);
+            let drawn=Ptr.CallI32(d_g("TextOutW"),hdc,4,3,ws,slen)!=0;
+            Ptr.Free(ws);
+            if(drawn && Ptr.CallI32(d_g("GdiFlush"))!=0){
+                let dIB=Ptr.Alloc(w*h*4+4);
+                var i:int64=0;
+                while(i<w*h){
+                    let px=Ptr.LoadI32(Ptr.Add(bitsPtr,i*4));
+                    var low24=px%16777216;
+                    if(low24<0){low24+=16777216;}
+                    Ptr.StoreI32(Ptr.Add(dIB,i*4),low24+4278190080);
+                    i+=1;
+                }
+                out=self.d_upload_tex(dIB,w,h);
+                Ptr.Free(dIB);
+            }
+            Ptr.CallVoid(d_g("SelectObject"),hdc,oldFont);
+        }
+        if(owns){Ptr.CallVoid(d_g("DeleteObject"),font);}
+    }
     Ptr.CallVoid(d_g("SelectObject"),hdc,old);
     Ptr.CallVoid(d_g("DeleteObject"),hbm);
     Ptr.CallVoid(d_g("DeleteDC"),hdc);
@@ -1048,16 +1212,7 @@ fn poll(){
     let cw=Ptr.LoadI32(Ptr.Add(cr,8));
     let ch=Ptr.LoadI32(Ptr.Add(cr,12));
     Ptr.Free(cr);
-    if(cw>0 && ch>0 && (cw!=self.width || ch!=self.height)){
-        // ResizeBuffers requires no outstanding references to backbuffers.
-        d_rel(self.bb0);self.bb0=Ptr.Null();
-        d_rel(self.bb1);self.bb1=Ptr.Null();
-        let hr=Ptr.CallI32(d_vt(self.swap,13),self.swap,2,cw,ch,87,0);
-        if(hr==0){
-            self.width=cw;self.height=ch;self.changed=true;
-            self.d_bind_backbuffers();
-            self.d_recreate_offtex(); }
-    }
+    if(cw>0 && ch>0){self.resize(cw,ch);}
 }
 
 fn close(){
@@ -1148,6 +1303,361 @@ fn d_barrier(list:ptr,res:ptr,before:int64,after:int64){
     Ptr.CallVoid(d_vt(list,26),list,1,b);
     Ptr.Free(b);
 }
+
+fn d_scene_heap(device:ptr,kind:int64)->ptr{
+    let desc=Ptr.Alloc(16);
+    Ptr.StoreI32(desc,kind);Ptr.StoreI32(Ptr.Add(desc,4),1);
+    let iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    let out=Ptr.Alloc(8);
+    let status=Ptr.CallI32(d_vt(device,14),device,desc,iid,out);
+    var heap=Ptr.Null();
+    if(status==0){heap=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(desc);
+    return heap;
+}
+
+fn d_scene_buffer(device:ptr,size:int64,heap:int64,state:int64)->ptr{
+    let properties=Ptr.Alloc(20);
+    Ptr.StoreI32(properties,heap);
+    Ptr.StoreI32(Ptr.Add(properties,12),1);Ptr.StoreI32(Ptr.Add(properties,16),1);
+    let resource=d_res_desc_buf(size);
+    let iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    let out=Ptr.Alloc(8);
+    let status=Ptr.CallI32(d_vt(device,27),device,properties,0,resource,state,Ptr.Null(),iid,out);
+    var result=Ptr.Null();
+    if(status==0){result=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(resource);Ptr.Free(properties);
+    return result;
+}
+
+pub class Dx12Scene {
+    width:int64; height:int64;
+    device:ptr; queue:ptr; alloc:ptr; list:ptr; fence:ptr; event:ptr; value:int64;
+    color:ptr; depth:ptr; colorHeap:ptr; depthHeap:ptr; rtv:int64; dsv:int64; colorState:int64;
+    root:ptr; pipeline:ptr; clearPipe:ptr; scratch:ptr;
+    stream:ptr; mapped:ptr; streamCap:int64; streamUsed:int64; frameBytes:int64; retired:List<ptr>;
+    readback:ptr; readCap:int64;
+    active:bool; submitted:bool; waiting:bool; lost:bool;
+
+    fn make_commands()->bool{
+        let slot=Ptr.Alloc(8);
+        let allocator=d_iid("e4de026159af094bb999b44d73f09b24");
+        let graphics=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
+        let sync=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
+        if(Ptr.CallI32(d_vt(self.device,9),self.device,0,allocator,slot)==0){self.alloc=Ptr.LoadPtr(slot);}
+        if(!Ptr.IsNull(self.alloc) && Ptr.CallI32(d_vt(self.device,12),self.device,0,0,self.alloc,Ptr.Null(),graphics,slot)==0){
+            self.list=Ptr.LoadPtr(slot);
+        }
+        if(Ptr.CallI32(d_vt(self.device,36),self.device,0,0,sync,slot)==0){self.fence=Ptr.LoadPtr(slot);}
+        Ptr.Free(slot);Ptr.Free(allocator);Ptr.Free(graphics);Ptr.Free(sync);
+        if(Ptr.IsNull(self.list) || Ptr.IsNull(self.fence)){return false;}
+        if(Ptr.CallI32(d_vt(self.list,9),self.list)!=0){return false;}
+        self.event=Ptr.CallPtr(d_k("CreateEventW"),Ptr.Null(),0,0,Ptr.Null());
+        return !Ptr.IsNull(self.event);
+    }
+
+    fn setup(win:Dx12Host)->bool{
+        self.device=win.device;d_retain(self.device);
+        self.queue=win.queue;d_retain(self.queue);
+        self.color=win.d_create_tex(self.width,self.height,1,4);
+        let depthDesc=d_res_desc_tex(self.width,self.height,2);
+        Ptr.StoreI32(Ptr.Add(depthDesc,32),40);
+        self.depth=win.d_commit_res(1,depthDesc,16);
+        self.colorHeap=d_scene_heap(self.device,2);
+        self.depthHeap=d_scene_heap(self.device,3);
+        if(Ptr.IsNull(self.color) || Ptr.IsNull(self.depth) || Ptr.IsNull(self.colorHeap) || Ptr.IsNull(self.depthHeap)){return false;}
+        self.rtv=win.d_heap_cpu(self.colorHeap);self.dsv=win.d_heap_cpu(self.depthHeap);
+        if(self.rtv==0 || self.dsv==0){return false;}
+        Ptr.CallVoid(d_vt(self.device,20),self.device,self.color,Ptr.Null(),self.rtv);
+        Ptr.CallVoid(d_vt(self.device,21),self.device,self.depth,Ptr.Null(),self.dsv);
+        self.root=d_scene_root(self.device);
+        if(Ptr.IsNull(self.root)){return false;}
+        let shader=d_scene_shader();
+        let vs=d_compile("SceneVertex","vs_5_1",shader,Ptr.Null());
+        let clear=d_compile("ClearVertex","vs_5_1",shader,Ptr.Null());
+        let ps=d_compile("SceneFragment","ps_5_1",shader,Ptr.Null());
+        if(!Ptr.IsNull(vs) && !Ptr.IsNull(clear) && !Ptr.IsNull(ps)){
+            self.pipeline=d_scene_pso(self.device,self.root,vs,ps,false);
+            self.clearPipe=d_scene_pso(self.device,self.root,clear,ps,true);
+        }
+        d_rel(vs);d_rel(clear);d_rel(ps);
+        if(Ptr.IsNull(self.pipeline) || Ptr.IsNull(self.clearPipe) || !self.make_commands()){return false;}
+        self.scratch=Ptr.Alloc(256);
+        return true;
+    }
+
+    fn reset(pipeline:ptr)->bool{
+        return Ptr.CallI32(d_vt(self.alloc,8),self.alloc)==0 &&
+            Ptr.CallI32(d_vt(self.list,10),self.list,self.alloc,pipeline)==0;
+    }
+
+    fn wait()->bool{
+        if(!self.waiting){return true;}
+        let completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+        if(completed<0){self.waiting=false;return false;}
+        if(completed<self.value){
+            if(Ptr.CallI32(d_k("ResetEvent"),self.event)==0 ||
+               Ptr.CallI32(d_vt(self.fence,9),self.fence,self.value,self.event)!=0 ||
+               Ptr.CallI32(d_k("WaitForSingleObject"),self.event,5000)!=0){return false;}
+            if(Ptr.CallI64(d_vt(self.fence,8),self.fence)<self.value){return false;}
+        }
+        self.waiting=false;
+        return true;
+    }
+
+    fn queued()->bool{
+        if(Ptr.CallI32(d_vt(self.list,9),self.list)!=0){self.lost=true;return false;}
+        let lists=Ptr.Add(self.scratch,232);
+        Ptr.StorePtr(lists,self.list);
+        Ptr.CallVoid(d_vt(self.queue,10),self.queue,1,lists);
+        self.value+=1;self.waiting=true;
+        if(Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,self.value)!=0 || !self.wait()){
+            self.lost=true;return false;
+        }
+        return true;
+    }
+
+    fn close_scene(){
+        if(self.active && !Ptr.IsNull(self.list)){Ptr.CallI32(d_vt(self.list,9),self.list);self.active=false;}
+        // If a hung device still owns queued commands, retain their resources
+        // rather than free GPU memory that might still be in use.
+        if(self.waiting && !self.wait() && Ptr.CallI32(d_vt(self.device,37),self.device)==0){return;}
+        if(!Ptr.IsNull(self.mapped)){Ptr.CallVoid(d_vt(self.stream,9),self.stream,0,Ptr.Null());}
+        d_rel(self.stream);self.stream=Ptr.Null();self.mapped=Ptr.Null();
+        var i:int32=0;
+        while(i<self.retired.Len()){d_rel(self.retired.Get(i));i+=1;}
+        self.retired.Clear();
+        d_rel(self.readback);self.readback=Ptr.Null();
+        d_rel(self.color);self.color=Ptr.Null();d_rel(self.depth);self.depth=Ptr.Null();
+        d_rel(self.colorHeap);self.colorHeap=Ptr.Null();d_rel(self.depthHeap);self.depthHeap=Ptr.Null();
+        d_rel(self.root);self.root=Ptr.Null();d_rel(self.pipeline);self.pipeline=Ptr.Null();d_rel(self.clearPipe);self.clearPipe=Ptr.Null();
+        d_rel(self.list);self.list=Ptr.Null();d_rel(self.alloc);self.alloc=Ptr.Null();d_rel(self.fence);self.fence=Ptr.Null();
+        if(!Ptr.IsNull(self.event)){Ptr.CallI32(d_k("CloseHandle"),self.event);self.event=Ptr.Null();}
+        d_rel(self.queue);self.queue=Ptr.Null();d_rel(self.device);self.device=Ptr.Null();
+        if(!Ptr.IsNull(self.scratch)){Ptr.Free(self.scratch);self.scratch=Ptr.Null();}
+        self.submitted=false;self.waiting=false;
+    }
+
+    fn viewport(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
+        let data=self.scratch;
+        let tmp=Ptr.Add(data,80);
+        d_putf(data,0,x as float64,tmp);d_putf(data,4,y as float64,tmp);
+        d_putf(data,8,w as float64,tmp);d_putf(data,12,h as float64,tmp);
+        Ptr.StoreI32(Ptr.Add(data,16),0);Ptr.StoreI32(Ptr.Add(data,20),0x3f800000);
+        Ptr.CallVoid(d_vt(self.list,21),self.list,1,data);
+        return true;
+    }
+
+    fn scissor(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
+        let data=self.scratch;
+        Ptr.StoreI32(data,x);Ptr.StoreI32(Ptr.Add(data,4),y);
+        Ptr.StoreI32(Ptr.Add(data,8),x+w);Ptr.StoreI32(Ptr.Add(data,12),y+h);
+        Ptr.CallVoid(d_vt(self.list,22),self.list,1,data);
+        return true;
+    }
+
+    fn color_constants(rgb:int64,opaque:bool){
+        let data=Ptr.Add(self.scratch,64);
+        let tmp=Ptr.Add(self.scratch,80);
+        d_putf(data,0,(((rgb/65536)%256) as float64)/255.0,tmp);
+        d_putf(data,4,(((rgb/256)%256) as float64)/255.0,tmp);
+        d_putf(data,8,((rgb%256) as float64)/255.0,tmp);
+        var alpha:int64=0;
+        if(opaque){alpha=0x3f800000;}
+        Ptr.StoreI32(Ptr.Add(data,12),alpha);
+    }
+
+    fn begin_scene(rgb:int64,transparent:bool)->bool{
+        if(!scene_valid(self) || self.active || self.waiting || rgb<0 || rgb>0xffffff || !self.reset(self.clearPipe)){return false;}
+        self.active=true;self.submitted=false;self.streamUsed=0;self.frameBytes=0;
+        d_barrier(self.list,self.color,self.colorState,4);
+        self.colorState=4;
+        self.viewport(0,0,self.width,self.height);
+        self.scissor(0,0,self.width,self.height);
+        Ptr.StoreI64(self.scratch,self.rtv);
+        Ptr.StoreI64(Ptr.Add(self.scratch,8),self.dsv);
+        Ptr.CallVoid(d_vt(self.list,46),self.list,1,self.scratch,0,Ptr.Add(self.scratch,8));
+        Ptr.CallVoid(d_vt(self.list,30),self.list,self.root);
+        Ptr.CallVoid(d_vt(self.list,20),self.list,4);
+        self.color_constants(rgb,!transparent);
+        Ptr.CallVoid(d_vt(self.list,36),self.list,0,4,Ptr.Add(self.scratch,64),16);
+        // Cover every pixel with depth 1.0. This keeps all COM calls on the
+        // validated integer/pointer ABI; ClearDepthStencilView takes a mixed FLOAT.
+        Ptr.CallVoid(d_vt(self.list,12),self.list,3,1,0,0);
+        Ptr.CallVoid(d_vt(self.list,25),self.list,self.pipeline);
+        return true;
+    }
+
+    fn reserve(bytes:int64)->int64{
+        if(bytes<1 || bytes>134217728){return -1;}
+        let length=(bytes+15)/16*16;
+        if(self.frameBytes>134217728-length){return -1;}
+        if(self.streamUsed+length>self.streamCap){
+            var capacity=self.streamCap*2;
+            if(capacity<65536){capacity=65536;}
+            while(capacity<length){capacity*=2;}
+            if(capacity>134217728){capacity=134217728;}
+            let replacement=d_scene_buffer(self.device,capacity,2,2755);
+            if(Ptr.IsNull(replacement)){return -1;}
+            let slot=Ptr.Add(self.scratch,240);
+            Ptr.StorePtr(slot,Ptr.Null());
+            if(Ptr.CallI32(d_vt(replacement,8),replacement,0,Ptr.Null(),slot)!=0){d_rel(replacement);return -1;}
+            let mapped=Ptr.LoadPtr(slot);
+            if(Ptr.IsNull(mapped)){d_rel(replacement);return -1;}
+            if(!Ptr.IsNull(self.stream)){
+                Ptr.CallVoid(d_vt(self.stream,9),self.stream,0,Ptr.Null());
+                self.retired.Push(self.stream);
+            }
+            self.stream=replacement;self.mapped=mapped;self.streamCap=capacity;self.streamUsed=0;
+        }
+        let offset=self.streamUsed;
+        self.streamUsed+=length;self.frameBytes+=length;
+        return offset;
+    }
+
+    fn draw_stream(m:ptr,rgb:int64,positions:ptr,vertexCount:int64,stride:int64,indices:ptr,count:int64,indexBytes:int64)->bool{
+        if(!self.active || Ptr.IsNull(m) || Ptr.IsNull(positions) || rgb<0 || rgb>0xffffff ||
+           vertexCount<3 || vertexCount>1048576 || stride<12 || stride>4096 || count<3 || count>3145728 || count%3!=0){return false;}
+        let indexed=!Ptr.IsNull(indices);
+        if(!indexed && (indexBytes!=0 || count>vertexCount)){return false;}
+        if(indexed && indexBytes!=2 && indexBytes!=4){return false;}
+        if(indexed){
+            var i:int64=0;
+            while(i<count){
+                let slot=Ptr.Add(indices,i*indexBytes);
+                var index=Ptr.LoadU8(slot)+256*Ptr.LoadU8(Ptr.Add(slot,1));
+                if(indexBytes==4){index=Ptr.LoadI32(slot);}
+                if(index<0 || index>=vertexCount){return false;}
+                i+=1;
+            }
+        }
+        let constants=self.scratch;
+        let tmp=Ptr.Add(constants,80);
+        var at:int64=0;
+        while(at<16){
+            let component=Ptr.LoadF64(Ptr.Add(m,at*8));
+            if(!(Math.Abs(component)<=1.0e30)){return false;}
+            d_putf(constants,at*4,component,tmp);
+            at+=1;
+        }
+        self.color_constants(rgb,true);
+        let size=vertexCount*12;
+        let indexStart=(size+15)/16*16;
+        let indexSize=count*indexBytes;
+        let offset=self.reserve(indexStart+indexSize);
+        if(offset<0){return false;}
+        let copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        let dst=Ptr.Add(self.mapped,offset);
+        if(stride==12){Ptr.CallPtr(copy,dst,positions,size);}
+        else{
+            var row:int64=0;
+            while(row<vertexCount){Ptr.CallPtr(copy,Ptr.Add(dst,row*12),Ptr.Add(positions,row*stride),12);row+=1;}
+        }
+        let address=Ptr.CallI64(d_vt(self.stream,11),self.stream)+offset;
+        let vb=Ptr.Add(self.scratch,96);
+        Ptr.StoreI64(vb,address);Ptr.StoreI32(Ptr.Add(vb,8),size);Ptr.StoreI32(Ptr.Add(vb,12),12);
+        Ptr.CallVoid(d_vt(self.list,36),self.list,0,20,constants,0);
+        Ptr.CallVoid(d_vt(self.list,44),self.list,0,1,vb);
+        if(indexed){
+            Ptr.CallPtr(copy,Ptr.Add(dst,indexStart),indices,indexSize);
+            let ib=Ptr.Add(self.scratch,112);
+            Ptr.StoreI64(ib,address+indexStart);Ptr.StoreI32(Ptr.Add(ib,8),indexSize);
+            var format:int64=57;
+            if(indexBytes==4){format=42;}
+            Ptr.StoreI32(Ptr.Add(ib,12),format);
+            Ptr.CallVoid(d_vt(self.list,43),self.list,ib);
+            Ptr.CallVoid(d_vt(self.list,13),self.list,count,1,0,0,0);
+        }else{Ptr.CallVoid(d_vt(self.list,12),self.list,count,1,0,0);}
+        return true;
+    }
+
+    fn end_scene()->bool{
+        if(!self.active){return false;}
+        self.active=false;
+        d_barrier(self.list,self.color,self.colorState,128);
+        self.colorState=128;
+        if(!self.queued()){return false;}
+        var i:int32=0;
+        while(i<self.retired.Len()){d_rel(self.retired.Get(i));i+=1;}
+        self.retired.Clear();self.submitted=true;
+        return true;
+    }
+
+    fn read_scene(x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+        if(!scene_valid(self) || !self.submitted || self.active || self.waiting || Ptr.IsNull(out) ||
+           w<1 || h<1 || x<0 || y<0 || x>self.width-w || y>self.height-h){return false;}
+        let pitch=(w*4+255)/256*256;
+        let required=pitch*h;
+        if(Ptr.IsNull(self.readback) || self.readCap<required){
+            let next=d_scene_buffer(self.device,required,3,1024);
+            if(Ptr.IsNull(next)){return false;}
+            d_rel(self.readback);self.readback=next;self.readCap=required;
+        }
+        if(!self.reset(self.pipeline)){return false;}
+        d_barrier(self.list,self.color,128,2048);
+        let dst=self.scratch;
+        let src=Ptr.Add(dst,48);
+        let box=Ptr.Add(dst,96);
+        Ptr.StorePtr(dst,self.readback);Ptr.StoreI32(Ptr.Add(dst,8),1);Ptr.StoreI64(Ptr.Add(dst,16),0);
+        Ptr.StoreI32(Ptr.Add(dst,24),87);Ptr.StoreI32(Ptr.Add(dst,28),w);Ptr.StoreI32(Ptr.Add(dst,32),h);
+        Ptr.StoreI32(Ptr.Add(dst,36),1);Ptr.StoreI32(Ptr.Add(dst,40),pitch);
+        Ptr.StorePtr(src,self.color);Ptr.StoreI32(Ptr.Add(src,8),0);Ptr.StoreI32(Ptr.Add(src,16),0);
+        Ptr.StoreI32(box,x);Ptr.StoreI32(Ptr.Add(box,4),y);Ptr.StoreI32(Ptr.Add(box,8),0);
+        Ptr.StoreI32(Ptr.Add(box,12),x+w);Ptr.StoreI32(Ptr.Add(box,16),y+h);Ptr.StoreI32(Ptr.Add(box,20),1);
+        Ptr.CallVoid(d_vt(self.list,16),self.list,dst,0,0,0,src,box);
+        d_barrier(self.list,self.color,2048,128);
+        if(!self.queued()){return false;}
+        let slot=Ptr.Add(self.scratch,240);
+        Ptr.StorePtr(slot,Ptr.Null());
+        if(Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),slot)!=0){return false;}
+        let bytes=Ptr.LoadPtr(slot);
+        if(Ptr.IsNull(bytes)){Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());return false;}
+        let copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        var row:int64=0;
+        while(row<h){Ptr.CallPtr(copy,Ptr.Add(out,row*w*4),Ptr.Add(bytes,row*pitch),w*4);row+=1;}
+        Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());
+        return true;
+    }
+}
+
+pub fn new_scene(win:Dx12Host,w:int64,h:int64)->Dx12Scene{
+    let nil=Ptr.Null();
+    let scene=new Dx12Scene{width:w,height:h,device:nil,queue:nil,alloc:nil,list:nil,fence:nil,event:nil,value:0,
+        color:nil,depth:nil,colorHeap:nil,depthHeap:nil,rtv:0,dsv:0,colorState:4,root:nil,pipeline:nil,clearPipe:nil,scratch:nil,
+        stream:nil,mapped:nil,streamCap:0,streamUsed:0,frameBytes:0,retired:List.New(),readback:nil,readCap:0,
+        active:false,submitted:false,waiting:false,lost:false};
+    if(!valid(win) || w<1 || h<1 || w>8192 || h>8192){return scene;}
+    if(!scene.setup(win)){scene.close_scene();}
+    return scene;
+}
+
+pub fn scene_valid(s:Dx12Scene)->bool{
+    return os.platform()=="windows" && !s.lost && !Ptr.IsNull(s.device) && !Ptr.IsNull(s.queue) &&
+        !Ptr.IsNull(s.color) && !Ptr.IsNull(s.depth) && !Ptr.IsNull(s.pipeline) && !Ptr.IsNull(s.scratch);
+}
+pub fn close_scene(s:Dx12Scene){s.close_scene();}
+pub fn begin_scene(s:Dx12Scene,rgb:int64)->bool{return s.begin_scene(rgb,false);}
+pub fn begin_overlay_scene(s:Dx12Scene)->bool{return s.begin_scene(0,true);}
+pub fn scene_viewport(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return s.viewport(x,y,w,h);}
+pub fn scene_scissor(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return s.scissor(x,y,w,h);}
+pub fn scene_draw_stream(s:Dx12Scene,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,indices:ptr,count:int64,indexBytes:int64)->bool{
+    return s.draw_stream(m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
+}
+pub fn end_scene(s:Dx12Scene)->bool{return s.end_scene();}
+pub fn scene_read(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{return s.read_scene(x,y,w,h,out);}
+pub fn scene_rgb(s:Dx12Scene,x:int64,y:int64)->int64{
+    if(!scene_valid(s)){return -1;}
+    let pixel=Ptr.Alloc(4);
+    var rgb:int64=-1;
+    if(s.read_scene(x,y,1,1,pixel)){
+        rgb=Ptr.LoadU8(pixel)+256*Ptr.LoadU8(Ptr.Add(pixel,1))+65536*Ptr.LoadU8(Ptr.Add(pixel,2));
+    }
+    Ptr.Free(pixel);
+    return rgb;
+}
+pub fn draw_scene(win:Dx12Host,s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return win.d_scene_region(s,x,y,w,h);}
 
 pub fn new_offscreen(w:int64,h:int64)->Dx12Host{
     var win=d_empty_host(w,h);
@@ -1241,6 +1751,8 @@ pub fn read_bgra(win:Dx12Host)->ptr{ return win.read_bgra(); }
 pub fn capture(win:Dx12Host,file:string)->bool{ return win.capture(file); }
 pub fn png(win:Dx12Host,path:string)->Dx12Image{ return win.png(path); }
 pub fn label(win:Dx12Host,s:string,w:int64,fg:int64,bg:int64)->Dx12Image{ return win.label(s,w,fg,bg); }
+pub fn label_with_font(win:Dx12Host,s:string,w:int64,fg:int64,bg:int64,font:ptr)->Dx12Image{ return win.label_with_font(s,w,fg,bg,font); }
+pub fn resize(win:Dx12Host,w:int64,h:int64)->bool{ return win.resize(w,h); }
 pub fn poll(win:Dx12Host){ win.poll(); }
 pub fn close(win:Dx12Host){ win.close(); }
 pub fn dispose_image(img:Dx12Image){ img.dispose(); }

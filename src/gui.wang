@@ -35,14 +35,23 @@ pub class Ui {
     target:string;
     close:bool;
     dirty:bool;
+
+    fn picture_path(path:string){
+        if(self.path==path){return;}
+        gpu.flush(self.host);
+        gpu.dispose(self.image);
+        self.image=gpu.png_for(self.host,path);
+        self.path=path;
+    }
 }
-pub fn window(name:string,w:int64,h:int64)->Ui {return create_window(name,w,h,false);}
-pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return create_window(name,w,h,true);}
-fn create_window(name:string,w:int64,h:int64,maximized:bool)->Ui {
+pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
+pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
+pub fn window_backend(name:string,w:int64,h:int64,maximized:bool,backend:string)->Ui{
+    let host=gpu.open_backend(name,w,h,maximized,backend);
     let items:List<Hit> = List.New();
     let zones:List<ResizeZone> = List.New();
     let cache:List<Cached> = List.New();
-    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:gpu.open_mode(name,w,h,maximized),hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
 // Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
 // and region registration translate. Mouse events stay in client space.
@@ -51,6 +60,12 @@ pub fn origin(v:Ui,x:int64,y:int64){
     v.origin_y=y;
 }
 pub fn activate(v:Ui)->bool{return gpu.activate(v.host);}
+pub fn backend(v:Ui)->string{return gpu.backend(v.host);}
+pub fn start_gpu_trace(v:Ui,path:string)->string{return gpu.start_gpu_trace(v.host,path);}
+pub fn stop_gpu_trace(v:Ui)->bool{return gpu.stop_gpu_trace(v.host);}
+pub fn backdrop(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
+    return gpu.backdrop(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,tintAlpha);
+}
 pub fn gl_proc(name:string)->ptr{return gpu.gl_proc(name);}
 pub fn micros()->int64{return gpu.ticks_us();}
 pub fn move_window(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
@@ -432,12 +447,7 @@ pub fn button(v:Ui,id:string,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64)
     hit(v,id,x,y,w,30);
 }
 pub fn picture(v:Ui,path:string,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(v.path!=path){
-        gpu.flush(v.host);
-        gpu.dispose(v.image);
-        v.image=gpu.png(path);
-        v.path=path;
-    }
+    v.picture_path(path);
     let img=v.image;
     if(img.id==0){return false;}
     var tw=w;
@@ -539,6 +549,33 @@ pub fn mesh(v:Ui,m:ptr,rgb:int64,pos:ptr,stride:int64,normal:ptr,normal_stride:i
 }
 pub fn end_mesh(){gpu.end_mesh();}
 
+// An explicit GPU render target preserves UI ordering. The Metal target owns
+// its depth buffer and supports exact ID reads separately from presentation.
+pub fn scene_target(v:Ui,w:int64,h:int64)->gpu.SceneTarget{return gpu.scene_target(v.host,w,h);}
+pub fn scene_target_valid(s:gpu.SceneTarget)->bool{return gpu.scene_target_valid(s);}
+pub fn close_scene_target(s:gpu.SceneTarget){gpu.close_scene_target(s);}
+pub fn begin_scene_target(s:gpu.SceneTarget,rgb:int64,transparent:bool)->bool{
+    return gpu.begin_scene_target(s,rgb,transparent);
+}
+pub fn scene_target_viewport(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return gpu.scene_target_viewport(s,x,y,w,h);
+}
+pub fn scene_target_scissor(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return gpu.scene_target_scissor(s,x,y,w,h);
+}
+pub fn scene_target_mesh(s:gpu.SceneTarget,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,
+    indices:ptr,count:int64,indexBytes:int64)->bool{
+    return gpu.scene_target_mesh(s,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
+}
+pub fn end_scene_target(s:gpu.SceneTarget)->bool{return gpu.end_scene_target(s);}
+pub fn scene_target_rgb(s:gpu.SceneTarget,x:int64,y:int64)->int64{return gpu.scene_target_rgb(s,x,y);}
+pub fn read_scene_target(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+    return gpu.read_scene_target(s,x,y,w,h,out);
+}
+pub fn draw_scene_target(v:Ui,s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return gpu.draw_scene_target(v.host,s,x+v.origin_x,y+v.origin_y,w,h);
+}
+
 pub class Texture { image:gpu.Image; width:int64; height:int64; }
 pub fn blank()->Texture{return new Texture{image:gpu.empty(),width:0,height:0};}
 pub fn texture(path:string)->Texture{
@@ -549,7 +586,8 @@ pub fn release_texture(t:Texture){gpu.dispose(t.image);t.width=0;t.height=0;}
 pub fn owns_texture(v:Ui,t:Texture)->bool{return gpu.owns(v.host,t.image);}
 pub fn texture_for(v:Ui,path:string)->Texture{
     gpu.flush(v.host);
-    return texture(path);
+    let img=gpu.png_for(v.host,path);
+    return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture_for(v:Ui,t:Texture)->bool{
     if(t.image.id==0){return true;}

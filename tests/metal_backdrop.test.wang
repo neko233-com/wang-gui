@@ -1,0 +1,80 @@
+import os;
+import "../src/metal_host.wang" as metal;
+@version("1")
+
+fn px(p:ptr,offset:int64)->int64{return Ptr.LoadU8(Ptr.Add(p,offset)) as int64;}
+
+@Test
+fn metal_backdrop_headless_contract(){
+    // Zero-size construction never creates a Metal device. This is the strict,
+    // device-free gate used before the separate macOS GPU readback test.
+    let host=metal.new_offscreen(0,0);
+    Assert(!metal.valid(host));
+    Assert(!metal.backdrop(host,0,0,32,32,0xffffff,0.25));
+    Assert(!metal.backdrop(host,0,0,32,32,-1,0.25));
+    Assert(!metal.backdrop(host,0,0,32,32,0xffffff,-0.01));
+    Assert(!metal.backdrop(host,0,0,32,32,0xffffff,1.01));
+    metal.close(host);
+}
+
+@Test
+fn metal_backdrop_gpu_order_tint_and_resize(){
+    if(os.platform()!="macos"){return;}
+    let host=metal.new_offscreen(64,64);
+    Assert(metal.valid(host));
+    let device=metal.device_name(host);
+    Assert(device.Len()>0);
+    metal.begin(host,0x000000);
+    metal.quad(host,0,0,32,64,0xff0000);
+    metal.quad(host,32,0,32,64,0x0000ff);
+    metal.end(host);
+    let before=metal.read_bgra(host);
+    Assert(!Ptr.IsNull(before));
+    let beforeEdge=Ptr.Add(before,(32*64+31)*4);
+    AssertEq(px(beforeEdge,2),255);AssertEq(px(beforeEdge,0),0);
+    let beforeRed=px(beforeEdge,2);let beforeBlue=px(beforeEdge,0);
+    metal.free_pixels(before);
+
+    metal.begin(host,0x000000);
+    metal.quad(host,0,0,32,64,0xff0000);
+    metal.quad(host,32,0,32,64,0x0000ff);
+    Assert(!metal.backdrop(host,8,8,40,40,0xffffff,1.1));
+    Assert(!metal.backdrop(host,8,8,9000,40,0xffffff,0.0));
+    Assert(metal.backdrop(host,16,8,32,48,0x00ff00,0.25));
+    metal.end(host);
+    let pixels=metal.read_bgra(host);
+    Assert(!Ptr.IsNull(pixels));
+    let left=Ptr.Add(pixels,(32*64+10)*4);
+    let tinted=Ptr.Add(pixels,(32*64+20)*4);
+    let boundary=Ptr.Add(pixels,(32*64+31)*4);
+    let right=Ptr.Add(pixels,(32*64+54)*4);
+    // Outside the pane remains sharp; a pane interior applies its green tint.
+    AssertEq(px(left,2),255);AssertEq(px(left,0),0);
+    Assert(px(tinted,2)>=185 && px(tinted,2)<=200);
+    Assert(px(tinted,1)>=55 && px(tinted,1)<=70);
+    // The 3x3 GPU blur crosses the red/blue edge only inside the pane.
+    Assert(px(boundary,2)>0 && px(boundary,0)>0);
+    AssertEq(px(right,0),255);AssertEq(px(right,2),0);
+    let afterRed=px(boundary,2);let afterBlue=px(boundary,0);
+    let paneRed=px(tinted,2);let paneGreen=px(tinted,1);
+    metal.free_pixels(pixels);
+
+    // Snapshot allocation is reused at the new size and is recreated on resize.
+    Assert(metal.resize(host,80,48));
+    metal.begin(host,0x000000);
+    metal.quad(host,0,0,40,48,0xff0000);
+    metal.quad(host,40,0,40,48,0x0000ff);
+    Assert(metal.backdrop(host,20,4,40,40,0xffffff,0.0));
+    metal.end(host);
+    let resized=metal.read_bgra(host);
+    Assert(!Ptr.IsNull(resized));
+    let resizedBoundary=Ptr.Add(resized,(24*80+39)*4);
+    Assert(px(resizedBoundary,2)>0 && px(resizedBoundary,0)>0);
+    let resizedRed=px(resizedBoundary,2);let resizedBlue=px(resizedBoundary,0);
+    metal.free_pixels(resized);
+    Io.Println("Metal backdrop device="+device+" before-edge RGB="+ToString(beforeRed)+",0,"+ToString(beforeBlue)+
+    " after-edge RGB="+ToString(afterRed)+",0,"+ToString(afterBlue)+
+    " tinted-interior RGB="+ToString(paneRed)+","+ToString(paneGreen)+",0 resized-edge RGB="+
+    ToString(resizedRed)+",0,"+ToString(resizedBlue)+" bounds=64x64->80x48");
+    metal.close(host);
+}

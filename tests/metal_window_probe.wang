@@ -23,7 +23,7 @@ fn main() -> int {
     }
     var outPath = "build/metal-window-probe.bmp";
     if (os.args().Len() > 0) { outPath = os.args().Get(0); }
-    let win = mh.open("Wang GUI Metal Native (Apple Silicon)", 640, 360);
+    let win = mh.open("Wang GUI Metal Native (Apple Silicon)", 1920, 1080);
     if (!mh.valid(win)) {
         Io.Println("METAL_WINDOW_OPEN_FAILED");
         return 1;
@@ -31,6 +31,43 @@ fn main() -> int {
     let devName = mh.device_name(win);
     Io.Println("Metal window device: " + devName);
 
+    let scene=mh.new_scene(win,192,128);
+    Assert(mh.scene_valid(scene));
+    let points=Ptr.Alloc(36);
+    Ptr.StoreI32(points,-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,8),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,12),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,16),-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,20),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,24),0);
+    Ptr.StoreI32(Ptr.Add(points,28),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,32),0x3f000000);
+    let indices=Ptr.Alloc(12);
+    Ptr.StoreI32(indices,0);
+    Ptr.StoreI32(Ptr.Add(indices,4),1);
+    Ptr.StoreI32(Ptr.Add(indices,8),2);
+    let mesh=mh.upload_mesh(win,points,3,indices,3,4);
+    Ptr.Free(points);Ptr.Free(indices);
+    Assert(mh.mesh_valid(mesh));
+
+    let clipFromObject=Ptr.Alloc(128);
+    var n:int64=0;
+    while(n<16){
+        var item:float64=0.0;
+        if(n%5==0){item=1.0;}
+        Ptr.StoreF64(Ptr.Add(clipFromObject,n*8),item);
+        n+=1;
+    }
+    Assert(mh.begin_scene(scene,0x203040));
+    Ptr.StoreF64(Ptr.Add(clipFromObject,112),-0.25);
+    Assert(mh.scene_mesh(scene,mesh,clipFromObject,0xFF5000));
+    Ptr.StoreF64(Ptr.Add(clipFromObject,112),0.25);
+    Assert(mh.scene_mesh(scene,mesh,clipFromObject,0x1050FF));
+    Assert(mh.end_scene(scene));
+    Ptr.Free(clipFromObject);
+
+    let lbl = mh.label(win, "Metal M4 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
     var frame: int32 = 0;
     while (frame < 60) {
         mh.begin(win, 0x101828);
@@ -41,8 +78,8 @@ fn main() -> int {
         mh.clip(win, 0, 0, 0, 0);
         mh.line(win, 40, 200, 240, 200, 8, 0xFFFFFF);
         mh.triangle(win, 300, 180, 360, 180, 330, 240, 0xFFCC00);
-        let lbl = mh.label(win, "Metal M4 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
         mh.region(win, lbl, 40, 260, 360, 24, 0.0, 0.0, 1.0, 1.0);
+        Assert(mh.draw_scene(win,scene,480,160,192,128));
         mh.end(win);
         mh.poll(win);
         let poolSys = Ptr.Resolve("/usr/lib/libSystem.B.dylib", "usleep");
@@ -52,6 +89,7 @@ fn main() -> int {
 
     let w = win.width as int64;
     let pixels = mh.read_bgra(win);
+    Assert(win.drawableSubmitted);
     Assert(!Ptr.IsNull(pixels));
     px_expect(Ptr.Add(pixels, (80 * w + 80) * 4), 255, 32, 32, "red_quad");
     px_expect(Ptr.Add(pixels, (80 * w + 250) * 4), 32, 224, 64, "green_quad");
@@ -59,7 +97,11 @@ fn main() -> int {
     px_expect(Ptr.Add(pixels, (50 * w + 365) * 4), 16, 24, 40, "clip_outside_bg");
     px_expect(Ptr.Add(pixels, (200 * w + 100) * 4), 255, 255, 255, "white_line");
     px_expect(Ptr.Add(pixels, (195 * w + 330) * 4), 255, 204, 0, "yellow_triangle");
+    px_expect(Ptr.Add(pixels, (224 * w + 576) * 4), 255, 80, 0, "depth_scene");
     mh.free_pixels(pixels);
+    mh.dispose_image(lbl);
+    mh.close_mesh(mesh);
+    mh.close_scene(scene);
 
     if (!mh.capture(win, outPath)) {
         Io.Println("METAL_BMP_CAPTURE_FAILED");

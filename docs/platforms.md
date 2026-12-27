@@ -16,7 +16,7 @@ Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30
 
 ## 宿主实现
 
-全部系统 ABI 集中在 `src/windows.wang`。`gui.wang` 及其余源码只通过该模块的公开函数访问系统服务；`tests/source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
+兼容 GUI 入口通过 `src/windows.wang` 访问系统服务。Metal 和 D3D12 的独立宿主分别在 `src/metal_host.wang` 与 `src/dx12_host.wang`。`tests/source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
 
 | 平台 | 状态 | 系统库 | 说明 |
 | --- | --- | --- | --- |
@@ -53,13 +53,14 @@ Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30
 ## Native Metal host (`src/metal_host.wang`, macOS)
 
 Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bridge, no OpenGL or software fallback).
+- A `gui.window_backend(..., "metal")` frame can call `gui.backdrop` after drawing the background and before drawing foreground controls. It takes one reusable GPU snapshot before the first pane in the frame and applies a clipped weighted blur and tint. Unsupported backends return `false`.
+- `gui.start_gpu_trace` and `gui.stop_gpu_trace` capture the window's Metal queue to an absolute Xcode `.gputrace` path. On macOS 14 and later, launch the development process with `MTL_CAPTURE_ENABLED=1`. The caller selects which frame(s) to commit while capture is active.
 - API: `MetalHost` / `MetalImage` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label` via CoreText/CoreGraphics, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize + `CAMetalLayer` drawable size update, `close`, `dispose_image`).
-- Presentation renders to a Shared BGRA8Unorm offscreen texture (MSL `vs_main`/`fs_main`/`fs_tex` pipeline with alpha blending and `MTLScissorRect`) and blits to `CAMetalLayer.nextDrawable` with `presentDrawable:` on `end`/`present`.
+- Presentation renders to a shared BGRA8Unorm texture with alpha blending and scissor clipping. The same Metal command buffer copies that texture to the layer drawable and submits it for presentation. A later frame waits before reusing the upload buffer.
 - Explicit non-fallback contract: `supports_glsl()` returns `false`; custom GLSL `mesh_shader` is not provided on Metal.
-- Verified on Apple M4 (macOS arm64) with Wang AOT (`build-bin --backend native --no-plugins`):
-  - `tests/metal_host.test.wang` (native and interpreter): background/rect/scissor-inside/scissor-outside/triangle pixel readback + CoreText CJK/Latin texture checks pass.
-  - `tests/metal_window_probe.wang`: real 640x360 NSWindow + CAMetalLayer renders 60 frames, 6 pixel readback assertions pass, BMP readback written (`METAL_WINDOW_PROBE_OK device=Apple M4`).
-  - Full `wang test tests` and `wang test tests --native` both pass 58/58.
+- `new_scene` creates a native color and depth target on the host command queue. `upload_mesh` copies packed positions and triangle indices into GPU buffers. `scene_mesh` takes a column-major matrix in Metal clip space and a flat RGB color. Use `scene_rgb` for an explicit object ID readback and `draw_scene` to composite the completed target. The same queue orders rendering and compositing.
+- `tests/metal_scene.test.wang` verifies depth order, clear color, invalid indices, exact RGB readback and compositing after the caller releases the scene. The updated window probe verifies drawable submission and scene pixels on Apple M4. Its requested 1920×1080 window had a 1920×953 client on this display.
+- The existing 2D host tests cover clear color, clipping, triangles, and CoreText CJK and Latin text. The indexed scene and 2D host GPU reads both passed with Wang Release 1.0.0 native on Apple M4 for this change.
 - Note: automated OS-level window screenshot via `screencapture` on the build host is blocked by Screen Recording (TCC) permission for the shell session; pixel verification uses Metal GPU readback (`getBytes:bytesPerRow:...`) and drawable presentation.
 ## Native DX12 host (`src/dx12_host.wang`, Windows x64)
 

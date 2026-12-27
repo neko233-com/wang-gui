@@ -2,6 +2,7 @@
 import "../src/gui.wang" as gui;
 import png;
 import fs;
+import os;
 
 @Version("1")
 
@@ -34,6 +35,37 @@ fn SaveCapture(frame: bytes, w: int32, h: int32) {
     fs.write_byte_buf("build/tint/colors.png", out.data);
 }
 
+fn SceneSwatch(v:gui.Ui){
+    let target=gui.scene_target(v,96,96);
+    Assert(gui.scene_target_valid(target));
+    let positions=Ptr.Alloc(36);
+    Ptr.StoreI32(positions,-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,8),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,12),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,16),-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,20),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,24),0);
+    Ptr.StoreI32(Ptr.Add(positions,28),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,32),0x3f000000);
+    let matrix=Ptr.Alloc(128);
+    var i:int64=0;
+    while(i<16){
+        var value:float64=0.0;
+        if(i%5==0){value=1.0;}
+        Ptr.StoreF64(Ptr.Add(matrix,i*8),value);
+        i+=1;
+    }
+    Assert(gui.begin_scene_target(target,0,true));
+    Assert(gui.scene_target_mesh(target,matrix,0x77aadd,positions,3,12,Ptr.Null(),3,0));
+    Assert(gui.end_scene_target(target));
+    AssertEq(gui.scene_target_rgb(target,48,30),0x77aadd);
+    Assert(gui.draw_scene_target(v,target,400,0,96,96));
+    gui.close_scene_target(target);
+    Ptr.Free(matrix);
+    Ptr.Free(positions);
+}
+
 fn main() {
     let pixels = Bytes.New(4);
     var i: int32 = 0;
@@ -41,8 +73,18 @@ fn main() {
     let white = png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
     Assert(white.ok);
     fs.write_byte_buf("build/tint/white.png", white.data);
-    let v = gui.window("Projective tint", 400, 180);
+    let useMetal = os.args().Len()==1 && os.args().Get(0)=="metal";
+    var requestedW:int64=400;
+    var requestedH:int64=180;
+    var api="";
+    if(useMetal){requestedW=1920;requestedH=1080;api="metal";}
+    let v = gui.window_backend("Projective tint",requestedW,requestedH,false,api);
     gui.poll(v);
+    if(useMetal){
+        AssertEq(gui.backend(v),"metal");
+        Assert(Ptr.IsNull(v.host.rc));
+        Assert(gui.typeface(v,"BlackEngine Sans"));
+    }
     let t = gui.texture_for(v, "build/tint/white.png");
     Assert(t.width == 1 && t.height == 1);
     gui.begin(v);
@@ -56,8 +98,13 @@ fn main() {
         300.0,100.0,1.0,200.0,100.0,1.0,0x00ffff,128));
     gui.region(v,t,0,0,1,1,300,0,100,100);
     gui.regions_end(v);
+    if(useMetal){
+        gui.label(v,12,108,220,"场景 · Scene",0xffffff,0);
+        SceneSwatch(v);
+    }
     v.capture_path = "build/tint/colors.bmp";
     gui.present(v);
+    if(useMetal){Assert(v.host.surface.drawableSubmitted);}
     let w = v.width;
     let h = v.height;
     let renderer = v.host.renderer;
@@ -75,4 +122,5 @@ fn main() {
     AssertEq(tri,0x247ac9);
     AssertEq(alpha,0x008080);
     AssertEq(plain,0xffffff);
+    if(useMetal){AssertEq(Read(frame,w,h,448),0x77aadd);}
 }

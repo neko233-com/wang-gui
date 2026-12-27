@@ -1,0 +1,54 @@
+// Run on the requested backend's native host after the headless checks.
+import "../src/gui.wang" as gui;
+import fs;
+import os;
+@Version("1")
+
+fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
+    let at=(54+((height-1-y)*width+x)*4) as int32;
+    return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
+}
+
+fn main(){
+    let args=os.args();
+    Assert(args.Len()==2);
+    let backend=args.Get(0);
+    let file=args.Get(1);
+    Assert(backend=="metal" || backend=="d3d12");
+    let v=gui.window_backend("BlackEngine GUI GPU probe",1920,1080,false,backend);
+    gui.poll(v);
+    AssertEq(gui.backend(v),backend);
+    Assert(Ptr.IsNull(v.host.rc));
+    Assert(v.width>=420 && v.height>=100 && gui.typeface(v,"BlackEngine Sans"));
+
+    gui.begin(v);
+    gui.box(v,0,0,v.width,v.height,0x202030);
+    gui.clip(v,20,20,40,40);
+    gui.box(v,0,0,80,80,0x246afe);
+    gui.clip(v,0,0,0,0);
+    gui.label(v,96,20,300,"场景 · Scene",0xffffff,0x202030);
+    gui.hit(v,"scene",96,20,300,24);
+    AssertEq(v.hits.Len(),1);
+    v.capture_path=file;
+    gui.present(v);
+    let width=v.width;
+    let height=v.height;
+    gui.shutdown(v);
+
+    let pixels=fs.read_byte_buf(file);
+    AssertEq(pixels.Len() as int64,54+width*height*4);
+    AssertEq(Pixel(pixels,width,height,30,30),0x246afe);
+    AssertEq(Pixel(pixels,width,height,10,10),0x202030);
+    var glyphs:int64=0;
+    var y:int64=20;
+    while(y<44){
+        var x:int64=96;
+        while(x<396){
+            if(Pixel(pixels,width,height,x,y)>0x404040){glyphs+=1;}
+            x+=1;
+        }
+        y+=1;
+    }
+    Assert(glyphs>20);
+    Io.Println("native-gui-ok "+backend+" "+ToString(width)+"x"+ToString(height)+" glyphPixels="+ToString(glyphs));
+}

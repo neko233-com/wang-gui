@@ -40,6 +40,9 @@ fn m_utf8(p:ptr)->string{
 }
 fn m_pool_push()->ptr{return Ptr.CallPtr(m_objc("objc_autoreleasePoolPush"));}
 fn m_pool_pop(p:ptr){Ptr.CallVoid(m_objc("objc_autoreleasePoolPop"),p);}
+fn m_release(object:ptr){
+    if(!Ptr.IsNull(object)){Ptr.CallVoid(m_msg(),object,m_sel("release"));}
+}
 
 // Ptr has no StoreF32; convert binary64 to IEEE-754 binary32 bits with round-to-nearest-even.
 fn m_f32(tmp:ptr,value:float64)->int64{
@@ -144,7 +147,7 @@ fn m_font_path(family:string)->string{
     return "";
 }
 
-fn m_make_font(family:string,size:float64)->ptr{
+fn m_make_font(family:string,size:float64,privateRequired:bool)->ptr{
     let path=m_font_path(family);
     if(path!=""){
         let c=Ptr.ToCstr(path);
@@ -160,27 +163,308 @@ fn m_make_font(family:string,size:float64)->ptr{
             }
         }
     }
+    if(privateRequired){return Ptr.Null();}
     var ps="PingFangSC-Regular";
     if(family=="BlackEngine Serif" || family=="Noto Serif SC"){ps="SongtiSC-Regular";}
     return Ptr.CallPtr(m_ct("CTFontCreateWithName"),m_str(ps),size,0);
 }
 
-pub class MetalImage { tex:ptr; w:int64; h:int64; device:ptr; }
-class MetalDraw { tex:ptr; first:int32; count:int32; textured:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; }
+pub class MetalImage {
+    tex:ptr; w:int64; h:int64; device:ptr;
+    fn dispose_image(){
+        if(!Ptr.IsNull(self.tex)){
+            Ptr.CallVoid(m_msg(),self.tex,m_sel("release"));
+            self.tex=Ptr.Null();
+        }
+    }
+}
+class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; }
 
 pub class MetalHost {
     win:ptr; view:ptr; layer:ptr; device:ptr; queue:ptr;
-    psoColor:ptr; psoTex:ptr; sampler:ptr; offTex:ptr; vbuf:ptr; font:ptr;
+    psoColor:ptr; psoTex:ptr; psoBackdrop:ptr; sampler:ptr; samplerLinear:ptr; offTex:ptr; backdropTex:ptr; vbuf:ptr; font:ptr;
+    submitted:ptr; drawableSubmitted:bool;
+    captureManager:ptr;
     width:int64; height:int64; closed:bool; changed:bool;
     code:int64; input:string; x:int64; y:int64; wheel:int64; ctrl:bool;
     verts:ptr; vertCount:int64; vertCap:int64; draws:List<MetalDraw>;
     clipOn:bool; clipX:int64; clipY:int64; clipW:int64; clipH:int64;
+
+    fn set_capture(manager:ptr){self.captureManager=manager;}
+
+    fn prepare_backdrop()->bool{
+        if(Ptr.IsNull(self.psoBackdrop)){
+            self.psoBackdrop=m_compile_pipeline(self.device,m_msl_backdrop(),"vbackdrop","fbackdrop",false);
+            if(Ptr.IsNull(self.psoBackdrop)){return false;}
+        }
+        if(Ptr.IsNull(self.backdropTex)){
+            let pool=m_pool_push();
+            self.backdropTex=m_make_backdrop(self.device,self.width,self.height);
+            m_pool_pop(pool);
+        }
+        return !Ptr.IsNull(self.backdropTex);
+    }
+
+    fn m_gpu_init()->bool{
+        m_appkit("NSApplicationMain");
+        m_ct("CTLineDraw");
+        m_cg("CGContextDrawImage");
+        m_metal("MTLCreateSystemDefaultDevice");
+        m_quartz("CAFrameRateRangeMake");
+        if(os.platform()!="macos"){return false;}
+        let device=Ptr.CallPtr(m_metal("MTLCreateSystemDefaultDevice"));
+        if(Ptr.IsNull(device)){return false;}
+        let psoColor=m_compile_pipeline(device,m_msl_color(),"vcol","fcol",false);
+        let psoTex=m_compile_pipeline(device,m_msl_tex(),"vtex","ftex",false);
+        if(Ptr.IsNull(psoColor) || Ptr.IsNull(psoTex)){return false;}
+        let queue=Ptr.CallPtr(m_msg(),device,m_sel("newCommandQueue"));
+        if(Ptr.IsNull(queue)){return false;}
+        Ptr.CallVoid(m_msg(),queue,m_sel("setLabel:"),m_str("Wang GUI Metal queue"));
+        let smp=m_sampler(device,0);
+        let linear=m_sampler(device,1);
+        let vbuf=Ptr.CallPtr(m_msg(),device,m_sel("newBufferWithLength:options:"),self.vertCap*36,0);
+        let offTex=m_make_offscreen(device,self.width,self.height);
+        if(Ptr.IsNull(smp) || Ptr.IsNull(linear) || Ptr.IsNull(vbuf) || Ptr.IsNull(offTex)){return false;}
+        self.device=device;self.queue=queue;self.psoColor=psoColor;self.psoTex=psoTex;
+        self.sampler=smp;self.samplerLinear=linear;self.vbuf=vbuf;self.offTex=offTex;
+        self.verts=Ptr.Alloc(self.vertCap*36);
+        self.font=m_make_font("System",15.0,false);
+        return true;
+    }
+
+    fn m_push_draw(start:int64,count:int32,tex:ptr,textured:bool){
+        self.push_draw(start,count,tex,textured,self.sampler);
+    }
+
+    fn push_draw(start:int64,count:int32,tex:ptr,textured:bool,sampler:ptr){
+        if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
+        if(start+count!=self.vertCount){self.vertCount=start;return;}
+        if(textured){Ptr.CallVoid(m_msg(),tex,m_sel("retain"));}
+        let d=new MetalDraw{tex:tex,sampler:sampler,first:start as int32,count:count,textured:textured,backdrop:false,
+            clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH};
+        self.draws.Push(d);
+    }
+
+    fn push_backdrop(start:int64,count:int32){
+        if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
+        if(start+count!=self.vertCount){self.vertCount=start;return;}
+        let d=new MetalDraw{tex:Ptr.Null(),sampler:self.samplerLinear,first:start as int32,count:count,
+            textured:false,backdrop:true,clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH};
+        self.draws.Push(d);
+    }
+
+    fn release_draws(){
+        var i:int32=0;
+        while(i<self.draws.Len()){
+            m_release(self.draws.Get(i).tex);
+            i+=1;
+        }
+        self.draws.Clear();
+    }
+
+    fn m_vtx(tmp:ptr,x:float64,y:float64,u:float64,v:float64,r:float64,g:float64,b:float64,a:float64,weight:float64){
+        if(self.vertCount>=self.vertCap){return;}
+        let base=self.vertCount*36;
+        Ptr.StoreI32(Ptr.Add(self.verts,base),m_f32(tmp,x));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+4),m_f32(tmp,y));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+8),m_f32(tmp,u));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+12),m_f32(tmp,v));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+16),m_f32(tmp,r));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+20),m_f32(tmp,g));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+24),m_f32(tmp,b));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+28),m_f32(tmp,a));
+        Ptr.StoreI32(Ptr.Add(self.verts,base+32),m_f32(tmp,weight));
+        self.vertCount+=1;
+    }
+
+    fn begin(clearRgb:int64){
+        if(!valid(self) || self.closed){return;}
+        self.vertCount=0;
+        self.release_draws();
+        self.clipOn=false;
+        quad(self,0,0,self.width,self.height,clearRgb);
+    }
+
+    fn clip(x:int64,y:int64,w:int64,h:int64){
+        if(w==0){
+            self.clipOn=false;
+            return;
+        }
+        self.clipOn=true;self.clipX=x;self.clipY=y;self.clipW=w;self.clipH=h;
+    }
+
+    fn resize(w:int64,h:int64)->bool{
+        if(!valid(self) || self.closed || w<1 || h<1 || w>8192 || h>8192){return false;}
+        if(w==self.width && h==self.height){return true;}
+        let pool=m_pool_push();
+        let replacement=m_make_offscreen(self.device,w,h);
+        if(Ptr.IsNull(replacement)){m_pool_pop(pool);return false;}
+        var backdrop=Ptr.Null();
+        if(!Ptr.IsNull(self.backdropTex)){
+            backdrop=m_make_backdrop(self.device,w,h);
+            if(Ptr.IsNull(backdrop)){m_release(replacement);m_pool_pop(pool);return false;}
+        }
+        m_wait_frame(self);
+        m_release(self.submitted);self.submitted=Ptr.Null();
+        m_release(self.offTex);
+        m_release(self.backdropTex);
+        self.offTex=replacement;
+        self.backdropTex=backdrop;
+        self.width=w;self.height=h;self.changed=true;self.drawableSubmitted=false;
+        if(!Ptr.IsNull(self.layer)){
+            Ptr.CallVoid(m_msg(),self.layer,m_sel("setDrawableSize:"),w as float64,h as float64);
+        }
+        m_pool_pop(pool);
+        return true;
+    }
+
+    fn set_typeface(family:string)->bool{
+        if(!valid(self) || self.closed){return false;}
+        let strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+        if(!strict && family!="System" && family!="Noto Sans SC" && family!="Noto Serif SC"){return false;}
+        let pool=m_pool_push();
+        let next=m_make_font(family,15.0,strict);
+        if(Ptr.IsNull(next)){m_pool_pop(pool);return false;}
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(m_cf("CFRelease"),self.font);}
+        self.font=next;
+        self.changed=true;
+        m_pool_pop(pool);
+        return true;
+    }
+
+    fn end(){
+        if(!valid(self) || self.closed || Ptr.IsNull(self.offTex)){return;}
+        let pool=m_pool_push();
+        self.drawableSubmitted=false;
+        m_wait_frame(self);
+        m_release(self.submitted);
+        let cb=m_encode(self,self.offTex);
+        if(!Ptr.IsNull(self.layer)){
+            let drawable=Ptr.CallPtr(m_msg(),self.layer,m_sel("nextDrawable"));
+            if(!Ptr.IsNull(drawable)){
+                let dtex=Ptr.CallPtr(m_msg(),drawable,m_sel("texture"));
+                let w=Ptr.CallI64(m_msg(),dtex,m_sel("width"));
+                let h=Ptr.CallI64(m_msg(),dtex,m_sel("height"));
+                if(w==self.width && h==self.height){
+                    let blit=Ptr.CallPtr(m_msg(),cb,m_sel("blitCommandEncoder"));
+                    Ptr.CallVoid(m_msg(),blit,m_sel("copyFromTexture:toTexture:"),self.offTex,dtex);
+                    Ptr.CallVoid(m_msg(),blit,m_sel("endEncoding"));
+                    Ptr.CallVoid(m_msg(),cb,m_sel("presentDrawable:"),drawable);
+                    self.drawableSubmitted=true;
+                }
+            }
+        }
+        self.submitted=Ptr.CallPtr(m_msg(),cb,m_sel("retain"));
+        Ptr.CallVoid(m_msg(),cb,m_sel("commit"));
+        m_pool_pop(pool);
+    }
+
+    fn m_event_coords(ev:ptr)->bool{
+        let buf=Ptr.Alloc(32);
+        if(!m_invoke_rect(ev,m_sel("locationInWindow"),buf)){Ptr.Free(buf);return false;}
+        let lx=Ptr.LoadF64(buf);
+        let ly=Ptr.LoadF64(Ptr.Add(buf,8));
+        Ptr.Free(buf);
+        self.x=Math.Floor(lx) as int64;
+        self.y=Math.Floor((self.height as float64)-ly) as int64;
+        return true;
+    }
+
+    fn poll(){
+        if(!valid(self) || Ptr.IsNull(self.win) || self.closed){return;}
+        self.code=0;self.wheel=0;self.input="";
+        let pool=m_pool_push();
+        let rect=Ptr.Alloc(32);
+        if(m_invoke_rect(self.view,m_sel("frame"),rect)){
+            let rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
+            let rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
+            if(rw>0 && rh>0){self.resize(rw,rh);}
+        }
+        Ptr.Free(rect);
+        if(Ptr.CallI64(m_msg(),self.win,m_sel("isVisible"))==0){self.closed=true;m_pool_pop(pool);return;}
+        let number=Ptr.CallI64(m_msg(),self.win,m_sel("windowNumber"));
+        let mode=Ptr.LoadPtr(m_appkit("NSDefaultRunLoopMode"));
+        let past=Ptr.CallPtr(m_msg(),m_class("NSDate"),m_sel("distantPast"));
+        let next=m_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
+        var guard:int32=0;
+        while(guard<32){
+            guard+=1;
+            let ev=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),m_class("NSApplication"),m_sel("sharedApplication")),next,-1,past,mode,1);
+            if(Ptr.IsNull(ev)){break;}
+            let kind=Ptr.CallI64(m_msg(),ev,m_sel("type"));
+            let evwin=Ptr.CallI64(m_msg(),ev,m_sel("windowNumber"));
+            if(evwin!=0 && evwin!=number){continue;}
+            let flags=Ptr.CallI64(m_msg(),ev,m_sel("modifierFlags"));
+            self.ctrl=(flags/262144)%2==1 || (flags/1048576)%2==1;
+            if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7){
+                if(!m_event_coords(self,ev)){continue;}
+                var code:int64=512;
+                if(kind==1){code=513;} else if(kind==2){code=514;}
+                else if(kind==3){code=516;} else if(kind==4){code=517;}
+                self.code=code;
+                if(kind==1 || kind==3 || kind==2 || kind==4){break;}
+                continue;
+            }
+            if(kind==22){
+                m_event_coords(self,ev);
+                let dy=Ptr.CallF64(m_msg(),ev,m_sel("scrollingDeltaY"));
+                var steps=Math.Round(dy) as int64;
+                if(steps==0 && dy!=0.0){if(dy>0.0){steps=1;}else{steps=-1;}}
+                self.wheel=steps;
+                if(steps!=0){self.code=522;break;}
+                continue;
+            }
+            if(kind==10){
+                let vk=m_keycode(Ptr.CallI64(m_msg(),ev,m_sel("keyCode")));
+                let chars=m_utf8(Ptr.CallPtr(m_msg(),ev,m_sel("characters")));
+                if(chars!=""){
+                    let bs=chars.AsBytes();
+                    if(bs.Len()>0 && bs.Get(0) as int64>=32){self.input=chars;}
+                }
+                if(vk!=0){self.code=vk;break;}
+            }
+        }
+        m_pool_pop(pool);
+    }
+
+    fn close(){
+        self.closed=true;
+        if(!Ptr.IsNull(self.verts)){Ptr.Free(self.verts);self.verts=Ptr.Null();}
+        if(os.platform()!="macos"){return;}
+        let pool=m_pool_push();
+        stop_trace(self);
+        m_wait_frame(self);
+        self.release_draws();
+        m_release(self.submitted);self.submitted=Ptr.Null();
+        if(!Ptr.IsNull(self.offTex)){Ptr.CallVoid(m_msg(),self.offTex,m_sel("release"));self.offTex=Ptr.Null();}
+        m_release(self.backdropTex);self.backdropTex=Ptr.Null();
+        if(!Ptr.IsNull(self.vbuf)){Ptr.CallVoid(m_msg(),self.vbuf,m_sel("release"));self.vbuf=Ptr.Null();}
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(m_cf("CFRelease"),self.font);self.font=Ptr.Null();}
+        if(!Ptr.IsNull(self.layer)){Ptr.CallVoid(m_msg(),self.layer,m_sel("removeFromSuperlayer"));self.layer=Ptr.Null();}
+        if(!Ptr.IsNull(self.win)){
+            Ptr.CallVoid(m_msg(),self.win,m_sel("orderOut:"),0);
+            Ptr.CallVoid(m_msg(),self.win,m_sel("close"));
+            m_release(self.win);
+            self.win=Ptr.Null();
+        }
+        m_release(self.view);self.view=Ptr.Null();
+        m_release(self.sampler);self.sampler=Ptr.Null();
+        m_release(self.samplerLinear);self.samplerLinear=Ptr.Null();
+        m_release(self.psoBackdrop);self.psoBackdrop=Ptr.Null();
+        m_release(self.psoTex);self.psoTex=Ptr.Null();
+        m_release(self.psoColor);self.psoColor=Ptr.Null();
+        m_release(self.queue);self.queue=Ptr.Null();
+        m_release(self.device);self.device=Ptr.Null();
+        m_pool_pop(pool);
+    }
 }
 
 fn m_empty_host(w:int64,h:int64)->MetalHost{
     let draws:List<MetalDraw> = List.New();
     return new MetalHost{win:Ptr.Null(),view:Ptr.Null(),layer:Ptr.Null(),device:Ptr.Null(),queue:Ptr.Null(),
-        psoColor:Ptr.Null(),psoTex:Ptr.Null(),sampler:Ptr.Null(),offTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),
+        psoColor:Ptr.Null(),psoTex:Ptr.Null(),psoBackdrop:Ptr.Null(),sampler:Ptr.Null(),samplerLinear:Ptr.Null(),
+        offTex:Ptr.Null(),backdropTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),
+        submitted:Ptr.Null(),drawableSubmitted:false,captureManager:Ptr.Null(),
         width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,ctrl:false,
         verts:Ptr.Null(),vertCount:0,vertCap:65536,draws:draws,
         clipOn:false,clipX:0,clipY:0,clipW:0,clipH:0};
@@ -190,15 +474,74 @@ pub fn valid(win:MetalHost)->bool{
     return !Ptr.IsNull(win.device);
 }
 
+pub fn resize(win:MetalHost,w:int64,h:int64)->bool{return win.resize(w,h);}
+pub fn set_typeface(win:MetalHost,family:string)->bool{return win.set_typeface(family);}
+
 pub fn device_name(win:MetalHost)->string{
     if(!valid(win)){return "";}
     return m_utf8(Ptr.CallPtr(m_msg(),win.device,m_sel("name")));
 }
 
+// Capture this host's command queue, including its scene and UI commands.
+// Call before drawing and stop after the desired frame has been submitted.
+pub fn start_trace(win:MetalHost,path:string)->string{
+    if(!valid(win) || win.closed){return "Metal capture requires an open Metal host";}
+    if(!path.StartsWith("/") || !path.EndsWith(".gputrace")){
+        return "Metal capture requires an absolute .gputrace path";
+    }
+    let pool=m_pool_push();
+    let error=m_start_trace(win,path);
+    m_pool_pop(pool);
+    return error;
+}
+
+fn m_start_trace(win:MetalHost,path:string)->string{
+    let msg=m_msg();
+    let fileManager=Ptr.CallPtr(msg,m_class("NSFileManager"),m_sel("defaultManager"));
+    let location=m_str(path);
+    if(Ptr.CallI32(msg,fileManager,m_sel("fileExistsAtPath:"),location)!=0){
+        return "Metal capture output already exists";
+    }
+    let manager=Ptr.CallPtr(msg,m_class("MTLCaptureManager"),m_sel("sharedCaptureManager"));
+    if(Ptr.IsNull(manager) || Ptr.CallI32(msg,manager,m_sel("supportsDestination:"),2)==0){
+        return "Metal trace unavailable. Launch with MTL_CAPTURE_ENABLED=1";
+    }
+    if(Ptr.CallI32(msg,manager,m_sel("isCapturing"))!=0){return "A Metal capture is already active";}
+    let url=Ptr.CallPtr(msg,m_class("NSURL"),m_sel("fileURLWithPath:"),location);
+    let descriptor=Ptr.CallPtr(msg,m_class("MTLCaptureDescriptor"),m_sel("new"));
+    Ptr.CallVoid(msg,descriptor,m_sel("setCaptureObject:"),win.queue);
+    Ptr.CallVoid(msg,descriptor,m_sel("setDestination:"),2);
+    Ptr.CallVoid(msg,descriptor,m_sel("setOutputURL:"),url);
+    let out=Ptr.Alloc(8);
+    Ptr.StorePtr(out,Ptr.Null());
+    let ok=Ptr.CallI32(msg,manager,m_sel("startCaptureWithDescriptor:error:"),descriptor,out)!=0;
+    var error="";
+    if(ok){win.set_capture(manager);}
+    else{
+        let nativeError=Ptr.LoadPtr(out);
+        if(!Ptr.IsNull(nativeError)){
+            error=m_utf8(Ptr.CallPtr(msg,nativeError,m_sel("localizedDescription")));
+        }
+        if(error==""){error="Could not start the Metal frame capture";}
+    }
+    Ptr.Free(out);
+    m_release(descriptor);
+    return error;
+}
+
+pub fn stop_trace(win:MetalHost)->bool{
+    if(Ptr.IsNull(win.captureManager)){return false;}
+    let pool=m_pool_push();
+    Ptr.CallVoid(m_msg(),win.captureManager,m_sel("stopCapture"));
+    win.set_capture(Ptr.Null());
+    m_pool_pop(pool);
+    return true;
+}
+
 fn m_msl_color()->string{
     return r#"#include <metal_stdlib>
 using namespace metal;
-struct V { float x, y, u, v, r, g, b, a; };
+struct V { float x, y, u, v, r, g, b, a, weight; };
 struct O { float4 pos [[position]]; float4 col; };
 vertex O vcol(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant float* vsz [[buffer(1)]]) {
   V v = verts[id];
@@ -212,12 +555,12 @@ fragment float4 fcol(O in [[stage_in]]) { return in.col; }
 fn m_msl_tex()->string{
     return r#"#include <metal_stdlib>
 using namespace metal;
-struct V { float x, y, u, v, r, g, b, a; };
+struct V { float x, y, u, v, r, g, b, a, weight; };
 struct O { float4 pos [[position]]; float2 uv; float4 col; };
 vertex O vtex(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant float* vsz [[buffer(1)]]) {
   V v = verts[id];
   float2 p = float2(v.x / vsz[0] * 2.0 - 1.0, 1.0 - v.y / vsz[1] * 2.0);
-  O o; o.pos = float4(p, 0.0, 1.0); o.uv = float2(v.u, v.v); o.col = float4(v.r, v.g, v.b, v.a); return o;
+  O o; o.pos = float4(p * v.weight, 0.0, v.weight); o.uv = float2(v.u, v.v); o.col = float4(v.r, v.g, v.b, v.a); return o;
 }
 fragment float4 ftex(O in [[stage_in]], texture2d<float> t [[texture(0)]], sampler smp [[sampler(0)]]) {
   float4 c = t.sample(smp, in.uv);
@@ -226,7 +569,34 @@ fragment float4 ftex(O in [[stage_in]], texture2d<float> t [[texture(0)]], sampl
 "#;
 }
 
-fn m_compile_pipeline(device:ptr,source:string,vsName:string,fsName:string)->ptr{
+fn m_msl_backdrop()->string{
+    return r#"#include <metal_stdlib>
+using namespace metal;
+struct V { float x, y, u, v, r, g, b, a, weight; };
+struct O { float4 pos [[position]]; float2 uv; float4 tint; };
+vertex O vbackdrop(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant float* vsz [[buffer(1)]]) {
+  V v = verts[id];
+  float2 p = float2(v.x / vsz[0] * 2.0 - 1.0, 1.0 - v.y / vsz[1] * 2.0);
+  O o; o.pos = float4(p, 0.0, 1.0); o.uv = float2(v.x / vsz[0], v.y / vsz[1]);
+  o.tint = float4(v.r, v.g, v.b, v.a); return o;
+}
+fragment float4 fbackdrop(O in [[stage_in]], texture2d<float> source [[texture(0)]], sampler smp [[sampler(0)]]) {
+  float2 step = float2(3.0 / float(source.get_width()), 3.0 / float(source.get_height()));
+  float3 sum = source.sample(smp, in.uv).rgb * 4.0;
+  sum += source.sample(smp, in.uv + float2(-step.x, 0.0)).rgb * 2.0;
+  sum += source.sample(smp, in.uv + float2( step.x, 0.0)).rgb * 2.0;
+  sum += source.sample(smp, in.uv + float2(0.0, -step.y)).rgb * 2.0;
+  sum += source.sample(smp, in.uv + float2(0.0,  step.y)).rgb * 2.0;
+  sum += source.sample(smp, in.uv + float2(-step.x, -step.y)).rgb;
+  sum += source.sample(smp, in.uv + float2( step.x, -step.y)).rgb;
+  sum += source.sample(smp, in.uv + float2(-step.x,  step.y)).rgb;
+  sum += source.sample(smp, in.uv + float2( step.x,  step.y)).rgb;
+  return float4(mix(sum / 16.0, in.tint.rgb, clamp(in.tint.a, 0.0, 1.0)), 1.0);
+}
+"#;
+}
+
+fn m_compile_pipeline(device:ptr,source:string,vsName:string,fsName:string,depth:bool)->ptr{
     let pool=m_pool_push();
     var result=Ptr.Null();
     let errBuf=Ptr.Alloc(8);
@@ -240,13 +610,18 @@ fn m_compile_pipeline(device:ptr,source:string,vsName:string,fsName:string)->ptr
         Ptr.CallVoid(m_msg(),psd,m_sel("setFragmentFunction:"),fs);
         let att0=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),psd,m_sel("colorAttachments")),m_sel("objectAtIndexedSubscript:"),0);
         Ptr.CallVoid(m_msg(),att0,m_sel("setPixelFormat:"),80);
-        Ptr.CallVoid(m_msg(),att0,m_sel("setBlendingEnabled:"),1);
-        Ptr.CallVoid(m_msg(),att0,m_sel("setSourceRGBBlendFactor:"),1);
-        Ptr.CallVoid(m_msg(),att0,m_sel("setDestinationRGBBlendFactor:"),5);
-        Ptr.CallVoid(m_msg(),att0,m_sel("setSourceAlphaBlendFactor:"),1);
-        Ptr.CallVoid(m_msg(),att0,m_sel("setDestinationAlphaBlendFactor:"),5);
+        if(depth){
+            Ptr.CallVoid(m_msg(),psd,m_sel("setDepthAttachmentPixelFormat:"),252);
+        }else{
+            Ptr.CallVoid(m_msg(),att0,m_sel("setBlendingEnabled:"),1);
+            Ptr.CallVoid(m_msg(),att0,m_sel("setSourceRGBBlendFactor:"),1);
+            Ptr.CallVoid(m_msg(),att0,m_sel("setDestinationRGBBlendFactor:"),5);
+            Ptr.CallVoid(m_msg(),att0,m_sel("setSourceAlphaBlendFactor:"),1);
+            Ptr.CallVoid(m_msg(),att0,m_sel("setDestinationAlphaBlendFactor:"),5);
+        }
         Ptr.StorePtr(errBuf,Ptr.Null());
         result=Ptr.CallPtr(m_msg(),device,m_sel("newRenderPipelineStateWithDescriptor:error:"),psd,errBuf);
+        m_release(psd);m_release(vs);m_release(fs);m_release(lib);
     }
     Ptr.Free(errBuf);
     m_pool_pop(pool);
@@ -260,33 +635,23 @@ fn m_make_offscreen(device:ptr,w:int64,h:int64)->ptr{
     return Ptr.CallPtr(m_msg(),device,m_sel("newTextureWithDescriptor:"),desc);
 }
 
-fn m_gpu_init(win:MetalHost)->bool{
-    m_appkit("NSApplicationMain");
-    m_ct("CTLineDraw");
-    m_cg("CGContextDrawImage");
-    m_metal("MTLCreateSystemDefaultDevice");
-    m_quartz("CAFrameRateRangeMake");
-    if(os.platform()!="macos"){return false;}
-    let device=Ptr.CallPtr(m_metal("MTLCreateSystemDefaultDevice"));
-    if(Ptr.IsNull(device)){return false;}
-    let psoColor=m_compile_pipeline(device,m_msl_color(),"vcol","fcol");
-    let psoTex=m_compile_pipeline(device,m_msl_tex(),"vtex","ftex");
-    if(Ptr.IsNull(psoColor) || Ptr.IsNull(psoTex)){return false;}
-    let queue=Ptr.CallPtr(m_msg(),device,m_sel("newCommandQueue"));
-    if(Ptr.IsNull(queue)){return false;}
-    let sd=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),m_class("MTLSamplerDescriptor"),m_sel("alloc")),m_sel("init"));
-    Ptr.CallVoid(m_msg(),sd,m_sel("setMinFilter:"),0);
-    Ptr.CallVoid(m_msg(),sd,m_sel("setMagFilter:"),0);
-    let smp=Ptr.CallPtr(m_msg(),device,m_sel("newSamplerStateWithDescriptor:"),sd);
-    let vbuf=Ptr.CallPtr(m_msg(),device,m_sel("newBufferWithLength:options:"),win.vertCap*32,0);
-    let offTex=m_make_offscreen(device,win.width,win.height);
-    if(Ptr.IsNull(smp) || Ptr.IsNull(vbuf) || Ptr.IsNull(offTex)){return false;}
-    win.device=device;win.queue=queue;win.psoColor=psoColor;win.psoTex=psoTex;
-    win.sampler=smp;win.vbuf=vbuf;win.offTex=offTex;
-    win.verts=Ptr.Alloc(win.vertCap*32);
-    win.font=m_make_font("System",15.0);
-    return true;
+fn m_make_backdrop(device:ptr,w:int64,h:int64)->ptr{
+    let desc=Ptr.CallPtr(m_msg(),m_class("MTLTextureDescriptor"),m_sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),80,w,h,0);
+    Ptr.CallVoid(m_msg(),desc,m_sel("setStorageMode:"),0);
+    Ptr.CallVoid(m_msg(),desc,m_sel("setUsage:"),1);
+    return Ptr.CallPtr(m_msg(),device,m_sel("newTextureWithDescriptor:"),desc);
 }
+
+fn m_sampler(device:ptr,filter:int64)->ptr{
+    let sd=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),m_class("MTLSamplerDescriptor"),m_sel("alloc")),m_sel("init"));
+    Ptr.CallVoid(m_msg(),sd,m_sel("setMinFilter:"),filter);
+    Ptr.CallVoid(m_msg(),sd,m_sel("setMagFilter:"),filter);
+    let sampler=Ptr.CallPtr(m_msg(),device,m_sel("newSamplerStateWithDescriptor:"),sd);
+    m_release(sd);
+    return sampler;
+}
+
+fn m_gpu_init(win:MetalHost)->bool{return win.m_gpu_init();}
 
 // Create a Metal GPU host with an offscreen Shared render target only (no AppKit window).
 pub fn new_offscreen(w:int64,h:int64)->MetalHost{
@@ -397,12 +762,7 @@ pub fn empty_image()->MetalImage{
     return new MetalImage{tex:Ptr.Null(),w:0,h:0,device:Ptr.Null()};
 }
 
-pub fn dispose_image(img:MetalImage){
-    if(!Ptr.IsNull(img.tex)){
-        Ptr.CallVoid(m_msg(),img.tex,m_sel("release"));
-        img.tex=Ptr.Null();
-    }
-}
+pub fn dispose_image(img:MetalImage){img.dispose_image();}
 
 // Rasterize text via CoreText into an opaque BGRA texture (fg/bg are 0xRRGGBB).
 pub fn label(win:MetalHost,s:string,w:int64,fg:int64,bg:int64)->MetalImage{
@@ -485,24 +845,9 @@ pub fn label(win:MetalHost,s:string,w:int64,fg:int64,bg:int64)->MetalImage{
     return out;
 }
 
-fn m_push_draw(win:MetalHost,start:int64,count:int32,tex:ptr,textured:bool){
-    let d=new MetalDraw{tex:tex,first:start as int32,count:count,textured:textured,clip:win.clipOn,cx:win.clipX,cy:win.clipY,cw:win.clipW,ch:win.clipH};
-    win.draws.Push(d);
-}
+fn m_push_draw(win:MetalHost,start:int64,count:int32,tex:ptr,textured:bool){win.m_push_draw(start,count,tex,textured);}
 
-fn m_vtx(win:MetalHost,tmp:ptr,x:float64,y:float64,u:float64,v:float64,r:float64,g:float64,b:float64,a:float64){
-    if(win.vertCount>=win.vertCap){return;}
-    let base=win.vertCount*32;
-    Ptr.StoreI32(Ptr.Add(win.verts,base),m_f32(tmp,x));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+4),m_f32(tmp,y));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+8),m_f32(tmp,u));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+12),m_f32(tmp,v));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+16),m_f32(tmp,r));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+20),m_f32(tmp,g));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+24),m_f32(tmp,b));
-    Ptr.StoreI32(Ptr.Add(win.verts,base+28),m_f32(tmp,a));
-    win.vertCount+=1;
-}
+fn m_vtx(win:MetalHost,tmp:ptr,x:float64,y:float64,u:float64,v:float64,r:float64,g:float64,b:float64,a:float64){win.m_vtx(tmp,x,y,u,v,r,g,b,a,1.0);}
 
 pub fn rgba(win:MetalHost,x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){
     if(!valid(win) || w<=0 || h<=0){return;}
@@ -525,13 +870,31 @@ pub fn quad(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64){
     rgba(win,x,y,w,h,r,g,b,1.0);
 }
 
-pub fn begin(win:MetalHost,clearRgb:int64){
-    if(!valid(win) || win.closed){return;}
-    win.vertCount=0;
-    win.draws.Clear();
-    win.clipOn=false;
-    quad(win,0,0,win.width,win.height,clearRgb);
+// GPU-only backdrop blur. The current offscreen scene is copied lazily once
+// during end(), then this pane samples that separate immutable snapshot.
+pub fn backdrop(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
+    if(!valid(win) || win.closed || w<=0 || h<=0 || w>8192 || h>8192 ||
+        x< -8192 || x>8192 || y< -8192 || y>8192 || rgb<0 || rgb>0xffffff ||
+        tintAlpha!=tintAlpha || tintAlpha<0.0 || tintAlpha>1.0 || win.vertCount+6>win.vertCap ||
+        (win.clipOn && (win.clipW<=0 || win.clipH<=0))){return false;}
+    if(!win.prepare_backdrop()){return false;}
+    let tmp=Ptr.Alloc(8);
+    let start=win.vertCount;
+    let r=(((rgb/65536)%256) as float64)/255.0;
+    let g=(((rgb/256)%256) as float64)/255.0;
+    let b=((rgb%256) as float64)/255.0;
+    m_vtx(win,tmp,x as float64,y as float64,0.0,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,tintAlpha);
+    m_vtx(win,tmp,(x+w) as float64,(y+h) as float64,1.0,1.0,r,g,b,tintAlpha);
+    Ptr.Free(tmp);
+    win.push_backdrop(start,6);
+    return true;
 }
+
+pub fn begin(win:MetalHost,clearRgb:int64){win.begin(clearRgb);}
 
 pub fn triangle(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
     if(!valid(win)){return;}
@@ -573,15 +936,19 @@ pub fn line(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rg
 }
 
 // Match windows.wang clip: w==0 disables scissor, otherwise scissor rectangle in top-left coords.
-pub fn clip(win:MetalHost,x:int64,y:int64,w:int64,h:int64){
-    if(w==0 || h<=0){
-        win.clipOn=false;
-        return;
-    }
-    win.clipOn=true;win.clipX=x;win.clipY=y;win.clipW=w;win.clipH=h;
-}
+pub fn clip(win:MetalHost,x:int64,y:int64,w:int64,h:int64){win.clip(x,y,w,h);}
 
 pub fn region(win:MetalHost,img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){
+    sample_rect(win,img,dx,dy,dw,dh,u0,v0,u1,v1,true);
+}
+
+fn cached_sampler(win:MetalHost,point:bool)->ptr{
+    if(point){return win.sampler;}
+    return win.samplerLinear;
+}
+
+pub fn sample_rect(win:MetalHost,img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,
+    u0:float64,v0:float64,u1:float64,v1:float64,point:bool){
     if(!valid(win) || Ptr.IsNull(img.tex) || img.device!=win.device || dw<=0 || dh<=0){return;}
     let tmp=Ptr.Alloc(8);
     let start=win.vertCount;
@@ -592,7 +959,37 @@ pub fn region(win:MetalHost,img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,u
     m_vtx(win,tmp,(dx+dw) as float64,dy as float64,u1,v0,1.0,1.0,1.0,1.0);
     m_vtx(win,tmp,(dx+dw) as float64,(dy+dh) as float64,u1,v1,1.0,1.0,1.0,1.0);
     Ptr.Free(tmp);
-    m_push_draw(win,start,6,img.tex,true);
+    win.push_draw(start,6,img.tex,true,cached_sampler(win,point));
+}
+
+fn texture_corner_ok(x:float64,y:float64,w:float64,u:float64,v:float64)->bool{
+    if(x!=x || y!=y || w!=w || u!=u || v!=v){return false;}
+    return x>= -1.0e12 && x<=1.0e12 && y>= -1.0e12 && y<=1.0e12 && w>=1.0e-12 && w<=1.0e12 &&
+        u>=0.0 && u<=1.0 && v>=0.0 && v<=1.0;
+}
+
+pub fn textured_triangle(win:MetalHost,img:MetalImage,
+    x0:float64,y0:float64,w0:float64,u0:float64,v0:float64,
+    x1:float64,y1:float64,w1:float64,u1:float64,v1:float64,
+    x2:float64,y2:float64,w2:float64,u2:float64,v2:float64,
+    rgb:int64,alpha:int64,point:bool)->bool{
+    if(!valid(win) || Ptr.IsNull(img.tex) || img.device!=win.device || rgb<0 || rgb>0xffffff ||
+        alpha<0 || alpha>255 || win.vertCount+3>win.vertCap){return false;}
+    if(!texture_corner_ok(x0,y0,w0,u0,v0) || !texture_corner_ok(x1,y1,w1,u1,v1) ||
+        !texture_corner_ok(x2,y2,w2,u2,v2)){return false;}
+    if(alpha==0){return true;}
+    let tmp=Ptr.Alloc(8);
+    let start=win.vertCount;
+    let r=((rgb/65536) as float64)/255.0;
+    let g=((rgb/256%256) as float64)/255.0;
+    let b=((rgb%256) as float64)/255.0;
+    let a=(alpha as float64)/255.0;
+    win.m_vtx(tmp,x0,y0,u0,v0,r,g,b,a,w0);
+    win.m_vtx(tmp,x1,y1,u1,v1,r,g,b,a,w1);
+    win.m_vtx(tmp,x2,y2,u2,v2,r,g,b,a,w2);
+    Ptr.Free(tmp);
+    win.push_draw(start,3,img.tex,true,cached_sampler(win,point));
+    return true;
 }
 
 pub fn blit(win:MetalHost,img:MetalImage,x:int64,y:int64){
@@ -615,61 +1012,79 @@ fn m_set_scissor(enc:ptr,d:MetalDraw,fullW:int64,fullH:int64){
     Ptr.Free(scr);
 }
 
-fn m_encode(win:MetalHost,target:ptr)->ptr{
-    if(win.vertCount>0){
-        Ptr.CallPtr(m_sys("memcpy"),Ptr.CallPtr(m_msg(),win.vbuf,m_sel("contents")),win.verts,win.vertCount*32);
-    }
-    let cb=Ptr.CallPtr(m_msg(),win.queue,m_sel("commandBuffer"));
+fn m_render_encoder(cb:ptr,target:ptr,loadAction:int64)->ptr{
     let rpd=Ptr.CallPtr(m_msg(),m_class("MTLRenderPassDescriptor"),m_sel("renderPassDescriptor"));
     let att0=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),rpd,m_sel("colorAttachments")),m_sel("objectAtIndexedSubscript:"),0);
     Ptr.CallVoid(m_msg(),att0,m_sel("setTexture:"),target);
-    Ptr.CallVoid(m_msg(),att0,m_sel("setLoadAction:"),2);
+    Ptr.CallVoid(m_msg(),att0,m_sel("setLoadAction:"),loadAction);
     Ptr.CallVoid(m_msg(),att0,m_sel("setStoreAction:"),1);
-    let enc=Ptr.CallPtr(m_msg(),cb,m_sel("renderCommandEncoderWithDescriptor:"),rpd);
+    return Ptr.CallPtr(m_msg(),cb,m_sel("renderCommandEncoderWithDescriptor:"),rpd);
+}
+
+fn m_copy_backdrop(win:MetalHost,cb:ptr)->bool{
+    if(Ptr.IsNull(win.backdropTex)){return false;}
+    let blit=Ptr.CallPtr(m_msg(),cb,m_sel("blitCommandEncoder"));
+    if(Ptr.IsNull(blit)){return false;}
+    Ptr.CallVoid(m_msg(),blit,m_sel("copyFromTexture:toTexture:"),win.offTex,win.backdropTex);
+    Ptr.CallVoid(m_msg(),blit,m_sel("endEncoding"));
+    return true;
+}
+
+fn m_encode(win:MetalHost,target:ptr)->ptr{
+    if(win.vertCount>0){
+        Ptr.CallPtr(m_sys("memcpy"),Ptr.CallPtr(m_msg(),win.vbuf,m_sel("contents")),win.verts,win.vertCount*36);
+    }
+    let cb=Ptr.CallPtr(m_msg(),win.queue,m_sel("commandBuffer"));
+    var enc=m_render_encoder(cb,target,2);
     let vsz=Ptr.Alloc(8);
     let ftmp=Ptr.Alloc(8);
     Ptr.StoreI32(vsz,m_f32(ftmp,win.width as float64));
     Ptr.StoreI32(Ptr.Add(vsz,4),m_f32(ftmp,win.height as float64));
+    var backdropCopied=false;
     var i:int32=0;
     while(i<win.draws.Len()){
+        if(Ptr.IsNull(enc)){break;}
         let d=win.draws.Get(i);
         if(d.count>0){
-            if(d.textured){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoTex);}
+            if(d.backdrop && !backdropCopied){
+                Ptr.CallVoid(m_msg(),enc,m_sel("endEncoding"));
+                if(m_copy_backdrop(win,cb)){
+                    backdropCopied=true;
+                    enc=m_render_encoder(cb,target,1);
+                }else{enc=Ptr.Null();}
+            }
+            if(Ptr.IsNull(enc)){break;}
+            if(d.backdrop){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoBackdrop);}
+            else if(d.textured){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoTex);}
             else{Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoColor);}
             Ptr.CallVoid(m_msg(),enc,m_sel("setVertexBuffer:offset:atIndex:"),win.vbuf,0,0);
             Ptr.CallVoid(m_msg(),enc,m_sel("setVertexBytes:length:atIndex:"),vsz,8,1);
-            if(d.textured){
+            if(d.backdrop){
+                Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentTexture:atIndex:"),win.backdropTex,0);
+                Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentSamplerState:atIndex:"),d.sampler,0);
+            }else if(d.textured){
                 Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentTexture:atIndex:"),d.tex,0);
-                Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentSamplerState:atIndex:"),win.sampler,0);
+                Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentSamplerState:atIndex:"),d.sampler,0);
             }
             m_set_scissor(enc,d,win.width,win.height);
             Ptr.CallVoid(m_msg(),enc,m_sel("drawPrimitives:vertexStart:vertexCount:"),3,d.first,d.count);
         }
         i+=1;
     }
-    Ptr.CallVoid(m_msg(),enc,m_sel("endEncoding"));
+    if(!Ptr.IsNull(enc)){Ptr.CallVoid(m_msg(),enc,m_sel("endEncoding"));}
     Ptr.Free(vsz);Ptr.Free(ftmp);
     return cb;
 }
 
-// Present to the native CAMetalLayer drawable and refresh the shared offscreen snapshot.
-pub fn end(win:MetalHost){
-    if(!valid(win) || win.closed){return;}
-    let pool=m_pool_push();
-    let cbOff=m_encode(win,win.offTex);
-    Ptr.CallVoid(m_msg(),cbOff,m_sel("commit"));
-    Ptr.CallVoid(m_msg(),cbOff,m_sel("waitUntilCompleted"));
-    if(!Ptr.IsNull(win.layer)){
-        let drawable=Ptr.CallPtr(m_msg(),win.layer,m_sel("nextDrawable"));
-        if(!Ptr.IsNull(drawable)){
-            let dtex=Ptr.CallPtr(m_msg(),drawable,m_sel("texture"));
-            let cbWin=m_encode(win,dtex);
-            Ptr.CallVoid(m_msg(),cbWin,m_sel("presentDrawable:"),drawable);
-            Ptr.CallVoid(m_msg(),cbWin,m_sel("commit"));
-        }
-    }
-    m_pool_pop(pool);
+fn m_wait_frame(win:MetalHost)->bool{
+    if(Ptr.IsNull(win.submitted)){return false;}
+    Ptr.CallVoid(m_msg(),win.submitted,m_sel("waitUntilCompleted"));
+    return Ptr.CallI64(m_msg(),win.submitted,m_sel("status"))==4;
 }
+
+// One command buffer renders the UI and copies the same color target to the
+// drawable. The previous submission owns the vertex buffer until it finishes.
+pub fn end(win:MetalHost){win.end();}
 
 pub fn present(win:MetalHost){
     end(win);
@@ -678,7 +1093,7 @@ pub fn present(win:MetalHost){
 // Read back the last rendered offscreen frame as top-down BGRA bytes (w*h*4).
 // Caller owns the returned pointer and must release with free_pixels.
 pub fn read_bgra(win:MetalHost)->ptr{
-    if(!valid(win)){return Ptr.Null();}
+    if(!valid(win) || Ptr.IsNull(win.offTex) || !m_wait_frame(win)){return Ptr.Null();}
     let size=win.width*win.height*4;
     let out=Ptr.Alloc(size+16);
     let reg=Ptr.Alloc(48);
@@ -734,96 +1149,345 @@ pub fn supports_glsl()->bool{
     return false;
 }
 
-fn m_event_coords(win:MetalHost,ev:ptr)->bool{
-    let buf=Ptr.Alloc(32);
-    if(!m_invoke_rect(ev,m_sel("locationInWindow"),buf)){Ptr.Free(buf);return false;}
-    let lx=Ptr.LoadF64(buf);
-    let ly=Ptr.LoadF64(Ptr.Add(buf,8));
-    Ptr.Free(buf);
-    win.x=Math.Floor(lx) as int64;
-    win.y=Math.Floor((win.height as float64)-ly) as int64;
+fn m_event_coords(win:MetalHost,ev:ptr)->bool{return win.m_event_coords(ev);}
+
+pub fn poll(win:MetalHost){win.poll();}
+
+pub fn close(win:MetalHost){win.close();}
+
+// A render target for a camera or an object ID pass. It shares the host's
+// command queue, so the UI can sample the result without a CPU readback.
+pub class MetalScene {
+    image:MetalImage; queue:ptr; pipeline:ptr; depth:ptr; depthState:ptr;
+    active:ptr; encoder:ptr; submitted:ptr; scratch:ptr;
+    stream:ptr; streamCap:int64; streamUsed:int64;
+
+    fn close_scene(){
+        if(!Ptr.IsNull(self.encoder)){
+            Ptr.CallVoid(m_msg(),self.encoder,m_sel("endEncoding"));
+            m_release(self.encoder);
+            self.encoder=Ptr.Null();
+        }
+        m_release(self.active); self.active=Ptr.Null();
+        m_release(self.submitted); self.submitted=Ptr.Null();
+        dispose_image(self.image);
+        m_release(self.depth); self.depth=Ptr.Null();
+        m_release(self.depthState); self.depthState=Ptr.Null();
+        m_release(self.pipeline); self.pipeline=Ptr.Null();
+        m_release(self.stream); self.stream=Ptr.Null();
+        self.streamCap=0;self.streamUsed=0;
+        m_release(self.queue); self.queue=Ptr.Null();
+        if(!Ptr.IsNull(self.scratch)){Ptr.Free(self.scratch);self.scratch=Ptr.Null();}
+    }
+
+    fn begin_scene(background:int64,transparent:bool)->bool{
+        if(!scene_valid(self) || !Ptr.IsNull(self.active)){return false;}
+        if(!Ptr.IsNull(self.stream) && !Ptr.IsNull(self.submitted)){
+            Ptr.CallVoid(m_msg(),self.submitted,m_sel("waitUntilCompleted"));
+        }
+        self.streamUsed=0;
+        let pool=m_pool_push();
+        let commands=Ptr.CallPtr(m_msg(),self.queue,m_sel("commandBuffer"));
+        let pass=Ptr.CallPtr(m_msg(),m_class("MTLRenderPassDescriptor"),m_sel("renderPassDescriptor"));
+        let color=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),pass,m_sel("colorAttachments")),m_sel("objectAtIndexedSubscript:"),0);
+        Ptr.CallVoid(m_msg(),color,m_sel("setTexture:"),self.image.tex);
+        Ptr.CallVoid(m_msg(),color,m_sel("setLoadAction:"),2);
+        Ptr.CallVoid(m_msg(),color,m_sel("setStoreAction:"),1);
+        let r=(((background/65536)%256) as float64)/255.0;
+        let g=(((background/256)%256) as float64)/255.0;
+        let b=((background%256) as float64)/255.0;
+        var alpha:float64=1.0;
+        if(transparent){alpha=0.0;}
+        Ptr.CallVoid(m_msg(),color,m_sel("setClearColor:"),r,g,b,alpha);
+        let depth=Ptr.CallPtr(m_msg(),pass,m_sel("depthAttachment"));
+        Ptr.CallVoid(m_msg(),depth,m_sel("setTexture:"),self.depth);
+        Ptr.CallVoid(m_msg(),depth,m_sel("setLoadAction:"),2);
+        Ptr.CallVoid(m_msg(),depth,m_sel("setStoreAction:"),0);
+        Ptr.CallVoid(m_msg(),depth,m_sel("setClearDepth:"),1.0);
+        let encoder=Ptr.CallPtr(m_msg(),commands,m_sel("renderCommandEncoderWithDescriptor:"),pass);
+        if(!Ptr.IsNull(encoder)){
+            self.active=Ptr.CallPtr(m_msg(),commands,m_sel("retain"));
+            self.encoder=Ptr.CallPtr(m_msg(),encoder,m_sel("retain"));
+            Ptr.CallVoid(m_msg(),encoder,m_sel("setRenderPipelineState:"),self.pipeline);
+            Ptr.CallVoid(m_msg(),encoder,m_sel("setDepthStencilState:"),self.depthState);
+        }
+        m_pool_pop(pool);
+        return !Ptr.IsNull(self.encoder);
+    }
+
+    // Reuse the upload buffer each frame. When it grows, the in-progress
+    // Metal command buffer still retains the old allocation for earlier draws.
+    fn reserve_stream(bytes:int64)->int64{
+        if(bytes<1 || bytes>134217728){return -1;}
+        let aligned=(bytes+15)/16*16;
+        if(self.streamUsed+aligned>self.streamCap){
+            var capacity=Math.Imax(self.streamCap,65536);
+            while(capacity<aligned){capacity*=2;}
+            if(capacity==self.streamCap){
+                capacity*=2;
+                if(capacity>134217728){return -1;}
+            }
+            let replacement=Ptr.CallPtr(m_msg(),self.image.device,m_sel("newBufferWithLength:options:"),capacity,0);
+            if(Ptr.IsNull(replacement)){return -1;}
+            m_release(self.stream);
+            self.stream=replacement;self.streamCap=capacity;self.streamUsed=0;
+        }
+        let offset=self.streamUsed;
+        self.streamUsed+=aligned;
+        return offset;
+    }
+
+    fn end_scene()->bool{
+        if(Ptr.IsNull(self.encoder) || Ptr.IsNull(self.active)){return false;}
+        Ptr.CallVoid(m_msg(),self.encoder,m_sel("endEncoding"));
+        m_release(self.encoder);
+        self.encoder=Ptr.Null();
+        Ptr.CallVoid(m_msg(),self.active,m_sel("commit"));
+        m_release(self.submitted);
+        self.submitted=self.active;
+        self.active=Ptr.Null();
+        return true;
+    }
+}
+
+pub class MetalMesh {
+    device:ptr; vertices:ptr; indices:ptr; indexCount:int64; indexType:int64;
+
+    fn close_mesh(){
+        m_release(self.vertices);self.vertices=Ptr.Null();
+        m_release(self.indices);self.indices=Ptr.Null();
+    }
+}
+
+fn m_scene_shader()->string{
+    return r#"#include <metal_stdlib>
+using namespace metal;
+vertex float4 mesh_vertex(uint id [[vertex_id]],
+                          const device packed_float3* points [[buffer(0)]],
+                          constant float4x4& clipFromObject [[buffer(1)]]) {
+    return clipFromObject * float4(float3(points[id]), 1.0);
+}
+fragment float4 mesh_color(constant float4& color [[buffer(0)]]) {
+    return color;
+}
+"#;
+}
+
+pub fn scene_valid(s:MetalScene)->bool{
+    return !Ptr.IsNull(s.queue) && !Ptr.IsNull(s.image.tex) && !Ptr.IsNull(s.pipeline) &&
+        !Ptr.IsNull(s.depth) && !Ptr.IsNull(s.depthState) && !Ptr.IsNull(s.scratch);
+}
+
+pub fn close_scene(s:MetalScene){s.close_scene();}
+
+pub fn new_scene(win:MetalHost,w:int64,h:int64)->MetalScene{
+    let s=new MetalScene{image:empty_image(),queue:Ptr.Null(),pipeline:Ptr.Null(),depth:Ptr.Null(),
+        depthState:Ptr.Null(),active:Ptr.Null(),encoder:Ptr.Null(),submitted:Ptr.Null(),scratch:Ptr.Null(),
+        stream:Ptr.Null(),streamCap:0,streamUsed:0};
+    if(!valid(win) || win.closed || w<1 || h<1 || w>8192 || h>8192){return s;}
+    let pool=m_pool_push();
+    s.queue=Ptr.CallPtr(m_msg(),win.queue,m_sel("retain"));
+    s.image=new MetalImage{tex:m_make_offscreen(win.device,w,h),w:w,h:h,device:win.device};
+    let desc=Ptr.CallPtr(m_msg(),m_class("MTLTextureDescriptor"),m_sel("texture2DDescriptorWithPixelFormat:width:height:mipmapped:"),252,w,h,0);
+    Ptr.CallVoid(m_msg(),desc,m_sel("setStorageMode:"),2);
+    Ptr.CallVoid(m_msg(),desc,m_sel("setUsage:"),4);
+    s.depth=Ptr.CallPtr(m_msg(),win.device,m_sel("newTextureWithDescriptor:"),desc);
+    let ds=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),m_class("MTLDepthStencilDescriptor"),m_sel("alloc")),m_sel("init"));
+    Ptr.CallVoid(m_msg(),ds,m_sel("setDepthCompareFunction:"),3);
+    Ptr.CallVoid(m_msg(),ds,m_sel("setDepthWriteEnabled:"),1);
+    s.depthState=Ptr.CallPtr(m_msg(),win.device,m_sel("newDepthStencilStateWithDescriptor:"),ds);
+    m_release(ds);
+    s.pipeline=m_compile_pipeline(win.device,m_scene_shader(),"mesh_vertex","mesh_color",true);
+    s.scratch=Ptr.Alloc(88);
+    if(!scene_valid(s)){close_scene(s);}
+    m_pool_pop(pool);
+    return s;
+}
+
+pub fn mesh_valid(mesh:MetalMesh)->bool{
+    return !Ptr.IsNull(mesh.vertices) && !Ptr.IsNull(mesh.indices);
+}
+
+pub fn close_mesh(mesh:MetalMesh){mesh.close_mesh();}
+
+// Positions are packed XYZ binary32. Indices are little-endian uint16 or
+// uint32 triangles. Metal owns immutable copies once this succeeds.
+pub fn upload_mesh(win:MetalHost,positions:ptr,vertexCount:int64,indices:ptr,indexCount:int64,indexBytes:int64)->MetalMesh{
+    let mesh=new MetalMesh{device:win.device,vertices:Ptr.Null(),indices:Ptr.Null(),indexCount:0,indexType:0};
+    if(!valid(win) || win.closed || Ptr.IsNull(positions) || Ptr.IsNull(indices) ||
+       vertexCount<3 || vertexCount>1048576 || indexCount<3 || indexCount>3145728 ||
+       indexCount%3!=0 || (indexBytes!=2 && indexBytes!=4)){return mesh;}
+    var i:int64=0;
+    while(i<indexCount){
+        let slot=Ptr.Add(indices,i*indexBytes);
+        var index:int64=0;
+        if(indexBytes==2){index=Ptr.LoadU8(slot)+256*Ptr.LoadU8(Ptr.Add(slot,1));}
+        else{index=Ptr.LoadI32(slot);}
+        if(index<0 || index>=vertexCount){return mesh;}
+        i+=1;
+    }
+    let pool=m_pool_push();
+    let copy=m_sel("newBufferWithBytes:length:options:");
+    mesh.vertices=Ptr.CallPtr(m_msg(),win.device,copy,positions,vertexCount*12,0);
+    mesh.indices=Ptr.CallPtr(m_msg(),win.device,copy,indices,indexCount*indexBytes,0);
+    mesh.indexCount=indexCount;
+    if(indexBytes==4){mesh.indexType=1;}
+    if(!mesh_valid(mesh)){close_mesh(mesh);}
+    m_pool_pop(pool);
+    return mesh;
+}
+
+pub fn begin_scene(s:MetalScene,background:int64)->bool{return s.begin_scene(background,false);}
+pub fn begin_overlay_scene(s:MetalScene)->bool{return s.begin_scene(0,true);}
+
+fn m_scene_uniform(s:MetalScene,clipFromObject:ptr,rgb:int64)->bool{
+    if(Ptr.IsNull(s.encoder) || Ptr.IsNull(clipFromObject) || rgb<0 || rgb>0xffffff){return false;}
+    let scratch=s.scratch;
+    let tmp=Ptr.Add(scratch,80);
+    var i:int64=0;
+    while(i<16){
+        let value=Ptr.LoadF64(Ptr.Add(clipFromObject,i*8));
+        if(value!=value || value>1.0e30 || value< -1.0e30){return false;}
+        Ptr.StoreI32(Ptr.Add(scratch,i*4),m_f32(tmp,value));
+        i+=1;
+    }
+    let color=Ptr.Add(scratch,64);
+    Ptr.StoreI32(color,m_f32(tmp,(((rgb/65536)%256) as float64)/255.0));
+    Ptr.StoreI32(Ptr.Add(color,4),m_f32(tmp,(((rgb/256)%256) as float64)/255.0));
+    Ptr.StoreI32(Ptr.Add(color,8),m_f32(tmp,((rgb%256) as float64)/255.0));
+    Ptr.StoreI32(Ptr.Add(color,12),0x3f800000);
     return true;
 }
 
-pub fn poll(win:MetalHost){
-    if(!valid(win) || Ptr.IsNull(win.win) || win.closed){return;}
-    win.code=0;win.wheel=0;win.input="";
-    let pool=m_pool_push();
-    let rect=Ptr.Alloc(32);
-    if(m_invoke_rect(win.view,m_sel("frame"),rect)){
-        let rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
-        let rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
-        if(rw>0 && rh>0 && (rw!=win.width || rh!=win.height)){
-            win.width=rw;win.height=rh;win.changed=true;
-            if(!Ptr.IsNull(win.offTex)){Ptr.CallVoid(m_msg(),win.offTex,m_sel("release"));}
-            win.offTex=m_make_offscreen(win.device,win.width,win.height);
-            if(!Ptr.IsNull(win.layer)){
-                Ptr.CallVoid(m_msg(),win.layer,m_sel("setDrawableSize:"),rw as float64,rh as float64);
-            }
-        }
+fn m_scene_draw(s:MetalScene,vb:ptr,vOffset:int64,ib:ptr,iOffset:int64,count:int64,indexType:int64){
+    let encoder=s.encoder;
+    Ptr.CallVoid(m_msg(),encoder,m_sel("setVertexBuffer:offset:atIndex:"),vb,vOffset,0);
+    Ptr.CallVoid(m_msg(),encoder,m_sel("setVertexBytes:length:atIndex:"),s.scratch,64,1);
+    Ptr.CallVoid(m_msg(),encoder,m_sel("setFragmentBytes:length:atIndex:"),Ptr.Add(s.scratch,64),16,0);
+    if(Ptr.IsNull(ib)){
+        Ptr.CallVoid(m_msg(),encoder,m_sel("drawPrimitives:vertexStart:vertexCount:"),3,0,count);
+    }else{
+        Ptr.CallVoid(m_msg(),encoder,m_sel("drawIndexedPrimitives:indexCount:indexType:indexBuffer:indexBufferOffset:"),
+            3,count,indexType,ib,iOffset);
     }
-    Ptr.Free(rect);
-    if(Ptr.CallI64(m_msg(),win.win,m_sel("isVisible"))==0){win.closed=true;m_pool_pop(pool);return;}
-    let number=Ptr.CallI64(m_msg(),win.win,m_sel("windowNumber"));
-    let mode=Ptr.LoadPtr(m_appkit("NSDefaultRunLoopMode"));
-    let past=Ptr.CallPtr(m_msg(),m_class("NSDate"),m_sel("distantPast"));
-    let next=m_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
-    var guard:int32=0;
-    while(guard<32){
-        guard+=1;
-        let ev=Ptr.CallPtr(m_msg(),Ptr.CallPtr(m_msg(),m_class("NSApplication"),m_sel("sharedApplication")),next,-1,past,mode,1);
-        if(Ptr.IsNull(ev)){break;}
-        let kind=Ptr.CallI64(m_msg(),ev,m_sel("type"));
-        let evwin=Ptr.CallI64(m_msg(),ev,m_sel("windowNumber"));
-        if(evwin!=0 && evwin!=number){continue;}
-        let flags=Ptr.CallI64(m_msg(),ev,m_sel("modifierFlags"));
-        win.ctrl=(flags/262144)%2==1 || (flags/1048576)%2==1;
-        if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7){
-            if(!m_event_coords(win,ev)){continue;}
-            var code:int64=512;
-            if(kind==1){code=513;} else if(kind==2){code=514;}
-            else if(kind==3){code=516;} else if(kind==4){code=517;}
-            win.code=code;
-            if(kind==1 || kind==3 || kind==2 || kind==4){break;}
-            continue;
-        }
-        if(kind==22){
-            m_event_coords(win,ev);
-            let dy=Ptr.CallF64(m_msg(),ev,m_sel("scrollingDeltaY"));
-            var steps=Math.Round(dy) as int64;
-            if(steps==0 && dy!=0.0){if(dy>0.0){steps=1;}else{steps=-1;}}
-            win.wheel=steps;
-            if(steps!=0){win.code=522;break;}
-            continue;
-        }
-        if(kind==10){
-            let vk=m_keycode(Ptr.CallI64(m_msg(),ev,m_sel("keyCode")));
-            let chars=m_utf8(Ptr.CallPtr(m_msg(),ev,m_sel("characters")));
-            if(chars!=""){
-                let bs=chars.AsBytes();
-                if(bs.Len()>0 && bs.Get(0) as int64>=32){win.input=chars;}
-            }
-            if(vk!=0){win.code=vk;break;}
-        }
-    }
-    m_pool_pop(pool);
 }
 
-pub fn close(win:MetalHost){
-    if(win.closed){return;}
-    win.closed=true;
-    if(!Ptr.IsNull(win.verts)){Ptr.Free(win.verts);win.verts=Ptr.Null();}
-    if(os.platform()!="macos"){return;}
-    let pool=m_pool_push();
-    if(!Ptr.IsNull(win.offTex)){Ptr.CallVoid(m_msg(),win.offTex,m_sel("release"));win.offTex=Ptr.Null();}
-    if(!Ptr.IsNull(win.vbuf)){Ptr.CallVoid(m_msg(),win.vbuf,m_sel("release"));win.vbuf=Ptr.Null();}
-    if(!Ptr.IsNull(win.font)){Ptr.CallVoid(m_cf("CFRelease"),win.font);win.font=Ptr.Null();}
-    if(!Ptr.IsNull(win.layer)){Ptr.CallVoid(m_msg(),win.layer,m_sel("removeFromSuperlayer"));win.layer=Ptr.Null();}
-    if(!Ptr.IsNull(win.win)){
-        Ptr.CallVoid(m_msg(),win.win,m_sel("orderOut:"),0);
-        Ptr.CallVoid(m_msg(),win.win,m_sel("close"));
-        win.win=Ptr.Null();
+// Matrix is column-major binary64 in Metal clip space (0 <= z <= w).
+// Flat colors also serve as exact RGB object IDs.
+pub fn scene_mesh(s:MetalScene,mesh:MetalMesh,clipFromObject:ptr,rgb:int64)->bool{
+    if(!mesh_valid(mesh) || mesh.device!=s.image.device || !m_scene_uniform(s,clipFromObject,rgb)){return false;}
+    m_scene_draw(s,mesh.vertices,0,mesh.indices,0,mesh.indexCount,mesh.indexType);
+    return true;
+}
+
+// Borrowed, bounded CPU streams. Preserve input order and copy into an arena
+// that survives across frames, including interleaved authoring buffers.
+pub fn scene_draw_stream(s:MetalScene,m:ptr,rgb:int64,positions:ptr,vertexCount:int64,stride:int64,
+    indices:ptr,count:int64,indexBytes:int64)->bool{
+    if(Ptr.IsNull(positions) || vertexCount<3 || vertexCount>1048576 ||
+        stride<12 || stride>4096 || count<3 || count>3145728 || count%3!=0){return false;}
+    let indexed=!Ptr.IsNull(indices);
+    if(!indexed && (indexBytes!=0 || count>vertexCount)){return false;}
+    if(indexed && indexBytes!=2 && indexBytes!=4){return false;}
+    if(indexed){
+        var i:int64=0;
+        while(i<count){
+            let p=Ptr.Add(indices,i*indexBytes);
+            var index=Ptr.LoadU8(p)+256*Ptr.LoadU8(Ptr.Add(p,1));
+            if(indexBytes==4){index=Ptr.LoadI32(p);}
+            if(index<0 || index>=vertexCount){return false;}
+            i+=1;
+        }
     }
-    m_pool_pop(pool);
+    if(!m_scene_uniform(s,m,rgb)){return false;}
+    let pBytes=vertexCount*12;
+    let iOffset=(pBytes+15)/16*16;
+    let offset=s.reserve_stream(iOffset+count*indexBytes);
+    if(offset<0){return false;}
+    let contents=Ptr.CallPtr(m_msg(),s.stream,m_sel("contents"));
+    if(Ptr.IsNull(contents)){return false;}
+    let dst=Ptr.Add(contents,offset);
+    let copy=m_sys("memcpy");
+    if(stride==12){
+        Ptr.CallPtr(copy,dst,positions,pBytes);
+    }else{
+        var i:int64=0;
+        while(i<vertexCount){
+            Ptr.CallPtr(copy,Ptr.Add(dst,i*12),Ptr.Add(positions,i*stride),12);
+            i+=1;
+        }
+    }
+    if(indexed){
+        Ptr.CallPtr(copy,Ptr.Add(dst,iOffset),indices,count*indexBytes);
+        var indexType:int64=0;
+        if(indexBytes==4){indexType=1;}
+        m_scene_draw(s,s.stream,offset,s.stream,offset+iOffset,count,indexType);
+    }else{
+        m_scene_draw(s,s.stream,offset,Ptr.Null(),0,count,0);
+    }
+    return true;
+}
+
+pub fn end_scene(s:MetalScene)->bool{return s.end_scene();}
+
+pub fn scene_viewport(s:MetalScene,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(Ptr.IsNull(s.encoder) || w<1 || h<1 || x<0 || y<0 ||
+        x>s.image.w-w || y>s.image.h-h){return false;}
+    let box=s.scratch;
+    Ptr.StoreF64(box,x as float64);
+    Ptr.StoreF64(Ptr.Add(box,8),y as float64);
+    Ptr.StoreF64(Ptr.Add(box,16),w as float64);
+    Ptr.StoreF64(Ptr.Add(box,24),h as float64);
+    Ptr.StoreF64(Ptr.Add(box,32),0.0);
+    Ptr.StoreF64(Ptr.Add(box,40),1.0);
+    Ptr.CallVoid(m_msg(),s.encoder,m_sel("setViewport:"),box);
+    return true;
+}
+
+pub fn scene_scissor(s:MetalScene,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(Ptr.IsNull(s.encoder) || w<1 || h<1 || x<0 || y<0 ||
+        x>s.image.w-w || y>s.image.h-h){return false;}
+    let box=s.scratch;
+    Ptr.StoreI64(box,x);
+    Ptr.StoreI64(Ptr.Add(box,8),y);
+    Ptr.StoreI64(Ptr.Add(box,16),w);
+    Ptr.StoreI64(Ptr.Add(box,24),h);
+    Ptr.CallVoid(m_msg(),s.encoder,m_sel("setScissorRect:"),box);
+    return true;
+}
+
+pub fn draw_scene(win:MetalHost,s:MetalScene,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(!valid(win) || win.closed || win.queue!=s.queue || !Ptr.IsNull(s.active) ||
+       Ptr.IsNull(s.submitted) || w<=0 || h<=0){return false;}
+    region(win,s.image,x,y,w,h,0.0,0.0,1.0,1.0);
+    return true;
+}
+
+fn m_scene_read(s:MetalScene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+    if(!scene_valid(s) || !Ptr.IsNull(s.active) || Ptr.IsNull(s.submitted) ||
+       Ptr.IsNull(out) || w<1 || h<1 || x<0 || y<0 || x>s.image.w-w || y>s.image.h-h){return false;}
+    Ptr.CallVoid(m_msg(),s.submitted,m_sel("waitUntilCompleted"));
+    if(Ptr.CallI64(m_msg(),s.submitted,m_sel("status"))!=4){return false;}
+    let region=s.scratch;
+    Ptr.StoreI64(region,x);
+    Ptr.StoreI64(Ptr.Add(region,8),y);
+    Ptr.StoreI64(Ptr.Add(region,16),0);
+    Ptr.StoreI64(Ptr.Add(region,24),w);
+    Ptr.StoreI64(Ptr.Add(region,32),h);
+    Ptr.StoreI64(Ptr.Add(region,40),1);
+    Ptr.CallVoid(m_msg(),s.image.tex,m_sel("getBytes:bytesPerRow:fromRegion:mipmapLevel:"),out,w*4,region,0);
+    return true;
+}
+
+// Read a top-down BGRA region. The caller provides at least w*h*4 bytes.
+pub fn scene_read(s:MetalScene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+    return m_scene_read(s,x,y,w,h,out);
+}
+
+pub fn scene_rgb(s:MetalScene,x:int64,y:int64)->int64{
+    if(!scene_valid(s)){return -1;}
+    let pixel=Ptr.Add(s.scratch,48);
+    if(!m_scene_read(s,x,y,1,1,pixel)){return -1;}
+    return Ptr.LoadU8(Ptr.Add(pixel,2))*65536+Ptr.LoadU8(Ptr.Add(pixel,1))*256+Ptr.LoadU8(pixel);
 }
 
