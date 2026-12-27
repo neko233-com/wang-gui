@@ -40,6 +40,7 @@ fn metal_scene_depth_and_compositing() {
     Assert(!metal.stop_trace(host));
     let scene=metal.new_scene(host,64,64);
     Assert(metal.scene_valid(scene));
+    Assert(!metal.draw_scene(host,scene,16,0,64,64));
     let positions=Ptr.Alloc(36);
     Ptr.StoreI32(positions,-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
@@ -75,6 +76,9 @@ fn metal_scene_depth_and_compositing() {
     AssertEq(metal.scene_rgb(scene,64,32),-1);
 
     metal.begin(host,0x101010);
+    metal.clip(host,10,10,5,0);
+    Assert(!metal.draw_scene(host,scene,16,0,64,64));
+    metal.clip(host,0,0,0,0);
     Assert(metal.draw_scene(host,scene,16,0,64,64));
     metal.close_scene(scene);
     metal.quad(host,0,0,5,5,0x00FF00);

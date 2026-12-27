@@ -1508,10 +1508,11 @@ pub fn scene_scissor(s:MetalScene,x:int64,y:int64,w:int64,h:int64)->bool{
 }
 
 pub fn draw_scene(win:MetalHost,s:MetalScene,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(!valid(win) || win.closed || win.queue!=s.queue || !Ptr.IsNull(s.active) ||
+    if(!valid(win) || win.closed || !scene_valid(s) || win.queue!=s.queue || !Ptr.IsNull(s.active) ||
        Ptr.IsNull(s.submitted) || w<=0 || h<=0){return false;}
+    let drawCount=win.draws.Len();
     region(win,s.image,x,y,w,h,0.0,0.0,1.0,1.0);
-    return true;
+    return win.draws.Len()==drawCount+1;
 }
 
 fn m_scene_read(s:MetalScene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
