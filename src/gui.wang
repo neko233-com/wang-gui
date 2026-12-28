@@ -9,7 +9,7 @@ import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "dock.wang" as dk;
 import "native.wang" as nat;
-@version("1")
+@Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
 pub class ResizeZone { area:Hit; depth:int32; vertical:bool; }
@@ -48,10 +48,10 @@ pub class Ui {
 pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
 pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
 pub fn window_backend(name:string,w:int64,h:int64,maximized:bool,backend:string)->Ui{
-    let host=gpu.open_backend(name,w,h,maximized,backend);
-    let items:List<Hit> = List.New();
-    let zones:List<ResizeZone> = List.New();
-    let cache:List<Cached> = List.New();
+    const host=gpu.open_backend(name,w,h,maximized,backend);
+    const items:List<Hit> = List.New();
+    const zones:List<ResizeZone> = List.New();
+    const cache:List<Cached> = List.New();
     return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
 // Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
@@ -83,7 +83,7 @@ pub class FrostedGlass {
     // Paint after the scene and before this container's controls.
     pub fn paint(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.enabled){return true;}
-        let alpha=(self.opacity as float64)/256.0;
+        const alpha=(self.opacity as float64)/256.0;
         return gpu.backdrop_radius(v.host,x+v.origin_x,y+v.origin_y,w,h,self.tint,alpha,self.radius);
     }
 }
@@ -145,7 +145,7 @@ pub fn drag_update(d:DockDrag,v:Ui)->bool{
     if(!d.active || d.source!=v.host.hwnd || d.up){return false;}
     if(v.close || v.key==27 || !has_capture(v)){drag_cancel(d,v);return false;}
     if(v.key!=512 && v.key!=514){return false;}
-    let x=v.host.x;let y=v.host.y;
+    const x=v.host.x;const y=v.host.y;
     if(!d.moved && x>d.startX-4 && x<d.startX+4 && y>d.startY-4 && y<d.startY+4){
         if(v.key==514){drag_cancel(d,v);}
         return false;
@@ -200,7 +200,7 @@ pub fn hover_samples(v:Ui,enabled:bool){
 // Register after the corresponding hit. Hover does not add a click target.
 pub fn resize_zone(v:Ui,x:int64,y:int64,w:int64,h:int64,vertical:bool){
     if(w<=0 || h<=0){return;}
-    let area=bounds(v,"",x,y,w,h);
+    const area=bounds(v,"",x,y,w,h);
     if(area.w<=0 || area.h<=0){return;}
     v.zones.Push(new ResizeZone{area:area,depth:v.hits.Len(),vertical:vertical});
 }
@@ -212,7 +212,7 @@ fn contains(r:Hit,x:int64,y:int64)->bool{
 pub fn resize_hint(zones:List<ResizeZone>,hits:List<Hit>,x:int64,y:int64)->int64{
     var i:int32=zones.Len()-1;
     while(i>=0){
-        let z=zones.Get(i);
+        const z=zones.Get(i);
         if(contains(z.area,x,y)){
             var j:int32=hits.Len()-1;
             while(j>=z.depth){
@@ -230,9 +230,9 @@ pub fn poll(v:Ui){
     poll_shift_alt(v,0);
 }
 pub fn poll_shift_alt(v:Ui,letter:int64){
-    let win=v.host;
+    const win=v.host;
     if(win.closed){v.close=true;return;}
-    let resize=v.zones.Len()>0 || !Ptr.IsNull(win.resize_cursor);
+    const resize=v.zones.Len()>0 || !Ptr.IsNull(win.resize_cursor);
     win.track_hover=v.sample_hover || resize;
     gpu.poll_shift_alt(win,letter);
     if(resize && win.hover && !win.closed){
@@ -254,7 +254,7 @@ pub fn poll_shift_alt(v:Ui,letter:int64){
     if(win.code==513 || win.code==522 || win.code==516 || win.code==519){
         var i:int32=v.hits.Len()-1;
         while(i>=0){
-            let r=v.hits.Get(i);
+            const r=v.hits.Get(i);
             if(contains(r,win.x,win.y)){
                 v.target=r.id;
                 return;
@@ -288,15 +288,15 @@ pub fn box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64){
     if(w>0 && h>0){gpu.quad(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb);}
 }
 pub fn tri(v:Ui,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
-    let dx=v.origin_x;let dy=v.origin_y;
+    const dx=v.origin_x;const dy=v.origin_y;
     gpu.triangle(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb);
 }
 pub fn line(v:Ui,x:int64,y:int64,a:int64,b:int64,rgb:int64){
-    let dx=v.origin_x;let dy=v.origin_y;
+    const dx=v.origin_x;const dy=v.origin_y;
     gpu.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
 }
 fn scissor(v:Ui){
-    let p=v.views.frames.Get(v.views.depth);
+    const p=v.views.frames.Get(v.views.depth);
     if(!p.active){gpu.clip(v.host,0,0,0,0);return;}
     // Width zero is the old host API's disable sentinel. Height zero masks all pixels.
     if(p.r<=p.l || p.b<=p.t){gpu.clip(v.host,0,0,1,0);return;}
@@ -389,7 +389,7 @@ pub fn scroll_to(s:vp.Scroll,x:int64,y:int64){vp.seek(s,x,y);}
 pub fn drag_thumb(s:vp.Scroll,vertical:bool,start:int64){vp.drag(s,vertical,start);}
 pub fn reveal(s:vp.Scroll,x:int64,y:int64,w:int64,h:int64){vp.reveal(s,x,y,w,h);}
 fn apply_view(v:Ui){
-    let p=v.views.frames.Get(v.views.depth);
+    const p=v.views.frames.Get(v.views.depth);
     origin(v,p.x,p.y);scissor(v);
 }
 pub fn push_view(v:Ui,s:vp.Scroll,x:int64,y:int64,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
@@ -402,12 +402,12 @@ pub fn push_popup(v:Ui,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
     apply_view(v);return true;
 }
 pub fn pop_view(v:Ui)->bool{
-    let p=v.views.frames.Get(v.views.depth);
+    const p=v.views.frames.Get(v.views.depth);
     if(!vp.pop(v.views)){return false;}
     origin(v,p.saveX,p.saveY);scissor(v);return true;
 }
 pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,thumb:int64){
-    let t=Math.Imin(thickness,Math.Imin(s.w,s.h));
+    const t=Math.Imin(thickness,Math.Imin(s.w,s.h));
     if(t<=0){return;}
     if(s.barX){
         box(v,x,y+s.h-t,s.w,t,track);
@@ -419,13 +419,13 @@ pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,t
     }
 }
 pub fn replay(v:Ui,cache:rt.Cache,id:int64)->bool{
-    let slot=rt.index(cache,id);
+    const slot=rt.index(cache,id);
     if(slot<0){return false;}
-    let n=cache.nodes.Get(slot);
-    let commands=cache.buffers.Get(n.buffer).commands;
+    const n=cache.nodes.Get(slot);
+    const commands=cache.buffers.Get(n.buffer).commands;
     var i:int32=0;
     while(i<n.count){
-        let c=commands.Get(i);
+        const c=commands.Get(i);
         if(c.kind=="box"){box(v,n.x+c.x,n.y+c.y,c.w,c.h,c.color);}
         else{label(v,n.x+c.x,n.y+c.y,c.w,c.text,c.color,c.bg);}
         i+=1;
@@ -436,18 +436,18 @@ pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     if(w<=0 || s.Len()==0){return;}
     var i:int32=0;
     while(i<v.labels.Len()){
-        let item=v.labels.Get(i);
+        const item=v.labels.Get(i);
         if(item.fg==fg && item.bg==bg && item.image.w==w && item.text==s){
             gpu.blit(v.host,item.image,x+v.origin_x,y+v.origin_y,w,24);
             return;
         }
         i+=1;
     }
-    let img=gpu.label(v.host,s,w,fg,bg);
-    let slot=new Cached{text:s,fg:fg,bg:bg,image:img};
+    const img=gpu.label(v.host,s,w,fg,bg);
+    const slot=new Cached{text:s,fg:fg,bg:bg,image:img};
     if(v.labels.Len()<320){v.labels.Push(slot);}
     else{
-        let index=v.next as int32;
+        const index=v.next as int32;
         gpu.dispose(v.labels.Get(index).image);
         v.labels.Set(index,slot);
         v.next=(v.next+1)%320;
@@ -455,14 +455,14 @@ pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,24);
 }
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
-    let a=x+v.origin_x;let b=y+v.origin_y;
-    let p=v.views.frames.Get(v.views.depth);
+    const a=x+v.origin_x;const b=y+v.origin_y;
+    const p=v.views.frames.Get(v.views.depth);
     if(!p.active){return new Hit{id:id,x:a,y:b,w:w,h:h};}
-    let l=Math.Imax(a,p.l);let t=Math.Imax(b,p.t);
+    const l=Math.Imax(a,p.l);const t=Math.Imax(b,p.t);
     return new Hit{id:id,x:l,y:t,w:Math.Imin(a+w,p.r)-l,h:Math.Imin(b+h,p.b)-t};
 }
 pub fn hit(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64){
-    let r=bounds(v,id,x,y,w,h);
+    const r=bounds(v,id,x,y,w,h);
     if(r.w>0 && r.h>0){v.hits.Push(r);}
 }
 pub fn button(v:Ui,id:string,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
@@ -472,7 +472,7 @@ pub fn button(v:Ui,id:string,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64)
 }
 pub fn picture(v:Ui,path:string,x:int64,y:int64,w:int64,h:int64)->bool{
     v.picture_path(path);
-    let img=v.image;
+    const img=v.image;
     if(img.id==0){return false;}
     var tw=w;
     var th=h;
@@ -492,7 +492,7 @@ pub class Search {
     selected:int64;
 }
 pub fn search()->Search {
-    let ids:List<int64> = List.New();
+    const ids:List<int64> = List.New();
     return new Search{active:-1,query:"",index:ids,first:0,selected:0};
 }
 pub fn filter(data:Search,labels:List<string>,q:string){
@@ -501,7 +501,7 @@ pub fn filter(data:Search,labels:List<string>,q:string){
     data.first=0;
     data.selected=0;
     var i:int32=0;
-    let pattern=q.ToLower();
+    const pattern=q.ToLower();
     while(i<labels.Len()){
         if(pattern=="" || labels.Get(i).ToLower().IndexOf(pattern)>=0){
             if(data.active==i){data.selected=data.index.Len();data.first=data.selected;}
@@ -544,15 +544,15 @@ pub fn list(v:Ui,data:Search,labels:List<string>,x:int64,y:int64,w:int64,rows:in
     button(v,"search",x+5,y+5,w-10,hint,0xe2ddff,0x15161b);
     var i:int64=0;
     while(i<rows && data.first+i<data.index.Len()){
-        let j=data.first+i;
-        let ix=data.index.Get(j as int32);
+        const j=data.first+i;
+        const ix=data.index.Get(j as int32);
         var bg:int64=0x252631;
         if(j==data.selected){bg=0x4a3f85;}
         else if(ix==data.active){bg=0x344d50;}
         button(v,"pick"+ToString(ix),x+5,y+40+i*32,w-10,labels.Get(ix as int32),0xf0f0ff,bg);
         i+=1;
     }
-    let n=data.index.Len();
+    const n=data.index.Len();
     if(n==0){label(v,x+14,y+48,w-22,"没有匹配项",0xbdbecc,0x252631);}
     if(n>rows){box(v,x+w-5,y+40+rows*32*data.first/n,3,rows*32*rows/n,0xb3a3ff);}
 }
@@ -603,14 +603,14 @@ pub fn draw_scene_target(v:Ui,s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)
 pub class Texture { image:gpu.Image; width:int64; height:int64; }
 pub fn blank()->Texture{return new Texture{image:gpu.empty(),width:0,height:0};}
 pub fn texture(path:string)->Texture{
-    let img=gpu.png(path);
+    const img=gpu.png(path);
     return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture(t:Texture){gpu.dispose(t.image);t.width=0;t.height=0;}
 pub fn owns_texture(v:Ui,t:Texture)->bool{return gpu.owns(v.host,t.image);}
 pub fn texture_for(v:Ui,path:string)->Texture{
     gpu.flush(v.host);
-    let img=gpu.png_for(v.host,path);
+    const img=gpu.png_for(v.host,path);
     return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture_for(v:Ui,t:Texture)->bool{
@@ -629,8 +629,8 @@ pub fn projective_region(v:Ui,t:Texture,left:int64,top:int64,width:int64,height:
     x0:float64,y0:float64,w0:float64,x1:float64,y1:float64,w1:float64,
     x2:float64,y2:float64,w2:float64,x3:float64,y3:float64,w3:float64,
     rgb:int64,alpha:int64)->bool{
-    let dx=v.origin_x as float64;
-    let dy=v.origin_y as float64;
+    const dx=v.origin_x as float64;
+    const dy=v.origin_y as float64;
     return gpu.projective_region(v.host,t.image,left,top,width,height,
         x0+dx,y0+dy,w0,x1+dx,y1+dy,w1,x2+dx,y2+dy,w2,x3+dx,y3+dy,w3,rgb,alpha);
 }
@@ -640,8 +640,8 @@ pub fn projective_triangle(v:Ui,t:Texture,left:int64,top:int64,width:int64,heigh
     bx:float64,by:float64,bw:float64,bu:float64,bv:float64,
     cx:float64,cy:float64,cw:float64,cu:float64,cv:float64,
     rgb:int64,alpha:int64)->bool{
-    let dx=v.origin_x as float64;
-    let dy=v.origin_y as float64;
+    const dx=v.origin_x as float64;
+    const dy=v.origin_y as float64;
     return gpu.projective_triangle(v.host,t.image,left,top,width,height,
         ax+dx,ay+dy,aw,au,av,bx+dx,by+dy,bw,bu,bv,cx+dx,cy+dy,cw,cu,cv,rgb,alpha);
 }
@@ -661,11 +661,11 @@ pub fn typeface(v:Ui,family:string)->bool{
 // Pair inside begin_mesh/end_mesh; blank() means no sampleable image.
 pub class MeshShader { program:gpu.Program; error:string; }
 pub fn blank_shader()->MeshShader{
-    let p=gpu.empty_program();
+    const p=gpu.empty_program();
     return new MeshShader{program:p,error:p.error};
 }
 pub fn mesh_shader(vertex:string,fragment:string)->MeshShader{
-    let p=gpu.mesh_program(vertex,fragment);
+    const p=gpu.mesh_program(vertex,fragment);
     return new MeshShader{program:p,error:p.error};
 }
 pub fn begin_shader(shader:MeshShader,texture:Texture){

@@ -7,21 +7,21 @@ import os;
 @Version("1")
 
 fn Read(frame: bytes, w: int64, h: int64, x: int64) -> int64 {
-    let i = (54 + ((h - 31) * w + x) * 4) as int32;
-    let b = frame[i] as int64;
-    let g = frame[i + 1] as int64;
-    let r = frame[i + 2] as int64;
+    const i = (54 + ((h - 31) * w + x) * 4) as int32;
+    const b = frame[i] as int64;
+    const g = frame[i + 1] as int64;
+    const r = frame[i + 2] as int64;
     return r * 65536 + g * 256 + b;
 }
 
 fn SaveCapture(frame: bytes, w: int32, h: int32) {
-    let rgba = Bytes.New(w*h*4);
+    const rgba = Bytes.New(w*h*4);
     var y: int32 = 0;
     while (y < h) {
         var x: int32 = 0;
         while (x < w) {
-            let src = 54 + ((h-1-y)*w+x)*4;
-            let dst = (y*w+x)*4;
+            const src = 54 + ((h-1-y)*w+x)*4;
+            const dst = (y*w+x)*4;
             rgba[dst] = frame[src+2];
             rgba[dst+1] = frame[src+1];
             rgba[dst+2] = frame[src];
@@ -30,15 +30,15 @@ fn SaveCapture(frame: bytes, w: int32, h: int32) {
         }
         y += 1;
     }
-    let out = png.encode_rgba8(rgba, 0, w, h, w*4, 16777216);
+    const out = png.encode_rgba8(rgba, 0, w, h, w*4, 16777216);
     Assert(out.ok);
     fs.write_byte_buf("build/tint/colors.png", out.data);
 }
 
 fn SceneSwatch(v:gui.Ui){
-    let target=gui.scene_target(v,96,96);
+    const target=gui.scene_target(v,96,96);
     Assert(gui.scene_target_valid(target));
-    let positions=Ptr.Alloc(36);
+    const positions=Ptr.Alloc(36);
     Ptr.StoreI32(positions,-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,8),0x3f000000);
@@ -48,7 +48,7 @@ fn SceneSwatch(v:gui.Ui){
     Ptr.StoreI32(Ptr.Add(positions,24),0);
     Ptr.StoreI32(Ptr.Add(positions,28),0x3f000000);
     Ptr.StoreI32(Ptr.Add(positions,32),0x3f000000);
-    let matrix=Ptr.Alloc(128);
+    const matrix=Ptr.Alloc(128);
     var i:int64=0;
     while(i<16){
         var value:float64=0.0;
@@ -67,25 +67,25 @@ fn SceneSwatch(v:gui.Ui){
 }
 
 fn main() {
-    let pixels = Bytes.New(4);
+    const pixels = Bytes.New(4);
     var i: int32 = 0;
     while (i < 4) { pixels[i] = 255; i += 1; }
-    let white = png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
+    const white = png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
     Assert(white.ok);
     fs.write_byte_buf("build/tint/white.png", white.data);
-    let useMetal = os.args().Len()==1 && os.args().Get(0)=="metal";
+    const useMetal = os.args().Len()==1 && os.args().Get(0)=="metal";
     var requestedW:int64=400;
     var requestedH:int64=180;
     var api="";
     if(useMetal){requestedW=1920;requestedH=1080;api="metal";}
-    let v = gui.window_backend("Projective tint",requestedW,requestedH,false,api);
+    const v = gui.window_backend("Projective tint",requestedW,requestedH,false,api);
     gui.poll(v);
     if(useMetal){
         AssertEq(gui.backend(v),"metal");
         Assert(Ptr.IsNull(v.host.rc));
         Assert(gui.typeface(v,"BlackEngine Sans"));
     }
-    let t = gui.texture_for(v, "build/tint/white.png");
+    const t = gui.texture_for(v, "build/tint/white.png");
     Assert(t.width == 1 && t.height == 1);
     gui.begin(v);
     gui.box(v, 0, 0, 400, 180, 0);
@@ -105,18 +105,18 @@ fn main() {
     v.capture_path = "build/tint/colors.bmp";
     gui.present(v);
     if(useMetal){Assert(v.host.surface.drawableSubmitted);}
-    let w = v.width;
-    let h = v.height;
-    let renderer = v.host.renderer;
+    const w = v.width;
+    const h = v.height;
+    const renderer = v.host.renderer;
     gui.release_texture_for(v,t);
     gui.shutdown(v);
-    let frame = fs.read_byte_buf("build/tint/colors.bmp");
+    const frame = fs.read_byte_buf("build/tint/colors.bmp");
     Assert(w >= 400 && h >= 100 && frame.Len() == 54 + w*h*4);
     SaveCapture(frame,w as int32,h as int32);
-    let quad = Read(frame,w,h,30);
-    let tri = Read(frame,w,h,130);
-    let alpha = Read(frame,w,h,230);
-    let plain = Read(frame,w,h,330);
+    const quad = Read(frame,w,h,30);
+    const tri = Read(frame,w,h,130);
+    const alpha = Read(frame,w,h,230);
+    const plain = Read(frame,w,h,330);
     Io.Println("{renderer} quad={quad} triangle={tri} alpha={alpha} plain={plain}");
     AssertEq(quad,0xffffff);
     AssertEq(tri,0x247ac9);

@@ -1,14 +1,14 @@
 import "../src/gui.wang" as gui;
-@version("1")
+@Version("1")
 
 fn main(){
-    let demo=gui.window("Wang GUI",760,500);
-    let labels:List<string> = List.New();
+    const demo=gui.window("Wang GUI",760,500);
+    const labels:List<string> = List.New();
     var i:int64=0;
     while(i<1000){labels.Push("GPU  /  设备 "+ToString(i));i+=1;}
-    let picker=gui.search();
+    const picker=gui.search();
     gui.filter(picker,labels,"");
-    let args=Os.Args();
+    const args=Os.Args();
     while(!demo.close){
         gui.poll(demo);
         if(demo.close || demo.key==27){break;}

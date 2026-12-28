@@ -1,15 +1,15 @@
 // Fixed 16,384-cell panel. Submit solids across a clip, label and topology changes.
 import "../src/gui.wang" as gui;
-@version("1")
+@Version("1")
 
 fn panel(v:gui.Ui,frame:int64) {
     gui.box(v,0,0,v.width,v.height,0x101520);
     gui.clip(v,22,48,496,496);
     var j:int64=0;
     while(j<16384){
-        let x=14+j%128*4;
-        let y=40+j/128*4;
-        let rgb=0x243336+((j%128+frame)%128)*65536+(j/128)*256+j%101;
+        const x=14+j%128*4;
+        const y=40+j/128*4;
+        const rgb=0x243336+((j%128+frame)%128)*65536+(j/128)*256+j%101;
         gui.box(v,x,y,4,4,rgb);
         j+=1;
     }
@@ -22,8 +22,8 @@ fn panel(v:gui.Ui,frame:int64) {
 }
 
 fn main() {
-    let v=gui.window("Wang GUI / batches",560,610);
-    let args=Os.Args();
+    const v=gui.window("Wang GUI / batches",560,610);
+    const args=Os.Args();
     var frame:int64=0;
     var elapsed:int64=0;
     while(!v.close && frame<55){
@@ -31,7 +31,7 @@ fn main() {
         if(v.close){break;}
         if(v.width==0 || v.height==0){Time.SleepMs(10);continue;}
         gui.begin(v);
-        let start=gui.micros();
+        const start=gui.micros();
         panel(v,frame);
         if(frame>=5){elapsed+=gui.micros()-start;}
         if(frame==54 && args.Len()==1){v.capture_path=args.Get(0);}

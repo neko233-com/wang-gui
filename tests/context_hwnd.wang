@@ -3,7 +3,7 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
 import "probe_window.wang" as probe;
-@version("1")
+@Version("1")
 
 fn watchdog(){
     // A timeout in the polling thread would not run inside a native menu.
@@ -15,7 +15,7 @@ fn post(hwnd:ptr,kind:int64,key:int64,bits:int64){
     Assert(Ptr.CallI32(gpu.u("PostMessageW"),hwnd,kind,key,bits)!=0);
 }
 fn poll(v:gui.Ui,mods:int64,desktop:bool){
-    let saved=Ptr.Alloc(256);let keys=Ptr.Alloc(256);
+    const saved=Ptr.Alloc(256);const keys=Ptr.Alloc(256);
     Assert(Ptr.CallI32(gpu.u("GetKeyboardState"),saved)!=0);
     Ptr.StoreI32(Ptr.Add(keys,16),mods);
     Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),keys)!=0);
@@ -34,7 +34,7 @@ fn sentinel(v:gui.Ui){
     AssertEq(v.key,0);
 }
 fn command(v:gui.Ui,kind:int64,key:int64,mods:int64){
-    let w=v.host.hwnd;
+    const w=v.host.hwnd;
     post(w,kind,key,1);
     poll(v,mods,true);
     Assert(v.key==key && !v.ctrl);
@@ -46,10 +46,10 @@ fn command(v:gui.Ui,kind:int64,key:int64,mods:int64){
     sentinel(v);
 }
 fn main(){
-    let guard:Task=Task.Launch(watchdog);
-    let v=gui.window("Wang GUI / Context keys QA",2000,1200);
+    const guard:Task=Task.Launch(watchdog);
+    const v=gui.window("Wang GUI / Context keys QA",2000,1200);
     probe.full_hd(v);
-    let w=v.host.hwnd;
+    const w=v.host.hwnd;
     gui.poll(v);
     Io.Println("client="+ToString(v.width)+"x"+ToString(v.height));
     Assert(v.width>=1920 && v.height>=1080);
@@ -64,8 +64,8 @@ fn main(){
     Assert(!v.host.context_f10 && v.host.context_apps && v.key==0);
     post(w,257,93,0xc0000001);sentinel(v);
 
-    let name=gpu.wide("STATIC");
-    let child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
+    const name=gpu.wide("STATIC");
+    const child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
     Ptr.Free(name);Assert(!Ptr.IsNull(child));
     post(child,256,93,1);post(child,257,93,0xc0000001);
     sentinel(v);

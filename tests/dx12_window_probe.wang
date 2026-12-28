@@ -1,13 +1,13 @@
 // Standalone native Direct3D 12 window probe for Windows (pure Wang Ptr FFI).
 import os;
 import "../src/dx12_host.wang" as dx;
-@version("1")
+@Version("1")
 
 fn px_expect(p: ptr, r: int64, g: int64, b: int64, tag: string) {
-    let bb = Ptr.LoadU8(p) as int64;
-    let gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
-    let rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
-    let aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
+    const bb = Ptr.LoadU8(p) as int64;
+    const gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
+    const rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
+    const aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
     if (aa != 255 || bb < b - 3 || bb > b + 3 || gg < g - 3 || gg > g + 3 || rr < r - 3 || rr > r + 3) {
         Io.Println("PIXEL_FAIL " + tag + " got BGRA=" + ToString(bb) + "," + ToString(gg) + "," + ToString(rr) + "," + ToString(aa));
         Assert(false);
@@ -27,7 +27,7 @@ fn main() -> int {
         return 1;
     }
     Io.Println("DX12 window device: " + dx.device_name(win));
-    let sleepFn = Ptr.Resolve("kernel32.dll", "Sleep");
+    const sleepFn = Ptr.Resolve("kernel32.dll", "Sleep");
 
     var frame: int32 = 0;
     while (frame < 30) {
@@ -48,8 +48,8 @@ fn main() -> int {
         frame += 1;
     }
 
-    let w = win.width as int64;
-    let pixels = dx.read_bgra(win);
+    const w = win.width as int64;
+    const pixels = dx.read_bgra(win);
     Assert(!Ptr.IsNull(pixels));
 
 

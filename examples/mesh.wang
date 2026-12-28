@@ -1,15 +1,15 @@
 // Draw near and far in reverse painter order. Center must stay green.
 import "../src/gui.wang" as gui;
-@version("1")
+@Version("1")
 fn main(){
-    let v=gui.window("Wang GUI / mesh pass",420,320);
-    let args=Os.Args();
-    let pos=Ptr.Alloc(36);
+    const v=gui.window("Wang GUI / mesh pass",420,320);
+    const args=Os.Args();
+    const pos=Ptr.Alloc(36);
     Ptr.StoreI32(Ptr.Add(pos,12),0x43000000);
     Ptr.StoreI32(Ptr.Add(pos,28),0x43000000);
-    let ids=Ptr.Alloc(4);
+    const ids=Ptr.Alloc(4);
     Ptr.StoreI32(ids,0x00020100);
-    let m=Ptr.Alloc(128);
+    const m=Ptr.Alloc(128);
     Ptr.StoreF64(m,1.0);Ptr.StoreF64(Ptr.Add(m,40),1.0);
     Ptr.StoreF64(Ptr.Add(m,80),1.0);Ptr.StoreF64(Ptr.Add(m,120),1.0);
     Ptr.StoreF64(Ptr.Add(m,96),90.0);Ptr.StoreF64(Ptr.Add(m,104),75.0);

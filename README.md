@@ -4,6 +4,8 @@
 
 ## 使用
 
+**Current main / 当前 main:** canonical `const` / `var`, PascalCase annotations required. The legacy immutable `let` syntax and `@version` annotations were migrated without changing APIs. Consumers using the current compiler must use `branch = "main"` and commit the generated `wang.lock` (exact commit); the historical v0.6.0 tag remains unchanged and needs the legacy compiler. Focused package/source checks each passed VM 4/4 and native 4/4 combined on macOS arm64; original hello window rendered a 760×500 GPU BMP. Inherited strict ownership diagnostics remain (563 observed); no strict or full-regression claim.
+
 在应用的 `wang.toml` 中固定发布标签。首次安装运行 `wang get --update .`，核对 `wang.lock` 内的标签和提交后，将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。升级时改用新标签，显式更新并复验。已发布标签保持不变。
 
 ```toml
@@ -58,7 +60,7 @@ foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
 
 查看 [Wavebank 示例](examples/workbench.wang)、[组件与缓存用法](docs/components.md)和[只导入包入口的测试](tests/package.test.wang)。参考 [GPUI](https://docs.rs/gpui/latest/gpui/) 的滚动、列表和交互模型以及 [GPUI Fast](https://github.com/longbridge/gpui-fast) 的布局复用思路。这里的接口使用 Wang，宿主保留对输入和重绘时机的控制。
 
-每个滚动区域创建一次 `let s=gui.scroll_handle();`。先处理输入，例如 `gui.scroll_by(s,0,-v.wheel*36);`，再在 begin 和 present 之间调用以下代码。滚动偏移为正数，内容坐标从零开始。
+每个滚动区域创建一次 `const s=gui.scroll_handle();`。先处理输入，例如 `gui.scroll_by(s,0,-v.wheel*36);`，再在 begin 和 present 之间调用以下代码。滚动偏移为正数，内容坐标从零开始。
 
 ```wang
 if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
@@ -160,7 +162,7 @@ Editor 在首次绘制前调用 `gui.typeface(v,"BlackEngine Sans")`，也可切
 gui.origin(v,100,100);
 gui.clip(v,0,0,640,480);
 gui.regions_begin(v,t,true);
-let ok=gui.projective_region(v,t,0,0,t.width,t.height,
+const ok=gui.projective_region(v,t,0,0,t.width,t.height,
     0.0,0.0,1.0, 400.0,100.0,2.0,
     400.0,300.0,2.0, 0.0,400.0,1.0, 0xffffff,200);
 gui.regions_end(v);
@@ -190,7 +192,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 
 ```wang
 gui.regions_begin(v,t,true);
-let ok=gui.projective_triangle(v,t,0,0,t.width,t.height,
+const ok=gui.projective_triangle(v,t,0,0,t.width,t.height,
     0.0,0.0,1.0,0.25,0.25,
     480.0,0.0,2.0,1.0,0.25,
     0.0,480.0,4.0,0.25,1.0,
@@ -257,7 +259,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 
 ## 可编程网格通道（Windows x64 / WGL）
 
-在窗口创建后、没有开放绘制批次时调用一次 `let shader=gui.mesh_shader(vertex,fragment);`。只传应用自带的可信 GLSL 1.20 源码，不拼接外部项目或用户输入。顶点着色器可以使用 `gl_Vertex`、`gl_ModelViewProjectionMatrix`、`gl_Color` 和已提交的 `gl_Normal`；没有新增 UV 流。空占位值 `gui.blank_shader()` 不需要窗口。**先检查 `shader.error`**：空串才可绑定，非空表示未初始化、没有当前上下文、驱动入口缺失、编译或链接失败，或已释放。编译和链接错误含阶段和至多 4095 字节的驱动日志，不自动替换为固定管线。
+在窗口创建后、没有开放绘制批次时调用一次 `const shader=gui.mesh_shader(vertex,fragment);`。只传应用自带的可信 GLSL 1.20 源码，不拼接外部项目或用户输入。顶点着色器可以使用 `gl_Vertex`、`gl_ModelViewProjectionMatrix`、`gl_Color` 和已提交的 `gl_Normal`；没有新增 UV 流。空占位值 `gui.blank_shader()` 不需要窗口。**先检查 `shader.error`**：空串才可绑定，非空表示未初始化、没有当前上下文、驱动入口缺失、编译或链接失败，或已释放。编译和链接错误含阶段和至多 4095 字节的驱动日志，不自动替换为固定管线。
 
 ```wang
 gui.begin_mesh(v);

@@ -8,7 +8,7 @@ import "../src/virtual_list.wang" as rows;
 import "../src/text_flow.wang" as tf;
 import "../src/events.wang" as e;
 import "../src/retained.wang" as rt;
-@version("1")
+@Version("1")
 ```
 
 ## 工具栏与网格
@@ -18,9 +18,9 @@ import "../src/retained.wang" as rt;
 ```wang
 @test
 fn toolbar(){
-    let a=tr.axis(8);
-    let search=a.items.Get(tr.append(a,"fr",1));
-    let action=a.items.Get(tr.append(a,"px",72));
+    const a=tr.axis(8);
+    const search=a.items.Get(tr.append(a,"fr",1));
+    const action=a.items.Get(tr.append(a,"px",72));
     search.min=96;
     Assert(tr.layout(a,10,300));
     AssertEq(search.size,220);
@@ -42,7 +42,7 @@ fn toolbar(){
 ```wang
 @test
 fn log_view(){
-    let r=rows.uniform(1000000,20);
+    const r=rows.uniform(1000000,20);
     Assert(r.ok);
     rows.view(r,12000001,100,40);
     AssertEq(r.first,600000);
@@ -63,7 +63,7 @@ fn log_view(){
 ```wang
 @test
 fn short_name(){
-    let f=tf.create();
+    const f=tf.create();
     Assert(tf.append(f,"A",4));
     Assert(tf.append(f,"文",8));
     Assert(tf.append(f,"é",4));
@@ -87,7 +87,7 @@ fn short_name(){
 ```wang
 @test
 fn dialog(){
-    let r=e.create();
+    const r=e.create();
     e.begin(r);
     Assert(e.register(r,1,0,true,false));
     Assert(e.register(r,2,0,false,false));
@@ -114,8 +114,8 @@ fn dialog(){
 ```wang
 @test
 fn idle_frame(){
-    let c=rt.create();
-    let id=rt.add(c,0);
+    const c=rt.create();
+    const id=rt.add(c,0);
     Assert(rt.configure(c,id,1,1,120,24));
     Assert(rt.begin(c,1));
     Assert(rt.arrange(c,id,5,4,120,24));

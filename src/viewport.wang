@@ -1,5 +1,5 @@
 // Pure client-pixel geometry. Scroll positions are positive distances into content.
-@version("1")
+@Version("1")
 
 pub class Scroll {
     x:int64; y:int64; maxX:int64; maxY:int64;
@@ -52,7 +52,7 @@ pub fn configure(s:Scroll,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)
     return true;
 }
 pub fn advance(s:Scroll,dx:int64,dy:int64){
-    let x=s.x;let y=s.y;
+    const x=s.x;const y=s.y;
     seek(s,x+Math.Imin(dx,s.maxX-x),y+Math.Imin(dy,s.maxY-y));
     s.restX=dx-(s.x-x);s.restY=dy-(s.y-y);
 }
@@ -87,18 +87,18 @@ pub class Stack {
     fn Enter(ox:int64,oy:int64){
         self.depth+=1;
         if(self.depth==self.frames.Len()){self.frames.Push(scope());}
-        let p=self.frames.Get(self.depth);p.saveX=ox;p.saveY=oy;
+        const p=self.frames.Get(self.depth);p.saveX=ox;p.saveY=oy;
     }
 
     fn Reset(w:int64,h:int64){
         self.depth=0;
-        let p=self.frames.Get(self.depth);
+        const p=self.frames.Get(self.depth);
         p.active=false;p.left=0;p.top=0;p.right=w;p.bottom=h;
         p.l=0;p.t=0;p.r=w;p.b=h;
     }
 
     fn Crop(x:int64,y:int64,w:int64,h:int64){
-        let p=self.frames.Get(self.depth);
+        const p=self.frames.Get(self.depth);
         p.active=self.depth>0 || w!=0;
         p.l=p.left;p.t=p.top;p.r=p.right;p.b=p.bottom;
         if(w!=0){
@@ -108,9 +108,9 @@ pub class Stack {
     }
 
     fn Push(a:Scroll,ox:int64,oy:int64,x:int64,y:int64){
-        let parent=self.frames.Get(self.depth);
+        const parent=self.frames.Get(self.depth);
         self.Enter(ox,oy);
-        let p=self.frames.Get(self.depth);
+        const p=self.frames.Get(self.depth);
         p.x=ox+x-a.x;p.y=oy+y-a.y;
         p.left=parent.l;p.top=parent.t;p.right=parent.r;p.bottom=parent.b;
         if(a.modeX!="visible"){p.left=Math.Imax(p.left,ox+x);p.right=Math.Imin(p.right,ox+x+a.w);}
@@ -120,10 +120,10 @@ pub class Stack {
 
     fn Popup(ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
         if(w<=0 || h<=0 || anchorH<0){return false;}
-        let root=self.frames.Get(0);
+        const root=self.frames.Get(0);
         self.Enter(ox,oy);
-        let p=self.frames.Get(self.depth);
-        let below=oy+y+anchorH;
+        const p=self.frames.Get(self.depth);
+        const below=oy+y+anchorH;
         p.x=clamp(ox+x,root.right-w);
         p.y=below;
         if(below+h>root.bottom && oy+y>root.bottom-below){p.y=oy+y-h;}
@@ -133,7 +133,7 @@ pub class Stack {
     }
 }
 pub fn stack()->Stack{
-    let s=new Stack{frames:List.New(),depth:0};
+    const s=new Stack{frames:List.New(),depth:0};
     s.frames.Push(scope());return s;
 }
 // Borrow s.frames.Get(s.depth) in the current scope. Entering or leaving

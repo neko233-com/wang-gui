@@ -1,6 +1,6 @@
 // Pixel-based rows, independent of the renderer and the application's row model.
 // Intervals are half open. Paint row i at viewportY + top(r,i) - r.offset.
-@version("1")
+@Version("1")
 
 // A missing subtree consists entirely of estimated heights. Each node stores
 // the difference from that baseline. Child links are indices, never references.
@@ -16,10 +16,10 @@ pub class Rows {
 }
 
 // 2^30 leaves. Both the maximum extent and intermediate sums fit int64.
-let CAPACITY:int64=1073741824;
+const CAPACITY:int64=1073741824;
 
 fn create(count:int64,height:int64,dynamic:bool)->Rows{
-    let r=new Rows{ok:false,count:0,total:0,estimate:1,dynamic:dynamic,
+    const r=new Rows{ok:false,count:0,total:0,estimate:1,dynamic:dynamic,
         offset:0,viewport:0,overscan:0,tail:false,first:0,end:0,start:0,stop:0,
         nodes:List.New(),root:-1,free:-1};
     if(count>=0 && count<=CAPACITY && height>0 && height<=CAPACITY){
@@ -45,7 +45,7 @@ pub fn top(r:Rows,index:int64)->int64{
     var span=CAPACITY;
     var local=index;
     while(id>=0 && span>1){
-        let node=r.nodes.Get(id);
+        const node=r.nodes.Get(id);
         span=span/2;
         if(local<span){id=node.left;}
         else{
@@ -65,9 +65,9 @@ pub fn at(r:Rows,y:int64)->int64{
     var result:int64=0;
     var local=y;
     while(id>=0 && span>1){
-        let node=r.nodes.Get(id);
+        const node=r.nodes.Get(id);
         span=span/2;
-        let leftHeight=span*r.estimate+delta(r,node.left);
+        const leftHeight=span*r.estimate+delta(r,node.left);
         if(local<leftHeight){id=node.left;}
         else{
             result+=span;
@@ -89,7 +89,7 @@ fn refresh(r:Rows,offset:int64){
         return;
     }
     // Clip before adding so even a very large viewport/overscan is safe.
-    let bottom=r.offset+Math.Imin(r.viewport,r.total-r.offset);
+    const bottom=r.offset+Math.Imin(r.viewport,r.total-r.offset);
     r.first=at(r,r.offset);
     r.end=at(r,bottom-1)+1;
     r.start=r.first;r.stop=r.end;
@@ -115,15 +115,15 @@ pub fn follow(r:Rows,enabled:bool){
 
 pub fn reveal(r:Rows,index:int64,align:string)->bool{
     if(index<0 || index>=r.count || r.viewport==0){return false;}
-    let a=top(r,index);
-    let b=top(r,index+1);
+    const a=top(r,index);
+    const b=top(r,index+1);
     var target=a;
     if(align=="end"){target=b-r.viewport;}
     else if(align=="center"){target=a+(b-a-r.viewport)/2;}
     else if(align=="nearest"){
         // For oversized rows keep an already covered viewport in place.
-        let lo=Math.Imin(a,b-r.viewport);
-        let hi=Math.Imax(a,b-r.viewport);
+        const lo=Math.Imin(a,b-r.viewport);
+        const hi=Math.Imax(a,b-r.viewport);
         target=Math.Imax(lo,Math.Imin(hi,r.offset));
     }else if(align!="start"){return false;}
     view(r,target,r.viewport,r.overscan);
@@ -131,25 +131,25 @@ pub fn reveal(r:Rows,index:int64,align:string)->bool{
 }
 
 fn acquire(r:Rows)->int32{
-    let id=r.free;
+    const id=r.free;
     if(id<0){
         r.nodes.Push(new Segment{left:-1,right:-1,delta:0});
         return r.nodes.Len()-1;
     }
-    let node=r.nodes.Get(id);
+    const node=r.nodes.Get(id);
     r.free=node.left;
     node.left=-1;
     return id;
 }
 
 fn release(r:Rows,id:int32)->int32{
-    let node=r.nodes.Get(id);
+    const node=r.nodes.Get(id);
     node.delta=0;node.left=r.free;node.right=-1;r.free=id;
     return -1;
 }
 
 fn sum(r:Rows,id:int32)->int32{
-    let node=r.nodes.Get(id);
+    const node=r.nodes.Get(id);
     // Opposite measurements may cancel. Only prune if both children are gone.
     if(node.left<0 && node.right<0){return release(r,id);}
     node.delta=delta(r,node.left)+delta(r,node.right);
@@ -164,13 +164,13 @@ fn update(r:Rows,old:int32,span:int64,index:int64,value:int64)->int32{
         if(value==0){return -1;}
         id=acquire(r);
     }
-    let node=r.nodes.Get(id);
+    const node=r.nodes.Get(id);
     if(span==1){
         if(value==0){return release(r,id);}
         node.delta=value;
         return id;
     }
-    let half=span/2;
+    const half=span/2;
     if(index<half){node.left=update(r,node.left,half,index,value);}
     else{node.right=update(r,node.right,half,index-half,value);}
     return sum(r,id);
@@ -178,8 +178,8 @@ fn update(r:Rows,old:int32,span:int64,index:int64,value:int64)->int32{
 
 pub fn measure(r:Rows,index:int64,height:int64)->bool{
     if(!r.dynamic || index<0 || index>=r.count || height<=0 || height>CAPACITY){return false;}
-    let a=top(r,index);
-    let old=top(r,index+1)-a;
+    const a=top(r,index);
+    const old=top(r,index+1)-a;
     if(old==height){return true;}
     var anchor=r.offset;
     if(a+old<=anchor){anchor+=height-old;}
@@ -193,8 +193,8 @@ pub fn measure(r:Rows,index:int64,height:int64)->bool{
 fn trim(r:Rows,id:int32,span:int64,keep:int64)->int32{
     if(id<0 || keep>=span){return id;}
     if(span==1){return release(r,id);}
-    let node=r.nodes.Get(id);
-    let half=span/2;
+    const node=r.nodes.Get(id);
+    const half=span/2;
     node.left=trim(r,node.left,half,keep);
     node.right=trim(r,node.right,half,keep-half);
     return sum(r,id);

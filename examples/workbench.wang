@@ -5,19 +5,19 @@ import "../src/events.wang" as events;
 import "../src/virtual_list.wang" as rows;
 import "../src/text_flow.wang" as flow;
 import "../src/tracks.wang" as tracks;
-@version("1")
+@Version("1")
 
-let BG:int64=0x10131a;
-let PANEL:int64=0x181e28;
-let RULE:int64=0x293241;
-let INK:int64=0xf2f6fc;
-let MUTED:int64=0x9cacc0;
-let MINT:int64=0x76efca;
-let ACTIVE:int64=0x203c42;
-let TOP:int64=108;
-let ROW:int64=57;
-let BANDS:int64=330;
-let BAND:int64=48;
+const BG:int64=0x10131a;
+const PANEL:int64=0x181e28;
+const RULE:int64=0x293241;
+const INK:int64=0xf2f6fc;
+const MUTED:int64=0x9cacc0;
+const MINT:int64=0x76efca;
+const ACTIVE:int64=0x203c42;
+const TOP:int64=108;
+const ROW:int64=57;
+const BANDS:int64=330;
+const BAND:int64=48;
 
 class Browser {
     input:events.Router; signals:rows.Rows; path:flow.Flow;
@@ -26,8 +26,8 @@ class Browser {
     selected:int64; band:int64; pathId:int64; compact:bool;
 
     fn LayoutPanes(width:int64,listing:bool){
-        let libraryPane=self.axis.items.Get(self.left);
-        let inspectorPane=self.axis.items.Get(self.right);
+        const libraryPane=self.axis.items.Get(self.left);
+        const inspectorPane=self.axis.items.Get(self.right);
         self.compact=width<820;
         libraryPane.hidden=self.compact && !listing;
         inspectorPane.hidden=self.compact && listing;
@@ -38,7 +38,7 @@ class Browser {
 }
 
 fn browser()->Browser{
-    let b=new Browser{input:events.create(),signals:rows.uniform(1000000,ROW),path:flow.create(),
+    const b=new Browser{input:events.create(),signals:rows.uniform(1000000,ROW),path:flow.create(),
         axis:tracks.axis(16),left:-1,right:-1,
         library:gui.scroll_handle(),inspector:gui.scroll_handle(),
         selected:2,band:2,pathId:-1,compact:false};
@@ -47,7 +47,7 @@ fn browser()->Browser{
     Assert(b.left>=0 && b.right>=0);
     b.axis.items.Get(b.left).max=480;
     // The two panes are the only tab stops. Arrow commands are scoped to each.
-    let r=b.input;
+    const r=b.input;
     events.begin(r);
     Assert(events.register(r,1,0,true,false));
     Assert(events.register(r,2,0,true,false));
@@ -70,7 +70,7 @@ fn browser()->Browser{
 }
 
 fn title(id:int64)->string{
-    let k=id%8;
+    const k=id%8;
     if(k==0){return "Ember";}
     if(k==1){return "Low tide";}
     if(k==2){return "North star";}
@@ -89,9 +89,9 @@ fn number(id:int64)->string{
 
 // Each signal is eight seconds of envelope data at 24 readings per second.
 fn level(id:int64,index:int64)->int64{
-    let seed=id*71+index*13;
-    let texture=seed*seed%43;
-    let p=(id*19+index*(5+id%5))%104-52;
+    const seed=id*71+index*13;
+    const texture=seed*seed%43;
+    const p=(id*19+index*(5+id%5))%104-52;
     return 6+Math.Imax(p,0-p)+texture;
 }
 fn tint(id:int64)->int64{
@@ -102,15 +102,15 @@ fn tint(id:int64)->int64{
 }
 
 fn draw_library(v:gui.Ui,b:Browser,h:int64){
-    let x=b.axis.items.Get(b.left).pos;let w=b.axis.items.Get(b.left).size;
-    let s=b.library;
+    const x=b.axis.items.Get(b.left).pos;const w=b.axis.items.Get(b.left).size;
+    const s=b.library;
     gui.box(v,x,TOP,w,h,PANEL);
     Assert(gui.push_view(v,s,x,TOP,w,h,w,b.signals.total,"hidden","auto"));
     rows.view(b.signals,s.y,h,0);
     var i=b.signals.first;
     while(i<b.signals.end){
-        let y=rows.top(b.signals,i);
-        let ink=tint(i);
+        const y=rows.top(b.signals,i);
+        const ink=tint(i);
         var bg=PANEL;
         if(i==b.selected){
             bg=ACTIVE;
@@ -119,7 +119,7 @@ fn draw_library(v:gui.Ui,b:Browser,h:int64){
         }
         var j:int64=0;
         while(j<8){
-            let peak=level(i,j*24+2)/7+2;
+            const peak=level(i,j*24+2)/7+2;
             gui.box(v,18+j*5,y+28-peak,3,2*peak,ink);
             j+=1;
         }
@@ -138,7 +138,7 @@ fn draw_library(v:gui.Ui,b:Browser,h:int64){
 // These ASCII path components use conservative pixel budgets for the demo
 // font. A shaping host can supply individual glyph clusters and advances.
 fn path_label(b:Browser,w:int64)->string{
-    let f=b.path;
+    const f=b.path;
     if(b.pathId!=b.selected){
         flow.clear(f);
         Assert(flow.append(f,"wavebank://",100));
@@ -161,7 +161,7 @@ fn draw_chart(v:gui.Ui,b:Browser,x:int64,w:int64){
     gui.box(v,x,78,w,176,BG);
     var i:int64=0;
     while(i<8){
-        let l=x+w*i/8;let width=x+w*(i+1)/8-l;
+        const l=x+w*i/8;const width=x+w*(i+1)/8-l;
         var fg=MUTED;
         if(i==b.band){
             fg=MINT;
@@ -175,8 +175,8 @@ fn draw_chart(v:gui.Ui,b:Browser,x:int64,w:int64){
     gui.box(v,x,166,w,1,RULE);
     i=0;
     while(i<192){
-        let peak=level(b.selected,i)*76/100;
-        let l=x+i*w/192;
+        const peak=level(b.selected,i)*76/100;
+        const l=x+i*w/192;
         var ink=tint(b.selected);
         if(i/24==b.band){ink=INK;}
         gui.box(v,l,166-peak,Math.Imax(1,x+(i+1)*w/192-l-1),2*peak,ink);
@@ -192,11 +192,11 @@ fn draw_bands(v:gui.Ui,b:Browser,x:int64,w:int64){
     gui.label(v,x+w-62,294,62,"Peak",MUTED,PANEL);
     var i:int64=0;
     while(i<8){
-        let y=BANDS+i*BAND;
+        const y=BANDS+i*BAND;
         var peak:int64=0;var sum:int64=0;
         var j:int64=0;
         while(j<24){
-            let a=level(b.selected,i*24+j);
+            const a=level(b.selected,i*24+j);
             sum+=a;peak=Math.Imax(peak,a);
             j+=1;
         }
@@ -220,8 +220,8 @@ fn draw_bands(v:gui.Ui,b:Browser,x:int64,w:int64){
 }
 
 fn draw_inspector(v:gui.Ui,b:Browser,h:int64){
-    let x=b.axis.items.Get(b.right).pos;let w=b.axis.items.Get(b.right).size;
-    let s=b.inspector;
+    const x=b.axis.items.Get(b.right).pos;const w=b.axis.items.Get(b.right).size;
+    const s=b.inspector;
     gui.box(v,x,TOP,w,h,PANEL);
     gui.hit(v,"detail",x,TOP,w,h);
     Assert(gui.push_view(v,s,x,TOP,w,h,w,BANDS+8*BAND+18,"hidden","auto"));
@@ -248,11 +248,11 @@ fn paint(v:gui.Ui,b:Browser){
         gui.label(v,12,12,v.width-24,"Enlarge the window to browse.",INK,BG);
         return;
     }
-    let h=v.height-TOP-46;
-    let listing=b.input.focused==1;
+    const h=v.height-TOP-46;
+    const listing=b.input.focused==1;
     b.LayoutPanes(v.width,listing);
-    let libraryPane=b.axis.items.Get(b.left);
-    let inspectorPane=b.axis.items.Get(b.right);
+    const libraryPane=b.axis.items.Get(b.left);
+    const inspectorPane=b.axis.items.Get(b.right);
     gui.box(v,0,0,v.width,56,PANEL);
     gui.box(v,20,23,4,10,MINT);gui.box(v,27,15,4,26,MINT);
     gui.box(v,34,18,4,20,MINT);gui.box(v,41,24,4,8,MINT);
@@ -279,7 +279,7 @@ fn select_signal(b:Browser,id:int64){
 }
 fn key(b:Browser,action:string){
     if(action=="switch"){events.tab(b.input,false);return;}
-    let listing=b.input.focused==1;
+    const listing=b.input.focused==1;
     var index=b.band;var end:int64=7;var page:int64=4;
     if(listing){
         index=b.selected;end=b.signals.count-1;
@@ -299,10 +299,10 @@ fn key(b:Browser,action:string){
     }
 }
 fn pointer(v:gui.Ui,b:Browser){
-    let t=v.target;
-    let y=v.host.y-TOP;
+    const t=v.target;
+    const y=v.host.y-TOP;
     if(t=="" || v.width<320 || v.height<220){return;}
-    let listing=t=="Signals" || t=="signal" || t=="library rail";
+    const listing=t=="Signals" || t=="signal" || t=="library rail";
     if(v.wheel!=0){
         if(listing){gui.scroll_by(b.library,0,-v.wheel*ROW*2);}
         else{gui.scroll_by(b.inspector,0,-v.wheel*BAND*2);}
@@ -310,12 +310,12 @@ fn pointer(v:gui.Ui,b:Browser){
     }
     if(listing){events.focus(b.input,1);}else{events.focus(b.input,2);}
     if(t=="signal"){
-        let id=rows.at(b.signals,y+b.library.y);
+        const id=rows.at(b.signals,y+b.library.y);
         if(id>=0){select_signal(b,id);}
         if(b.compact){events.focus(b.input,2);}
     }
     if(t=="chart"){
-        let local=v.host.x-b.axis.items.Get(b.right).pos-24;
+        const local=v.host.x-b.axis.items.Get(b.right).pos-24;
         b.band=((local+1)*8-1)/(b.axis.items.Get(b.right).size-48);
     }
     if(t=="interval"){b.band=(y+b.inspector.y-BANDS)/BAND;}
@@ -323,15 +323,15 @@ fn pointer(v:gui.Ui,b:Browser){
     if(t=="inspector rail"){vp.drag(b.inspector,true,y-b.inspector.thumbH/2);}
 }
 fn main(){
-    let v=gui.window("Wavebank - Wang GUI",1280,800);
-    let b=browser();
-    let args=Os.Args();
+    const v=gui.window("Wavebank - Wang GUI",1280,800);
+    const b=browser();
+    const args=Os.Args();
     while(!v.close){
         gui.poll(v);
         if(v.close || v.key==27){break;}
         if(v.key==513 || v.wheel!=0){pointer(v,b);v.dirty=true;}
         else if(v.key!=0){
-            let action=events.shortcut(b.input,v.key,0);
+            const action=events.shortcut(b.input,v.key,0);
             if(action!=""){key(b,action);v.dirty=true;}
         }
         if(v.dirty && v.width>0 && v.height>0){

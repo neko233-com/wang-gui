@@ -2,15 +2,15 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
 import "probe_window.wang" as probe;
-@version("1")
+@Version("1")
 
 fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
 
 // 8x4 BGRA, with a 2x2 color patch at (3,1) and one translucent swatch.
 fn atlas()->gui.Texture{
-    let p=Ptr.Alloc(128);
+    const p=Ptr.Alloc(128);
     Ptr.CallVoid(gl("glGenTextures"),1,p);
-    let id=Ptr.LoadI32(p);
+    const id=Ptr.LoadI32(p);
     Assert(id!=0);
     var i:int64=0;
     while(i<128){Ptr.StoreI32(Ptr.Add(p,i),-1);i+=4;}
@@ -22,7 +22,7 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,8,4,0,32993,5121,p);
     Ptr.Free(p);
-    let img=new gpu.Image{id:id,w:8,h:4,owner:gpu.context()};
+    const img=new gpu.Image{id:id,w:8,h:4,owner:gpu.context()};
     return new gui.Texture{image:img,width:8,height:4};
 }
 
@@ -68,10 +68,10 @@ fn scene(v:gui.Ui,t:gui.Texture){
 }
 
 fn expect(v:gui.Ui,p:ptr,x:int64,y:int64,rgb:int64,tolerance:int64){
-    let q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
-    let r=Ptr.LoadU8(q);
-    let g=Ptr.LoadU8(Ptr.Add(q,1));
-    let b=Ptr.LoadU8(Ptr.Add(q,2));
+    const q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
+    const r=Ptr.LoadU8(q);
+    const g=Ptr.LoadU8(Ptr.Add(q,1));
+    const b=Ptr.LoadU8(Ptr.Add(q,2));
     if(Math.Iabs(r-rgb/65536)>tolerance || Math.Iabs(g-rgb/256%256)>tolerance || Math.Iabs(b-rgb%256)>tolerance){
         Io.Println("pixel "+ToString(x)+","+ToString(y)+" expected="+ToString(rgb)+" actual="+ToString(r*65536+g*256+b));
         Assert(false);
@@ -85,13 +85,13 @@ fn perspective(v:gui.Ui,p:ptr){
     var differences:int64=0;
     var i:int64=0;
     while(i<144){
-        let x=2*(15+i%12*40)+1;
-        let y=2*(15+i/12*40)+1;
-        let a=(960-x-y)*4;
-        let b=x*2;
-        let c=y;
-        let u=2*b-a-c;
-        let t=2*c-a-b;
+        const x=2*(15+i%12*40)+1;
+        const y=2*(15+i/12*40)+1;
+        const a=(960-x-y)*4;
+        const b=x*2;
+        const c=y;
+        const u=2*b-a-c;
+        const t=2*c-a-b;
         if(a>0 && Math.Iabs(u)>20 && Math.Iabs(t)>20){
             var rgb:int64=0xff0000;
             if(u>0 && t>0){rgb=0x0000ff;}
@@ -108,14 +108,14 @@ fn perspective(v:gui.Ui,p:ptr){
 }
 
 fn main(){
-    let v=gui.window("Wang GUI / Projective triangles",2000,1200);
+    const v=gui.window("Wang GUI / Projective triangles",2000,1200);
     probe.full_hd(v);
     gui.poll(v);
     Io.Println("renderer="+v.host.renderer+" backbuffer="+ToString(v.width)+"x"+ToString(v.height));
     Assert(v.width>=1920 && v.height>=1080);
-    let t=atlas();
+    const t=atlas();
     scene(v,t);
-    let p=Ptr.Alloc(v.width*v.height*4);
+    const p=Ptr.Alloc(v.width*v.height*4);
     Ptr.CallVoid(gl("glReadPixels"),0,0,v.width,v.height,6408,5121,p);
     AssertEq(Ptr.CallI32(gl("glGetError")),0);
     perspective(v,p);

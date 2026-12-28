@@ -1,6 +1,6 @@
 // Positions are logical boundaries between caller-shaped, left-to-right
 // clusters. Never slice UTF-8 or guess character widths from code points.
-@version("1")
+@Version("1")
 
 pub class Cluster {
     text:string; advance:int64; offset:int64; hard:bool; soft:bool;
@@ -21,12 +21,12 @@ pub class Flow {
     row:int64; x:int64;
 
     fn AppendLine(first:int64,last:int64,hiddenLines:bool){
-        let slot=self.count;
+        const slot=self.count;
         if(slot==self.lines.Len()){
             self.lines.Push(new Line{first:0,left:0,right:0,last:0,prefix:0,width:0,marked:false,cached:false,display:""});
         }
         self.count+=1;
-        let r=self.lines.Get(slot as int32);
+        const r=self.lines.Get(slot as int32);
         r.first=first;r.left=last;r.right=last;r.last=last;
         r.prefix=offset(self,last)-offset(self,first);
         r.width=r.prefix;r.marked=false;r.cached=false;r.display="";
@@ -49,7 +49,7 @@ pub fn clear(f:Flow){
     while(i<f.length){f.clusters.Get(i as int32).text="";i+=1;}
     var j:int32=0;
     while(j<f.lines.Len()){
-        let r=f.lines.Get(j);
+        const r=f.lines.Get(j);
         r.display="";r.cached=false;j+=1;
     }
     f.extent=0;f.length=0;invalidate(f);
@@ -58,14 +58,14 @@ pub fn clear(f:Flow){
 // Use breakAfter for language-specific word boundaries supplied by the host.
 // CRLF must be supplied as a single cluster.
 pub fn append_cluster(f:Flow,s:string,advance:int64,breakAfter:bool)->bool{
-    let hard=s=="\n" || s=="\r" || s=="\r\n";
+    const hard=s=="\n" || s=="\r" || s=="\r\n";
     if(s=="" || advance<0 || advance>1000000000 || f.length>=2147483646 ||
         (!hard && (s.Contains("\n") || s.Contains("\r")))){return false;}
-    let slot=f.length;
+    const slot=f.length;
     if(slot==f.clusters.Len()){
         f.clusters.Push(new Cluster{text:"",advance:0,offset:0,hard:false,soft:false});
     }
-    let c=f.clusters.Get(slot as int32);
+    const c=f.clusters.Get(slot as int32);
     c.text=s;c.offset=f.extent;c.hard=hard;c.soft=breakAfter;c.advance=advance;
     if(hard){c.advance=0;}
     f.extent+=c.advance;f.length+=1;invalidate(f);
@@ -97,11 +97,11 @@ fn fit(f:Flow,r:Line,width:int64,mode:string,hiddenLines:bool){
     var a=r.first;var b=r.last;var front:int64=0;var back:int64=0;
     while(a<b && (head || tail)){
         if(head && (!tail || front<=back)){
-            let w=f.clusters.Get(a as int32).advance;
+            const w=f.clusters.Get(a as int32).advance;
             if(w<=budget){a+=1;front+=w;budget-=w;}else{head=false;}
         }else{
-            let prev=b-1;
-            let w=f.clusters.Get(prev as int32).advance;
+            const prev=b-1;
+            const w=f.clusters.Get(prev as int32).advance;
             if(w<=budget){b-=1;back+=w;budget-=w;}else{tail=false;}
         }
     }
@@ -122,10 +122,10 @@ pub fn layout(f:Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int6
     invalidate(f);f.marker=marker;f.width=width;f.limit=limit;f.wrap=wrap;f.mode=mode;
     var first:int64=0;
     while(first<=f.length){
-        let finalLine=limit==f.count+1;
+        const finalLine=limit==f.count+1;
         var i=first;var soft=first;
         while(i<f.length){
-            let c=f.clusters.Get(i as int32);
+            const c=f.clusters.Get(i as int32);
             if(c.hard){break;}
             if(!finalLine && wrap!="none" && i>first && c.offset-offset(f,first)+c.advance>width){
                 if(wrap=="word" && soft>first){i=soft;}
@@ -145,9 +145,9 @@ pub fn layout(f:Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int6
 // Optional display string. Hosts drawing shaped glyphs can use Line directly.
 pub fn line_text(f:Flow,row:int64)->string{
     if(row<0 || row>=f.count){return "";}
-    let r=f.lines.Get(row as int32);
+    const r=f.lines.Get(row as int32);
     if(r.cached){return r.display;}
-    let parts:List<string> =List.New();
+    const parts:List<string> =List.New();
     var i=r.first;
     while(i<r.left){parts.Push(f.clusters.Get(i as int32).text);i+=1;}
     if(r.marked){parts.Push("…");}
@@ -160,13 +160,13 @@ pub fn line_text(f:Flow,row:int64)->string{
 // Return the nearest caret, resolving midpoint ties toward the next cluster.
 fn nearest(f:Flow,first:int64,last:int64,x:int64)->int64{
     if(x<=0){return first;}
-    let start=offset(f,first);
+    const start=offset(f,first);
     if(x>=offset(f,last)-start){return last;}
-    let px=start+x;
+    const px=start+x;
     var lo=first;var hi=last;
     while(lo<hi){
-        let mid=(lo+hi)/2;
-        let c=f.clusters.Get(mid as int32);
+        const mid=(lo+hi)/2;
+        const c=f.clusters.Get(mid as int32);
         if(px-c.offset<(c.advance+1)/2){hi=mid;}else{lo=mid+1;}
     }
     return lo;
@@ -174,9 +174,9 @@ fn nearest(f:Flow,first:int64,last:int64,x:int64)->int64{
 
 pub fn hit(f:Flow,row:int64,x:int64)->int64{
     if(row<0 || row>=f.count){return -1;}
-    let r=f.lines.Get(row as int32);
+    const r=f.lines.Get(row as int32);
     if(x<=r.prefix || !r.marked){return nearest(f,r.first,r.left,x);}
-    let dx=x-r.prefix;
+    const dx=x-r.prefix;
     if(dx<f.marker){if(dx<f.marker/2+f.marker%2){return r.left;}return r.right;}
     return nearest(f,r.right,r.last,dx-f.marker);
 }
@@ -188,10 +188,10 @@ pub fn caret(f:Flow,index:int64)->bool{
     if(index<0 || index>f.length || f.count==0){return false;}
     var lo:int64=0;var hi=f.count;
     while(lo+1<hi){
-        let mid=(lo+hi)/2;
+        const mid=(lo+hi)/2;
         if(f.lines.Get(mid as int32).first<=index){lo=mid;}else{hi=mid;}
     }
-    let r=f.lines.Get(lo as int32);
+    const r=f.lines.Get(lo as int32);
     if(index<=r.left){
         f.x=offset(f,index)-offset(f,r.first);
     }else{

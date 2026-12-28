@@ -1,6 +1,6 @@
 // Optional per-window cache. Hosts provide revisions, geometry, a monotonic
 // clock and native command replay. No callbacks, global state or clock reads.
-@version("1")
+@Version("1")
 
 pub class Command {
     kind:string; x:int64; y:int64; w:int64; h:int64;
@@ -28,7 +28,7 @@ pub class Cache {
         if(!valid(self,id)){return false;}
         var current=id;
         while(current!=0){
-            let n=self.nodes.Get(index(self,current));
+            const n=self.nodes.Get(index(self,current));
             if(layout){n.layoutDirty=true;}
             if(!n.paintDirty){n.paintDirty=true;self.dirty+=1;}
             if(current==self.recording){self.recording=0;}
@@ -47,8 +47,8 @@ pub class Cache {
             self.buffers.Push(new Buffer{commands:List.New()});
         }
         self.size+=1;
-        let id=self.base+self.size;
-        let n=self.nodes.Get(index(self,id));
+        const id=self.base+self.size;
+        const n=self.nodes.Get(index(self,id));
         n.parent=parent;n.layoutVersion=0;n.paintVersion=0;
         n.availableW=0;n.availableH=0;n.x=0;n.y=0;n.w=0;n.h=0;
         n.layoutDirty=false;n.paintDirty=false;n.count=0;
@@ -58,8 +58,8 @@ pub class Cache {
 
     fn Configure(id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{
         if(!valid(self,id) || availableW<0 || availableH<0){return false;}
-        let n=self.nodes.Get(index(self,id));
-        let layout=n.layoutVersion!=layoutVersion || n.availableW!=availableW || n.availableH!=availableH;
+        const n=self.nodes.Get(index(self,id));
+        const layout=n.layoutVersion!=layoutVersion || n.availableW!=availableW || n.availableH!=availableH;
         if(layout || n.paintVersion!=paintVersion){
             n.layoutVersion=layoutVersion;n.paintVersion=paintVersion;
             n.availableW=availableW;n.availableH=availableH;
@@ -70,7 +70,7 @@ pub class Cache {
 
     fn Arrange(id:int64,x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.running || !valid(self,id) || w<0 || h<0){return false;}
-        let n=self.nodes.Get(index(self,id));
+        const n=self.nodes.Get(index(self,id));
         if(n.x!=x || n.y!=y || n.w!=w || n.h!=h){
             n.x=x;n.y=y;n.w=w;n.h=h;
             self.Invalidate(id,false);
@@ -81,8 +81,8 @@ pub class Cache {
 
     fn Commit(id:int64)->bool{
         if(id==0 || self.recording!=id){return false;}
-        let n=self.nodes.Get(index(self,id));
-        let previous=n.buffer;
+        const n=self.nodes.Get(index(self,id));
+        const previous=n.buffer;
         n.buffer=self.scratch;n.count=self.written;self.scratch=previous;
         n.paintDirty=false;self.dirty-=1;self.recording=0;
         return true;
@@ -91,11 +91,11 @@ pub class Cache {
     fn Emit(id:int64,kind:string,x:int64,y:int64,w:int64,h:int64,text:string,color:int64,bg:int64)->bool{
         if(id==0 || self.recording!=id){return false;}
         if(w<0 || h<0){self.recording=0;return false;}
-        let commands=self.buffers.Get(self.scratch).commands;
+        const commands=self.buffers.Get(self.scratch).commands;
         if(self.written==commands.Len()){
             commands.Push(new Command{kind:"",x:0,y:0,w:0,h:0,text:"",color:0,bg:0});
         }
-        let item=commands.Get(self.written);
+        const item=commands.Get(self.written);
         item.kind=kind;item.x=x;item.y=y;item.w=w;item.h=h;
         item.text=text;item.color=color;item.bg=bg;
         self.written+=1;
@@ -104,7 +104,7 @@ pub class Cache {
 }
 
 pub fn create()->Cache{
-    let c=new Cache{nodes:List.New(),base:0,size:0,dirty:0,
+    const c=new Cache{nodes:List.New(),base:0,size:0,dirty:0,
         pending:false,deadline:-1,running:false,now:-1,
         buffers:List.New(),recording:0,scratch:0,written:0};
     c.buffers.Push(new Buffer{commands:List.New()});
@@ -130,7 +130,7 @@ pub fn schedule(c:Cache,at:int64)->bool{
 pub fn begin(c:Cache,now:int64)->bool{
     if(c.running || now<0 || now<c.now){return false;}
     c.now=now;
-    let due=c.deadline>=0 && now>=c.deadline;
+    const due=c.deadline>=0 && now>=c.deadline;
     if(!c.pending && !due){return false;}
     if(due){c.deadline=-1;}
     c.pending=false;c.running=true;
@@ -156,13 +156,13 @@ pub fn valid(c:Cache,id:int64)->bool{
 // Borrow c.nodes.Get(i) locally for reading. Do not save slots across clear.
 pub fn index(c:Cache,id:int64)->int32{
     if(!valid(c,id)){return -1;}
-    let slot=id-c.base-1;
+    const slot=id-c.base-1;
     return slot as int32;
 }
 
 // Do not save command slots across commits.
 pub fn buffer_index(c:Cache,id:int64)->int32{
-    let i=index(c,id);
+    const i=index(c,id);
     if(i<0){return -1;}
     return c.nodes.Get(i).buffer;
 }
@@ -228,7 +228,7 @@ fn release_text(commands:List<Command>){
 pub fn clear(c:Cache){
     var i:int64=0;
     while(i<c.size){
-        let slot=c.nodes.Get(i as int32).buffer;
+        const slot=c.nodes.Get(i as int32).buffer;
         release_text(c.buffers.Get(slot).commands);
         i+=1;
     }

@@ -1,11 +1,11 @@
 import "../src/viewport.wang" as vp;
 import "../src/gui.wang" as gui;
 import "headless.wang" as fixture;
-@version("1")
+@Version("1")
 
 @Test
 fn independent_axes_pass_remainders_to_parent(){
-    let inner=gui.scroll_handle();let outer=gui.scroll_handle();
+    const inner=gui.scroll_handle();const outer=gui.scroll_handle();
     Assert(vp.configure(inner,100,80,250,160,"hidden","auto"));
     Assert(vp.configure(outer,200,150,500,600,"auto","scroll"));
     Assert(!inner.barX && inner.barY);
@@ -23,7 +23,7 @@ fn independent_axes_pass_remainders_to_parent(){
 }
 @Test
 fn reveal_resize_and_thumb_are_bounded(){
-    let s=vp.scroll();
+    const s=vp.scroll();
     Assert(vp.configure(s,100,100,200,500,"auto","auto"));
     gui.reveal(s,122,210,10,30);
     AssertEq(s.x,32);AssertEq(s.y,140);
@@ -41,19 +41,19 @@ fn reveal_resize_and_thumb_are_bounded(){
 }
 @Test
 fn nested_axis_scissors_match_pick_and_resize_bounds(){
-    let v=fixture.view();let s=vp.scroll();
-    let stack=v.views;
+    const v=fixture.view();const s=vp.scroll();
+    const stack=v.views;
     vp.reset(stack,800,600);
     Assert(vp.configure(s,100,80,100,150,"hidden","auto"));
     vp.seek(s,0,20);vp.push(stack,s,5,7,20,30);
-    let a=stack.frames.Get(stack.depth);AssertEq(a.x,25);AssertEq(a.y,17);
+    const a=stack.frames.Get(stack.depth);AssertEq(a.x,25);AssertEq(a.y,17);
     Assert(vp.configure(s,20,20,150,150,"visible","hidden"));
     vp.push(stack,s,a.x,a.y,70,30);
-    let b=stack.frames.Get(stack.depth);gui.origin(v,b.x,b.y);
+    const b=stack.frames.Get(stack.depth);gui.origin(v,b.x,b.y);
     gui.hit(v,"partial",-80,-10,150,20);
     gui.hit(v,"gone",31,0,50,20);
     gui.resize_zone(v,20,0,80,30,false);
-    AssertEq(v.hits.Len(),1);let r=v.hits.Get(0);
+    AssertEq(v.hits.Len(),1);const r=v.hits.Get(0);
     AssertEq(r.x,25);AssertEq(r.y,47);AssertEq(r.w,100);AssertEq(r.h,10);
     AssertEq(gui.resize_hint(v.zones,v.hits,124,66),1);
     AssertEq(gui.resize_hint(v.zones,v.hits,125,66),0);
@@ -65,10 +65,10 @@ fn nested_axis_scissors_match_pick_and_resize_bounds(){
 }
 @Test
 fn popup_escapes_and_restores_parent_clip(){
-    let s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
+    const s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
     Assert(!vp.popup(s,420,200,30,25,10,0,20));
     Assert(vp.popup(s,420,200,30,25,10,120,100));
-    let p=s.frames.Get(s.depth);
+    const p=s.frames.Get(s.depth);
     AssertEq(p.x,380);AssertEq(p.y,125);AssertEq(p.r,500);
     Assert(vp.pop(s));AssertEq(s.frames.Get(s.depth).r,460);
     Assert(vp.popup(s,0,0,0,0,10,600,600));

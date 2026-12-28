@@ -2,16 +2,16 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
 import "probe_window.wang" as probe;
-@version("1")
+@Version("1")
 
 fn gl(name:string)->ptr{return Ptr.Resolve("opengl32.dll",name);}
 
 // Four opaque test colors with a white gutter and one translucent swatch.
 // BGRA bytes on little-endian Windows. The array is a texture, not a frame.
 fn atlas()->gui.Texture{
-    let p=Ptr.Alloc(64);
+    const p=Ptr.Alloc(64);
     Ptr.CallVoid(gl("glGenTextures"),1,p);
-    let id=Ptr.LoadI32(p);
+    const id=Ptr.LoadI32(p);
     Assert(id!=0);
     var i:int64=0;
     while(i<64){Ptr.StoreI32(Ptr.Add(p,i),-1);i+=4;}
@@ -23,7 +23,7 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,4,4,0,32993,5121,p);
     Ptr.Free(p);
-    let img=new gpu.Image{id:id,w:4,h:4,owner:gpu.context()};
+    const img=new gpu.Image{id:id,w:4,h:4,owner:gpu.context()};
     return new gui.Texture{image:img,width:4,height:4};
 }
 fn swatch(v:gui.Ui,t:gui.Texture,x:float64,w:float64,s:int64,rgb:int64,alpha:int64)->bool{
@@ -39,7 +39,7 @@ fn rejected(v:gui.Ui,t:gui.Texture,other:gui.Texture){
     Assert(!swatch(v,t,800.0,-1.0,0,0xffffff,255));
     Assert(!swatch(v,t,800.0,0.00000000000001,0,0xffffff,255));
     Assert(!swatch(v,t,1000000000001.0,1.0,0,0xffffff,255));
-    let bits=Ptr.Alloc(8);
+    const bits=Ptr.Alloc(8);
     Ptr.StoreI64(bits,0x7ff8000000000000);
     Assert(!swatch(v,t,800.0,Ptr.LoadF64(bits),0,0xffffff,255));
     Ptr.StoreI64(bits,0x7ff0000000000000);
@@ -58,8 +58,8 @@ fn rejected(v:gui.Ui,t:gui.Texture,other:gui.Texture){
         900.0,800.0,1.0,900.0,800.0,1.0,0xffffff,255));
 }
 fn restored(t:gui.Texture,other:gui.Texture){
-    let p=Ptr.Alloc(16);
-    let get=gl("glGetIntegerv");
+    const p=Ptr.Alloc(16);
+    const get=gl("glGetIntegerv");
     Ptr.CallVoid(get,32873,p);AssertEq(Ptr.LoadI32(p),other.image.id); // binding
     Ptr.CallVoid(get,3553,p);AssertEq(Ptr.LoadI32(p),0); // texture
     Ptr.CallVoid(get,3042,p);AssertEq(Ptr.LoadI32(p),0); // blend
@@ -102,10 +102,10 @@ fn scene(v:gui.Ui,t:gui.Texture,other:gui.Texture){
     gpu.flush(v.host);
 }
 fn expect(v:gui.Ui,p:ptr,x:int64,y:int64,rgb:int64,tolerance:int64){
-    let q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
-    let r=Ptr.LoadU8(q);
-    let g=Ptr.LoadU8(Ptr.Add(q,1));
-    let b=Ptr.LoadU8(Ptr.Add(q,2));
+    const q=Ptr.Add(p,((v.height-y-1)*v.width+x)*4);
+    const r=Ptr.LoadU8(q);
+    const g=Ptr.LoadU8(Ptr.Add(q,1));
+    const b=Ptr.LoadU8(Ptr.Add(q,2));
     if(Math.Iabs(r-rgb/65536)>tolerance || Math.Iabs(g-rgb/256%256)>tolerance || Math.Iabs(b-rgb%256)>tolerance){
         Io.Println("pixel "+ToString(x)+","+ToString(y)+" expected="+ToString(rgb)+" actual="+ToString(r*65536+g*256+b));
         Assert(false);
@@ -118,14 +118,14 @@ fn perspective(v:gui.Ui,p:ptr){
     var differences:int64=0;
     var j:int64=0;
     while(j<100){
-        let x=2*(25+j%10*50)+1;
-        let y=2*(25+j/10*50)+1;
-        let a=(1000-Math.Imax(x,y))*12;
-        let b=Math.Imax(0,x-y)*6;
-        let c=Math.Imin(x,y)*3;
-        let d=Math.Imax(0,y-x)*4;
-        let u=b+c-a-d;
-        let t=c+d-a-b;
+        const x=2*(25+j%10*50)+1;
+        const y=2*(25+j/10*50)+1;
+        const a=(1000-Math.Imax(x,y))*12;
+        const b=Math.Imax(0,x-y)*6;
+        const c=Math.Imin(x,y)*3;
+        const d=Math.Imax(0,y-x)*4;
+        const u=b+c-a-d;
+        const t=c+d-a-b;
         if(Math.Iabs(u)>20 && Math.Iabs(t)>20){
             var rgb:int64=0xff0000;
             if(u>0 && t>0){rgb=0x0000ff;}
@@ -141,15 +141,15 @@ fn perspective(v:gui.Ui,p:ptr){
     Io.Println("perspective="+ToString(samples)+" non-affine="+ToString(differences));
 }
 fn main(){
-    let v=gui.window("Wang GUI / Projective regions",2000,1200);
+    const v=gui.window("Wang GUI / Projective regions",2000,1200);
     probe.full_hd(v);
     gui.poll(v);
     Io.Println("backbuffer="+ToString(v.width)+"x"+ToString(v.height));
     Assert(v.width>=1920 && v.height>=1080);
-    let t=atlas();
-    let other=atlas();
+    const t=atlas();
+    const other=atlas();
     scene(v,t,other);
-    let p=Ptr.Alloc(v.width*v.height*4);
+    const p=Ptr.Alloc(v.width*v.height*4);
     Ptr.CallVoid(gl("glReadPixels"),0,0,v.width,v.height,6408,5121,p);
     AssertEq(Ptr.CallI32(gl("glGetError")),0);
     perspective(v,p);

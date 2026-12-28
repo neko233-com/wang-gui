@@ -10,7 +10,7 @@
 // decode and BMP readback are self-checked below.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
-@version("1")
+@Version("1")
 
 fn describe(v:gui.Ui)->string{
     return "code="+ToString(v.key)+" x="+ToString(v.host.x)+" y="+ToString(v.host.y)+
@@ -19,13 +19,13 @@ fn describe(v:gui.Ui)->string{
 }
 
 fn main(){
-    let args=Os.Args();
+    const args=Os.Args();
     var bmp1="";var bmp2="";var png="";
     if(args.Len()>=1){bmp1=args.Get(0);}
     if(args.Len()>=2){bmp2=args.Get(1);}
     if(args.Len()>=3){png=args.Get(2);}
 
-    let v=gui.window("Linux Host Probe",800,600);
+    const v=gui.window("Linux Host Probe",800,600);
     Assert(v.host.renderer!="");
     Io.Println("OPEN renderer="+v.host.renderer);
 
@@ -54,8 +54,8 @@ fn main(){
 
     // Coordinate translation: client -> root, then root -> client.
     Assert(gpu.screen_point(v.host,40,30));
-    let rx=Ptr.LoadI32(v.host.rect);
-    let ry=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
+    const rx=Ptr.LoadI32(v.host.rect);
+    const ry=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
     Assert(gpu.over_window(v.host,rx,ry));
     Io.Println("translate root=("+ToString(rx)+","+ToString(ry)+") over=true");
 

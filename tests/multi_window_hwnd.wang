@@ -2,7 +2,7 @@
 // Arguments: distinct absolute BMP paths for A and B, in that order.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
-@version("1")
+@Version("1")
 
 fn current(v:gui.Ui){
     Assert(Ptr.CallPtr(Ptr.Resolve("opengl32.dll","wglGetCurrentContext"))==v.host.rc);
@@ -10,7 +10,7 @@ fn current(v:gui.Ui){
 }
 
 fn open_view(title:string,x:int64,w:int64,h:int64)->gui.Ui{
-    let v=gui.window(title,w,h);
+    const v=gui.window(title,w,h);
     Assert(gui.move_window(v,x,80,w,h));
     gui.poll(v);
     Assert(!v.close && v.width>=300 && v.height>=180);
@@ -35,7 +35,7 @@ fn paint(v:gui.Ui,id:string,title:string,bg:int64,accent:int64){
 }
 
 fn pixel(v:gui.Ui,buf:ptr,x:int64,y:int64)->int64{
-    let p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
+    const p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
     return Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
 }
 
@@ -43,7 +43,7 @@ fn verify(v:gui.Ui,bg:int64,accent:int64){
     Assert(gui.activate(v));
     current(v);
     gpu.flush(v.host);
-    let buf=Ptr.Alloc(v.width*v.height*4);
+    const buf=Ptr.Alloc(v.width*v.height*4);
     Ptr.CallVoid(Ptr.Resolve("opengl32.dll","glReadPixels"),0,0,v.width,v.height,6408,5121,buf);
     AssertEq(pixel(v,buf,5,5),bg);
     AssertEq(pixel(v,buf,26,35),accent);
@@ -55,7 +55,7 @@ fn verify(v:gui.Ui,bg:int64,accent:int64){
     while(y<48){
         var x:int64=40;
         while(x<280){
-            let rgb=pixel(v,buf,x,y);
+            const rgb=pixel(v,buf,x,y);
             if(rgb/65536>160 && rgb/256%256>160 && rgb%256>160){ink+=1;}
             x+=1;
         }
@@ -75,20 +75,20 @@ fn idle(v:gui.Ui){
 }
 
 fn main(){
-    let args=Os.Args();
+    const args=Os.Args();
     AssertEq(args.Len(),2);Assert(args.Get(0)!=args.Get(1));
-    let a=open_view("Wang GUI / A",40,540,360);
-    let b=open_view("Wang GUI / B",600,480,320);
+    const a=open_view("Wang GUI / A",40,540,360);
+    const b=open_view("Wang GUI / B",600,480,320);
     Assert(a.host.hwnd!=b.host.hwnd && a.host.rc!=b.host.rc && a.host.dc!=b.host.dc);
-    let bgA=0x111d2f;let bgB=0x251a2a;
-    let blue=0x2063b7;let plum=0x923c79;
+    const bgA=0x111d2f;const bgB=0x251a2a;
+    const blue=0x2063b7;const plum=0x923c79;
     var frame:int64=0;
     while(frame<2){
         // Leave both backbuffers pending. Each present must switch away
         // from the other view, including the capture-before-swap path.
         paint(a,"Action A","Window A",bgA,blue);
         paint(b,"Action B","Window B",bgB,plum);
-        let local=new gui.Texture{image:a.labels.Get(0).image,width:240,height:24};
+        const local=new gui.Texture{image:a.labels.Get(0).image,width:240,height:24};
         Assert(gui.owns_texture(a,local) && !gui.owns_texture(b,local));
         Assert(!gui.release_texture_for(b,local));
         current(b);
@@ -102,7 +102,7 @@ fn main(){
     }
 
     // Identical client coordinates must use the addressed view's hit list.
-    let point=70+126*65536;
+    const point=70+126*65536;
     post(b,513,1,point);idle(a);
     gui.poll(b);AssertEq(b.key,513);AssertEq(b.target,"Action B");
     post(a,513,1,point);idle(b);
@@ -112,7 +112,7 @@ fn main(){
     post(b,16,0,0);idle(a);
     gui.poll(b);Assert(b.close && !a.close);
     Assert(gui.activate(a));
-    let oldB=b.host.hwnd;
+    const oldB=b.host.hwnd;
     gui.shutdown(b);
     Assert(Ptr.CallI32(gpu.u("IsWindow"),oldB)==0);
     Assert(!gui.activate(b));gui.shutdown(b);
@@ -125,7 +125,7 @@ fn main(){
     gui.shutdown(a);
 
     // Reopen after the last live window was destroyed on the same thread.
-    let c=open_view("Wang GUI / Reopened",40,480,320);
+    const c=open_view("Wang GUI / Reopened",40,480,320);
     paint(c,"Action C","Window C",0x102821,0x22735d);
     verify(c,0x102821,0x22735d);gui.present(c);
     post(c,513,1,point);gui.poll(c);AssertEq(c.target,"Action C");

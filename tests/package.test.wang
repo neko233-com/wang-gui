@@ -1,13 +1,13 @@
 // Only the public entry is visible to a named Git dependency.
 import "../src/gui.wang" as gui;
-@version("1")
+@Version("1")
 
 @Test
 fn dock_roundtrip_through_package(){
-    let t=gui.dock_create();
+    const t=gui.dock_create();
     Assert(gui.dock_add(t,1,10));Assert(gui.dock_add(t,2,20));
     Assert(gui.dock_move(t,20,10,"left",false));
-    let snapshot=gui.dock_save(t);
+    const snapshot=gui.dock_save(t);
     Assert(gui.dock_detach(t,20,2,false));
     Assert(gui.dock_restore(t,snapshot));
     AssertEq(gui.dock_owner(t,20),1);
@@ -16,26 +16,26 @@ fn dock_roundtrip_through_package(){
 
 @Test
 fn composed_view_uses_only_the_package_entry(){
-    let a=gui.tracks_axis(4);
+    const a=gui.tracks_axis(4);
     AssertEq(gui.tracks_append(a,"px",80),0);
     AssertEq(gui.tracks_append(a,"fr",1),1);
     Assert(gui.tracks_layout(a,0,200));
-    let pane=a.items.Get(1);
-    let rows=gui.rows_variable(1000000,20);
+    const pane=a.items.Get(1);
+    const rows=gui.rows_variable(1000000,20);
     gui.rows_view(rows,100,40,0);
     Assert(gui.rows_measure(rows,1,25));
     AssertEq(rows.first,5);AssertEq(rows.offset,105);
-    let router=gui.events_create();
+    const router=gui.events_create();
     gui.events_begin(router);
     Assert(gui.events_register(router,rows.first+1,0,true,false));
     gui.events_finish(router);
     AssertEq(gui.events_tab(router,false),6);
-    let text=gui.text_create();
+    const text=gui.text_create();
     Assert(gui.text_append(text,"Item ",35));
     Assert(gui.text_append(text,"long title",100));
     Assert(gui.text_layout(text,pane.size,1,"none","end",10));
     AssertEq(gui.text_line_text(text,0),"Item …");
-    let cache=gui.cache_create();let id=gui.cache_add(cache,0);
+    const cache=gui.cache_create();const id=gui.cache_add(cache,0);
     Assert(gui.cache_begin(cache,0));
     Assert(gui.cache_arrange(cache,id,pane.pos,0,pane.size,24));
     Assert(gui.cache_record(cache,id));

@@ -17,11 +17,11 @@ fn Transform(matrix:ptr,z:float64) {
 
 @Test
 fn metal_scene_rejects_invalid_resources() {
-    let host=metal.new_offscreen(0,0);
+    const host=metal.new_offscreen(0,0);
     Assert(metal.start_trace(host,"/tmp/probe.gputrace")!="");
     Assert(!metal.stop_trace(host));
-    let scene=metal.new_scene(host,64,64);
-    let mesh=metal.upload_mesh(host,Ptr.Null(),3,Ptr.Null(),3,2);
+    const scene=metal.new_scene(host,64,64);
+    const mesh=metal.upload_mesh(host,Ptr.Null(),3,Ptr.Null(),3,2);
     Assert(!metal.scene_valid(scene));
     Assert(!metal.mesh_valid(mesh));
     Assert(!metal.begin_scene(scene,0));
@@ -34,14 +34,14 @@ fn metal_scene_rejects_invalid_resources() {
 @Test
 fn metal_scene_depth_and_compositing() {
     if (os.platform()!="macos") { return; }
-    let host=metal.new_offscreen(96,64);
+    const host=metal.new_offscreen(96,64);
     Assert(metal.valid(host));
     Assert(metal.start_trace(host,"relative.gputrace")!="");
     Assert(!metal.stop_trace(host));
-    let scene=metal.new_scene(host,64,64);
+    const scene=metal.new_scene(host,64,64);
     Assert(metal.scene_valid(scene));
     Assert(!metal.draw_scene(host,scene,16,0,64,64));
-    let positions=Ptr.Alloc(36);
+    const positions=Ptr.Alloc(36);
     Ptr.StoreI32(positions,-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,8),0x3f000000);
@@ -51,19 +51,19 @@ fn metal_scene_depth_and_compositing() {
     Ptr.StoreI32(Ptr.Add(positions,24),0);
     Ptr.StoreI32(Ptr.Add(positions,28),0x3f000000);
     Ptr.StoreI32(Ptr.Add(positions,32),0x3f000000);
-    let indices=Ptr.Alloc(12);
+    const indices=Ptr.Alloc(12);
     Ptr.StoreI32(indices,0);
     Ptr.StoreI32(Ptr.Add(indices,4),1);
     Ptr.StoreI32(Ptr.Add(indices,8),3);
-    let invalid=metal.upload_mesh(host,positions,3,indices,3,4);
+    const invalid=metal.upload_mesh(host,positions,3,indices,3,4);
     Assert(!metal.mesh_valid(invalid));
     Ptr.StoreI32(Ptr.Add(indices,8),2);
-    let mesh=metal.upload_mesh(host,positions,3,indices,3,4);
+    const mesh=metal.upload_mesh(host,positions,3,indices,3,4);
     Assert(metal.mesh_valid(mesh));
     Ptr.Free(indices);
     Ptr.Free(positions);
 
-    let matrix=Ptr.Alloc(128);
+    const matrix=Ptr.Alloc(128);
     Assert(metal.begin_scene(scene,0x102030));
     Assert(!metal.begin_scene(scene,0));
     Transform(matrix,-0.25);
@@ -83,8 +83,8 @@ fn metal_scene_depth_and_compositing() {
     metal.close_scene(scene);
     metal.quad(host,0,0,5,5,0x00FF00);
     metal.end(host);
-    let pixels=metal.read_bgra(host);
-    let center=Ptr.Add(pixels,(32*96+48)*4);
+    const pixels=metal.read_bgra(host);
+    const center=Ptr.Add(pixels,(32*96+48)*4);
     AssertEq(Ptr.LoadU8(Ptr.Add(center,2)) as int64,255);
     AssertEq(Ptr.LoadU8(center) as int64,0);
     AssertEq(Ptr.LoadU8(Ptr.Add(pixels,1)) as int64,255);
@@ -98,11 +98,11 @@ fn metal_scene_depth_and_compositing() {
 @Test
 fn metal_scene_stream_and_selection_region() {
     if(os.platform()!="macos"){return;}
-    let host=metal.new_offscreen(64,64);
+    const host=metal.new_offscreen(64,64);
     Assert(metal.valid(host));
-    let scene=metal.new_scene(host,64,64);
+    const scene=metal.new_scene(host,64,64);
     Assert(metal.scene_valid(scene));
-    let points=Ptr.Alloc(48);
+    const points=Ptr.Alloc(48);
     Ptr.StoreI32(points,-1090519040);
     Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
     Ptr.StoreI32(Ptr.Add(points,8),0x3f000000);
@@ -112,11 +112,11 @@ fn metal_scene_stream_and_selection_region() {
     Ptr.StoreI32(Ptr.Add(points,32),0);
     Ptr.StoreI32(Ptr.Add(points,36),0x3f000000);
     Ptr.StoreI32(Ptr.Add(points,40),0x3f000000);
-    let indices=Ptr.Alloc(8);
+    const indices=Ptr.Alloc(8);
     Ptr.StoreI32(indices,0x00010000);
     Ptr.StoreI32(Ptr.Add(indices,4),2);
-    let m=Ptr.Alloc(128);
-    let pixels=Ptr.Alloc(16);
+    const m=Ptr.Alloc(128);
+    const pixels=Ptr.Alloc(16);
     Transform(m,0.0);
 
     Assert(metal.begin_overlay_scene(scene));

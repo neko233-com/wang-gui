@@ -1,5 +1,5 @@
 import "../src/retained.wang" as rt;
-@version("1")
+@Version("1")
 
 fn update(c:rt.Cache,id:int64,text:string)->int64{
     var work:int64=0;
@@ -19,8 +19,8 @@ fn update(c:rt.Cache,id:int64,text:string)->int64{
 
 @Test
 fn stable_keys_skip_layout_paint_and_idle_frames(){
-    let c=rt.create();
-    let root=rt.add(c,0);
+    const c=rt.create();
+    const root=rt.add(c,0);
     Assert(rt.configure(c,root,1,1,120,24));
     Assert(rt.begin(c,1));
     AssertEq(update(c,root,"A"),11);
@@ -49,9 +49,9 @@ fn stable_keys_skip_layout_paint_and_idle_frames(){
 
 @Test
 fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
-    let c=rt.create();
-    let root=rt.add(c,0);let side=rt.add(c,root);
-    let pane=rt.add(c,root);let leaf=rt.add(c,pane);
+    const c=rt.create();
+    const root=rt.add(c,0);const side=rt.add(c,root);
+    const pane=rt.add(c,root);const leaf=rt.add(c,pane);
     AssertEq(c.dirty,4);
     Assert(rt.begin(c,1));
     update(c,leaf,"first");update(c,pane,"pane");update(c,side,"side");update(c,root,"root");
@@ -76,7 +76,7 @@ fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
 
 @Test
 fn interrupted_recordings_retry_without_publishing_partial_commands(){
-    let c=rt.create();let root=rt.add(c,0);
+    const c=rt.create();const root=rt.add(c,0);
     Assert(rt.begin(c,1));update(c,root,"old");Assert(!rt.finish(c));
     rt.invalidate(c,root,false);
     Assert(rt.begin(c,2));
@@ -96,7 +96,7 @@ fn interrupted_recordings_retry_without_publishing_partial_commands(){
 
 @Test
 fn independent_clocks_coalesce_preserve_and_reject_reentry(){
-    let a=rt.create();let b=rt.create();
+    const a=rt.create();const b=rt.create();
     Assert(rt.schedule(a,30));Assert(rt.schedule(a,20));Assert(!rt.schedule(a,22));
     Assert(!rt.begin(a,10));Assert(!rt.begin(b,30));
     Assert(rt.request(a));Assert(!rt.request(a));
@@ -109,13 +109,13 @@ fn independent_clocks_coalesce_preserve_and_reject_reentry(){
 
 @Test
 fn rebuilding_rejects_stale_handles_and_reuses_command_storage(){
-    let c=rt.create();let id=rt.add(c,0);
+    const c=rt.create();const id=rt.add(c,0);
     Assert(rt.begin(c,0));update(c,id,"hello");Assert(!rt.finish(c));
     rt.invalidate(c,id,false);Assert(rt.begin(c,1));update(c,id,"there");Assert(!rt.finish(c));
     rt.clear(c);
     Assert(!rt.valid(c,id));Assert(!rt.needs_paint(c,id));Assert(!rt.needs_layout(c,id));
     Assert(!rt.invalidate(c,id,true));AssertEq(rt.add(c,id),0);
-    let fresh=rt.add(c,0);
+    const fresh=rt.add(c,0);
     Assert(fresh!=id);AssertEq(c.nodes.Len(),1);AssertEq(c.buffers.Len(),2);
     AssertEq(c.buffers.Get(c.scratch).commands.Len(),2);
     AssertEq(rt.index(c,id),-1);AssertEq(rt.buffer_index(c,id),-1);

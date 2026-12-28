@@ -14,13 +14,13 @@ fn Matrix(out:ptr,translateZ:float64){
 
 @Test("dx12 scenes reject unavailable hosts and invalid inputs")
 fn Dx12InvalidScene(){
-    let host=dx.new_offscreen(0,0);
-    let scene=dx.new_scene(host,64,64);
+    const host=dx.new_offscreen(0,0);
+    const scene=dx.new_scene(host,64,64);
     Assert(!dx.scene_valid(scene));
     Assert(!dx.begin_scene(scene,0));
     Assert(!dx.resize(host,32,32));
     AssertEq(dx.scene_rgb(scene,0,0),-1);
-    let image=dx.label_with_font(host,"Label",64,0xffffff,0,Ptr.Null());
+    const image=dx.label_with_font(host,"Label",64,0xffffff,0,Ptr.Null());
     Assert(Ptr.IsNull(image.tex));
     dx.dispose_image(image);
     dx.close_scene(scene);
@@ -30,13 +30,13 @@ fn Dx12InvalidScene(){
 @Test("dx12 scene depth selection, clipping, readback and composition")
 fn Dx12DepthAndSelection(){
     if(os.platform()!="windows"){return;}
-    let host=dx.new_offscreen(96,64);
+    const host=dx.new_offscreen(96,64);
     Assert(dx.valid(host));
     Assert(dx.resize(host,104,72));
     Assert(!dx.resize(host,0,72));
-    let scene=dx.new_scene(host,64,64);
+    const scene=dx.new_scene(host,64,64);
     Assert(dx.scene_valid(scene));
-    let points=Ptr.Alloc(48);
+    const points=Ptr.Alloc(48);
     Ptr.StoreI32(points,-1090519040); // -0.5
     Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
     Ptr.StoreI32(Ptr.Add(points,8),0x3f000000);
@@ -45,11 +45,11 @@ fn Dx12DepthAndSelection(){
     Ptr.StoreI32(Ptr.Add(points,24),0x3f000000);
     Ptr.StoreI32(Ptr.Add(points,36),0x3f000000);
     Ptr.StoreI32(Ptr.Add(points,40),0x3f000000);
-    let indices=Ptr.Alloc(8);
+    const indices=Ptr.Alloc(8);
     Ptr.StoreI32(indices,0x00010000);
     Ptr.StoreI32(Ptr.Add(indices,4),2);
-    let matrix=Ptr.Alloc(128);
-    let pixels=Ptr.Alloc(16);
+    const matrix=Ptr.Alloc(128);
+    const pixels=Ptr.Alloc(16);
 
     Assert(dx.begin_overlay_scene(scene));
     Assert(!dx.begin_overlay_scene(scene));
@@ -78,9 +78,9 @@ fn Dx12DepthAndSelection(){
     dx.close_scene(scene);
     dx.quad(host,0,0,4,4,0x00ff00);
     dx.end(host);
-    let composed=dx.read_bgra(host);
+    const composed=dx.read_bgra(host);
     Assert(!Ptr.IsNull(composed));
-    let center=Ptr.Add(composed,(32*104+48)*4);
+    const center=Ptr.Add(composed,(32*104+48)*4);
     AssertEq(Ptr.LoadU8(center),255);
     AssertEq(Ptr.LoadU8(Ptr.Add(center,1)),32);
     AssertEq(Ptr.LoadU8(Ptr.Add(center,2)),0);
@@ -93,12 +93,12 @@ fn Dx12DepthAndSelection(){
 @Test("dx12 labels borrow and release an externally owned GDI font selection")
 fn Dx12BorrowedFont(){
     if(os.platform()!="windows"){return;}
-    let host=dx.new_offscreen(96,64);
+    const host=dx.new_offscreen(96,64);
     Assert(dx.valid(host));
-    let create=Ptr.Resolve("gdi32.dll","CreateFontW");
-    let font=Ptr.CallPtr(create,-15,0,0,0,400,0,0,0,1,0,0,4,0,Ptr.Null());
+    const create=Ptr.Resolve("gdi32.dll","CreateFontW");
+    const font=Ptr.CallPtr(create,-15,0,0,0,400,0,0,0,1,0,0,4,0,Ptr.Null());
     Assert(!Ptr.IsNull(font));
-    let label=dx.label_with_font(host,"Label",64,0xffffff,0x09191f,font);
+    const label=dx.label_with_font(host,"Label",64,0xffffff,0x09191f,font);
     Assert(!Ptr.IsNull(label.tex));
     dx.dispose_image(label);
     AssertEq(Ptr.CallI32(Ptr.Resolve("gdi32.dll","GetObjectType"),font),6);

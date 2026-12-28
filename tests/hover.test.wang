@@ -1,11 +1,11 @@
 import "../src/gui.wang" as gui;
 import "headless.wang" as fixture;
-@version("1")
+@Version("1")
 
 @Test
 fn passive_hover_is_per_view_and_preserves_existing_input(){
-    let popup=fixture.view();
-    let other=fixture.view();
+    const popup=fixture.view();
+    const other=fixture.view();
     gui.hover_samples(popup,true);
     Assert(popup.sample_hover && !other.sample_hover);
     AssertEq(popup.key,513);AssertEq(popup.target,"save");
@@ -18,7 +18,7 @@ fn passive_hover_is_per_view_and_preserves_existing_input(){
 
 @Test
 fn passive_hover_does_not_override_drag_or_resize(){
-    let v=fixture.view();
+    const v=fixture.view();
     gui.hit(v,"resize",10,14,4,200);
     gui.resize_zone(v,10,14,4,200,false);
     gui.drag_samples(v,true);
@@ -32,15 +32,15 @@ fn passive_hover_does_not_override_drag_or_resize(){
 
 @Test
 fn origins_are_absolute_per_view_and_leave_client_input_alone(){
-    let v=fixture.view();
-    let other=fixture.view();
+    const v=fixture.view();
+    const other=fixture.view();
     gui.origin(v,412,80);
     gui.hit(v,"row",6,12,140,28);
     gui.origin(v,-10,20);
     gui.hit(v,"scrolled",3,5,60,18);
     gui.origin(v,0,0);
     gui.hit(v,"global",1,2,3,4);
-    let a=v.hits.Get(0);let b=v.hits.Get(1);
+    const a=v.hits.Get(0);const b=v.hits.Get(1);
     Assert(a.x==418 && a.y==92 && a.w==140 && a.h==28);
     Assert(b.x== -7 && b.y==25 && b.w==60 && b.h==18);
     Assert(v.hits.Get(2).x==1 && v.hits.Get(2).y==2);
@@ -50,7 +50,7 @@ fn origins_are_absolute_per_view_and_leave_client_input_alone(){
 
 @Test
 fn translated_separator_keeps_absolute_depth_and_bounds(){
-    let v=fixture.view();
+    const v=fixture.view();
     gui.origin(v,200,30);
     gui.hit(v,"split",12,3,4,100);
     gui.resize_zone(v,12,3,4,100,false);

@@ -1,6 +1,6 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
-@version("1")
+@Version("1")
 
 // Use a borderless test window to keep the entire 1080-line backbuffer
 // even when the desktop cannot also fit a caption and a taskbar.

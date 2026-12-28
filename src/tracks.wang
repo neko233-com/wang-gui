@@ -1,6 +1,6 @@
 // One reusable axis. Combine the position and size of a column and a row
 // to lay out a cell. Sizes are integer pixels, percentages are basis points.
-@version("1")
+@Version("1")
 
 pub class Track {
     mode:string; value:int64; min:int64; max:int64;
@@ -16,7 +16,7 @@ pub class Axis {
     used:int64; overflow:int64; error:string;
 
     fn Append(mode:string,value:int64)->int32{
-        let i=self.items.Len();
+        const i=self.items.Len();
         if(i>=4096){self.error="Too many tracks";return -1;}
         self.items.Push(track(mode,value));
         self.error="";
@@ -25,9 +25,9 @@ pub class Axis {
 
     fn AppendDetached(t:Track)->int32{
         if(t.attached){self.error="Track already attached";return -1;}
-        let i=self.Append(t.mode,t.value);
+        const i=self.Append(t.mode,t.value);
         if(i>=0){
-            let item=self.items.Get(i);
+            const item=self.items.Get(i);
             item.min=t.min;item.max=t.max;item.grow=t.grow;item.shrink=t.shrink;item.hidden=t.hidden;
         }
         return i;
@@ -64,7 +64,7 @@ pub fn append_detached(a:Axis,t:Track)->int32{
 pub fn clear(a:Axis){
     var i:int32=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         t.attached=false;t.size=0;t.pos=0;
         i+=1;
     }
@@ -95,9 +95,9 @@ fn distribute(a:Axis,amount:int64,weights:int64){
         var paid:int64=0;
         var i:int32=0;
         while(i<a.items.Len()){
-            let t=a.items.Get(i);
+            const t=a.items.Get(i);
             if(t.weight>0){
-                let numerator=pool*t.weight+carry;
+                const numerator=pool*t.weight+carry;
                 carry=numerator%total;
                 t.request=numerator/total;
                 t.share=Math.Imax(t.low,Math.Imin(t.high,t.request));
@@ -106,10 +106,10 @@ fn distribute(a:Axis,amount:int64,weights:int64){
             i+=1;
         }
         if(paid==pool){return;}
-        let excess=paid>pool;
+        const excess=paid>pool;
         i=0;
         while(i<a.items.Len()){
-            let t=a.items.Get(i);
+            const t=a.items.Get(i);
             if(t.weight>0 && ((excess && t.share>t.request) || (!excess && t.share<t.request))){
                 pool-=t.share;total-=t.weight;t.weight=0;
             }
@@ -122,7 +122,7 @@ fn solve(a:Axis,room:int64){
     var basis:int64=0;
     var i:int32=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         if(!t.hidden){
             var desired=t.value;
             if(t.mode=="percent"){desired=Math.Imax(0,room)*t.value/10000;}
@@ -132,12 +132,12 @@ fn solve(a:Axis,room:int64){
         }
         i+=1;
     }
-    let growing=room>=basis;
+    const growing=room>=basis;
     var pool=Math.Imax(room-basis,basis-room);
     var weights:int64=0;
     i=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         t.weight=0;t.share=0;t.low=0;
         if(!t.hidden){
             if(!growing){
@@ -155,7 +155,7 @@ fn solve(a:Axis,room:int64){
     distribute(a,pool,weights);
     i=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         t.pos=0;t.size=0;
         if(!t.hidden){
             if(growing){t.size=t.base+t.share;}else{t.size=t.base-t.share;}
@@ -183,7 +183,7 @@ pub fn layout(a:Axis,origin:int64,size:int64)->bool{
     var n:int64=0;
     var i:int32=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         if(!valid(t)){return fail(a,"Invalid track size or weight");}
         if(!t.hidden){n+=1;}
         i+=1;
@@ -192,14 +192,14 @@ pub fn layout(a:Axis,origin:int64,size:int64)->bool{
     a.used=Math.Imax(0,n-1)*a.gap;
     solve(a,size-a.used);
     a.overflow=Math.Imax(0,a.used-size);
-    let remaining=Math.Imax(0,size-a.used);
+    const remaining=Math.Imax(0,size-a.used);
     var index:int64=0;
     var cursor:int64=0;
     i=0;
     while(i<a.items.Len()){
-        let t=a.items.Get(i);
+        const t=a.items.Get(i);
         if(!t.hidden){
-            let x=cursor+spacing(a.align,remaining,index,n);
+            const x=cursor+spacing(a.align,remaining,index,n);
             if(a.reverse){t.pos=origin+size-x-t.size;}else{t.pos=origin+x;}
             cursor+=t.size+a.gap;index+=1;
         }

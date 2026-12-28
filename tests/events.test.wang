@@ -1,5 +1,5 @@
 import "../src/events.wang" as e;
-@version("1")
+@Version("1")
 
 fn build(r:e.Router,dialog:bool,disable:bool){
     e.begin(r);
@@ -28,7 +28,7 @@ fn build(r:e.Router,dialog:bool,disable:bool){
 
 @Test
 fn registration_storage_and_reorder(){
-    let r=e.create();
+    const r=e.create();
     Assert(!e.register(r,100,0,true,false));
     e.begin(r);
     Assert(!e.register(r,0,0,true,false));
@@ -62,7 +62,7 @@ fn registration_storage_and_reorder(){
 
 @Test
 fn capture_target_bubble_and_cancel_default(){
-    let r=e.create();
+    const r=e.create();
     build(r,true,false);
     Assert(!e.route(r,5));
     Assert(!e.next(r));
@@ -86,7 +86,7 @@ fn capture_target_bubble_and_cancel_default(){
 
 @Test
 fn focus_scope_and_chord_resolution(){
-    let r=e.create();
+    const r=e.create();
     build(r,true,false);
     Assert(!e.focus(r,5));
     AssertEq(e.shortcut(r,27,0),"escape");
@@ -132,8 +132,8 @@ fn focus_scope_and_chord_resolution(){
 
 @Test
 fn drag_capture_clipped_hits_and_cancellation(){
-    let r=e.create();
-    let other=e.create();
+    const r=e.create();
+    const other=e.create();
     build(r,false,false);build(other,false,false);
     Assert(e.press(r,3,12,12));
     AssertEq(r.focused,2);

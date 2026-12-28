@@ -1,10 +1,10 @@
 // A real GPU backbuffer and directed messages to this test HWND only.
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
-@version("1")
+@Version("1")
 
 fn pixel(v:gui.Ui,buf:ptr,x:int64,y:int64)->int64{
-    let p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
+    const p=Ptr.Add(buf,((v.height-y-1)*v.width+x)*4);
     return Ptr.LoadU8(p)*65536+Ptr.LoadU8(Ptr.Add(p,1))*256+Ptr.LoadU8(Ptr.Add(p,2));
 }
 fn panel(v:gui.Ui,x:int64,y:int64,name:string,path:string,t:gui.Texture){
@@ -42,12 +42,12 @@ fn check(v:gui.Ui,buf:ptr,x:int64,y:int64){
     AssertEq(gui.resize_hint(v.zones,v.hits,x+135,y+10),1);
 }
 fn main(){
-    let args=Os.Args();
+    const args=Os.Args();
     AssertEq(args.Len(),2);
-    let v=gui.window("Wang GUI / panel origins",480,350);
+    const v=gui.window("Wang GUI / panel origins",480,350);
     gui.poll(v);
     Assert(v.width>=380 && v.height>=218);
-    let tex=gui.texture(args.Get(0));
+    const tex=gui.texture(args.Get(0));
     Assert(tex.width==32 && tex.height==32);
     gui.origin(v,10,-15);
     gui.begin(v);
@@ -59,7 +59,7 @@ fn main(){
     AssertEq(v.hits.Len(),2);
     Assert(v.hits.Get(1).x==230 && v.hits.Get(1).y==128);
     gpu.flush(v.host);
-    let data=Ptr.Alloc(v.width*v.height*4);
+    const data=Ptr.Alloc(v.width*v.height*4);
     Ptr.CallVoid(Ptr.Resolve("opengl32.dll","glReadPixels"),0,0,v.width,v.height,6408,5121,data);
     check(v,data,16,16);check(v,data,222,64);
     AssertEq(pixel(v,data,63,136),0x111620);

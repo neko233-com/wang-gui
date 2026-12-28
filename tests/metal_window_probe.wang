@@ -3,13 +3,13 @@
 // Metal GPU texture readback pixels and writes a native BMP capture.
 import os;
 import "../src/metal_host.wang" as mh;
-@version("1")
+@Version("1")
 
 fn px_expect(p: ptr, r: int64, g: int64, b: int64, tag: string) {
-    let bb = Ptr.LoadU8(p) as int64;
-    let gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
-    let rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
-    let aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
+    const bb = Ptr.LoadU8(p) as int64;
+    const gg = Ptr.LoadU8(Ptr.Add(p, 1)) as int64;
+    const rr = Ptr.LoadU8(Ptr.Add(p, 2)) as int64;
+    const aa = Ptr.LoadU8(Ptr.Add(p, 3)) as int64;
     if (aa != 255 || bb < b - 3 || bb > b + 3 || gg < g - 3 || gg > g + 3 || rr < r - 3 || rr > r + 3) {
         Io.Println("PIXEL_FAIL " + tag + " got BGRA=" + ToString(bb) + "," + ToString(gg) + "," + ToString(rr) + "," + ToString(aa));
         Assert(false);
@@ -23,17 +23,17 @@ fn main() -> int {
     }
     var outPath = "build/metal-window-probe.bmp";
     if (os.args().Len() > 0) { outPath = os.args().Get(0); }
-    let win = mh.open("Wang GUI Metal Native (Apple Silicon)", 1920, 1080);
+    const win = mh.open("Wang GUI Metal Native (Apple Silicon)", 1920, 1080);
     if (!mh.valid(win)) {
         Io.Println("METAL_WINDOW_OPEN_FAILED");
         return 1;
     }
-    let devName = mh.device_name(win);
+    const devName = mh.device_name(win);
     Io.Println("Metal window device: " + devName);
 
-    let scene=mh.new_scene(win,192,128);
+    const scene=mh.new_scene(win,192,128);
     Assert(mh.scene_valid(scene));
-    let points=Ptr.Alloc(36);
+    const points=Ptr.Alloc(36);
     Ptr.StoreI32(points,-1090519040);
     Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
     Ptr.StoreI32(Ptr.Add(points,8),0x3f000000);
@@ -43,15 +43,15 @@ fn main() -> int {
     Ptr.StoreI32(Ptr.Add(points,24),0);
     Ptr.StoreI32(Ptr.Add(points,28),0x3f000000);
     Ptr.StoreI32(Ptr.Add(points,32),0x3f000000);
-    let indices=Ptr.Alloc(12);
+    const indices=Ptr.Alloc(12);
     Ptr.StoreI32(indices,0);
     Ptr.StoreI32(Ptr.Add(indices,4),1);
     Ptr.StoreI32(Ptr.Add(indices,8),2);
-    let mesh=mh.upload_mesh(win,points,3,indices,3,4);
+    const mesh=mh.upload_mesh(win,points,3,indices,3,4);
     Ptr.Free(points);Ptr.Free(indices);
     Assert(mh.mesh_valid(mesh));
 
-    let clipFromObject=Ptr.Alloc(128);
+    const clipFromObject=Ptr.Alloc(128);
     var n:int64=0;
     while(n<16){
         var item:float64=0.0;
@@ -67,7 +67,7 @@ fn main() -> int {
     Assert(mh.end_scene(scene));
     Ptr.Free(clipFromObject);
 
-    let lbl = mh.label(win, "Metal M4 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
+    const lbl = mh.label(win, "Metal M4 原生 · Pure Wang", 360, 0xFFFFFF, 0x101828);
     var frame: int32 = 0;
     while (frame < 60) {
         mh.begin(win, 0x101828);
@@ -82,13 +82,13 @@ fn main() -> int {
         Assert(mh.draw_scene(win,scene,480,160,192,128));
         mh.end(win);
         mh.poll(win);
-        let poolSys = Ptr.Resolve("/usr/lib/libSystem.B.dylib", "usleep");
+        const poolSys = Ptr.Resolve("/usr/lib/libSystem.B.dylib", "usleep");
         Ptr.CallPtr(poolSys, 40000);
         frame += 1;
     }
 
-    let w = win.width as int64;
-    let pixels = mh.read_bgra(win);
+    const w = win.width as int64;
+    const pixels = mh.read_bgra(win);
     Assert(win.drawableSubmitted);
     Assert(!Ptr.IsNull(pixels));
     px_expect(Ptr.Add(pixels, (80 * w + 80) * 4), 255, 32, 32, "red_quad");

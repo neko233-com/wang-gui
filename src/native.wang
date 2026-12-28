@@ -17,8 +17,8 @@ pub class NativeLabel {
 }
 
 fn empty_img() -> NativeImage {
-    let dl: List<dx.Dx12Image> = List.New();
-    let ml: List<mt.MetalImage> = List.New();
+    const dl: List<dx.Dx12Image> = List.New();
+    const ml: List<mt.MetalImage> = List.New();
     return new NativeImage { d: dl, m: ml, w: 0, h: 0 };
 }
 
@@ -99,13 +99,13 @@ pub class NativeWindow {
     pub fn from_bgra(p: ptr, w: int64, h: int64) -> NativeImage {
         // Call before begin() on Direct3D 12 (upload resets the command list).
         if (os.platform() == "windows") {
-            let im = self.d.image_from_bgra(p, w, h);
-            let dl: List<dx.Dx12Image> = List.New(); dl.Push(im);
+            const im = self.d.image_from_bgra(p, w, h);
+            const dl: List<dx.Dx12Image> = List.New(); dl.Push(im);
             return new NativeImage { d: dl, m: List.New(), w: im.w, h: im.h };
         }
         if (os.platform() == "macos") {
-            let im = self.m.image_from_bgra(p, w, h);
-            let ml: List<mt.MetalImage> = List.New(); ml.Push(im);
+            const im = self.m.image_from_bgra(p, w, h);
+            const ml: List<mt.MetalImage> = List.New(); ml.Push(im);
             return new NativeImage { d: List.New(), m: ml, w: im.w, h: im.h };
         }
         return empty_img();
@@ -140,21 +140,21 @@ pub class NativeWindow {
 
     pub fn text(s: string, x: int64, y: int64, w: int64, fg: int64, bg: int64) {
         if (s == "" || w <= 0) { return; }
-        let key = ToString(w) + "|" + ToString(fg) + "|" + ToString(bg) + "|" + s;
+        const key = ToString(w) + "|" + ToString(fg) + "|" + ToString(bg) + "|" + s;
         var i: int32 = 0;
         while (i < self.labels.Len()) {
-            let c = self.labels.Get(i);
+            const c = self.labels.Get(i);
             if (c.key == key) { self.blit(c.img, x, y); return; }
             i += 1;
         }
         var im = empty_img();
         if (os.platform() == "windows") {
-            let t = self.d.label(s, w, fg, bg);
-            let dl: List<dx.Dx12Image> = List.New(); dl.Push(t);
+            const t = self.d.label(s, w, fg, bg);
+            const dl: List<dx.Dx12Image> = List.New(); dl.Push(t);
             im = new NativeImage { d: dl, m: List.New(), w: t.w, h: t.h };
         } else if (os.platform() == "macos") {
-            let t = self.m.label(s, w, fg, bg);
-            let ml: List<mt.MetalImage> = List.New(); ml.Push(t);
+            const t = self.m.label(s, w, fg, bg);
+            const ml: List<mt.MetalImage> = List.New(); ml.Push(t);
             im = new NativeImage { d: List.New(), m: ml, w: t.w, h: t.h };
         }
         self.labels.Push(new NativeLabel { key: key, img: im });
@@ -176,7 +176,7 @@ pub class NativeWindow {
     pub fn close() {
         var i: int32 = 0;
         while (i < self.labels.Len()) {
-            let c = self.labels.Get(i);
+            const c = self.labels.Get(i);
             self.dispose_img(c.img);
             i += 1;
         }
@@ -188,7 +188,7 @@ pub class NativeWindow {
 }
 
 pub fn open_window(title: string, w: int64, h: int64) -> NativeWindow {
-    let labels: List<NativeLabel> = List.New();
+    const labels: List<NativeLabel> = List.New();
     var win = new NativeWindow {
         d: dx.null_host(), m: mt.null_host(), labels: labels,
         closed: false, width: w, height: h, code: 0, input: "", x: 0, y: 0,

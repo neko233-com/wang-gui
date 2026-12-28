@@ -3,7 +3,7 @@
 import os;
 import "metal_host.wang" as metal;
 import "dx12_host.wang" as dx;
-@version("1")
+@Version("1")
 
 pub fn k(name:string)->ptr {return Ptr.Resolve("kernel32.dll",name);}
 pub fn u(name:string)->ptr {return Ptr.Resolve("user32.dll",name);}
@@ -16,40 +16,40 @@ fn gl(name:string)->ptr {
 pub fn gl_proc(name:string)->ptr{return gl(name);}
 pub fn ticks_us()->int64{
     if(is_win()){
-        let counter=Ptr.Resolve("kernel32.dll","QueryPerformanceCounter");
-        let freq=Ptr.Resolve("kernel32.dll","QueryPerformanceFrequency");
-        let t=Ptr.Alloc(8);
-        let f=Ptr.Alloc(8);
+        const counter=Ptr.Resolve("kernel32.dll","QueryPerformanceCounter");
+        const freq=Ptr.Resolve("kernel32.dll","QueryPerformanceFrequency");
+        const t=Ptr.Alloc(8);
+        const f=Ptr.Alloc(8);
         Ptr.CallI32(counter,t);
         Ptr.CallI32(freq,f);
-        let us=Ptr.LoadI64(t)*1000000/Ptr.LoadI64(f);
+        const us=Ptr.LoadI64(t)*1000000/Ptr.LoadI64(f);
         Ptr.Free(t);Ptr.Free(f);
         return us;
     }
-    let ts=Ptr.Alloc(16);
+    const ts=Ptr.Alloc(16);
     if(is_mac()){
         Ptr.CallI32(Ptr.Resolve("/usr/lib/libSystem.B.dylib","clock_gettime"),6,ts);
     }else{
         Ptr.CallI32(Ptr.Resolve("libc.so.6","clock_gettime"),1,ts);
     }
-    let us=Ptr.LoadI64(ts)*1000000+Ptr.LoadI64(Ptr.Add(ts,8))/1000;
+    const us=Ptr.LoadI64(ts)*1000000+Ptr.LoadI64(Ptr.Add(ts,8))/1000;
     Ptr.Free(ts);
     return us;
 }
 pub fn wide(s:string)->ptr {
     if(!is_win()){return Ptr.ToCstr(s);}
-    let text=Ptr.ToCstr(s);
-    let size=Ptr.CallI32(k("MultiByteToWideChar"),65001,0,text,-1,0,0);
-    let buffer=Ptr.Alloc(size*2+4);
+    const text=Ptr.ToCstr(s);
+    const size=Ptr.CallI32(k("MultiByteToWideChar"),65001,0,text,-1,0,0);
+    const buffer=Ptr.Alloc(size*2+4);
     Ptr.CallI32(k("MultiByteToWideChar"),65001,0,text,-1,buffer,size);
     Ptr.Free(text);
     return buffer;
 }
 pub fn utf8(w:ptr)->string {
     if(!is_win()){if(Ptr.IsNull(w)){return "";}return Ptr.ReadCstr(w);}
-    let data=Ptr.Alloc(4096);
-    let size=Ptr.CallI32(k("WideCharToMultiByte"),65001,0,w,-1,data,4096,0,0);
-    let s=Ptr.ReadCstr(data);
+    const data=Ptr.Alloc(4096);
+    const size=Ptr.CallI32(k("WideCharToMultiByte"),65001,0,w,-1,data,4096,0,0);
+    const s=Ptr.ReadCstr(data);
     Ptr.Free(data);
     if(size==0){return "";}
     return s;
@@ -189,9 +189,9 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     if(is_mac()){return mac_open(title,w,h,maximized);}
     if(is_linux()){return linux_open(title,w,h,maximized);}
     Ptr.CallI32(u("SetProcessDPIAware"));
-    let inst=Ptr.CallPtr(k("GetModuleHandleW"),0);
-    let name=wide("WangGpuDesktop");
-    let wc=Ptr.Alloc(72);
+    const inst=Ptr.CallPtr(k("GetModuleHandleW"),0);
+    const name=wide("WangGpuDesktop");
+    const wc=Ptr.Alloc(72);
     // CS_OWNDC. Reuse only our own class, including after the last view closes.
     if(Ptr.CallI32(u("GetClassInfoW"),inst,name,wc)==0){
         Ptr.StoreI32(wc,32);
@@ -203,44 +203,44 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     }else if(Ptr.LoadPtr(Ptr.Add(wc,8))!=u("DefWindowProcW") || Ptr.LoadI32(wc)!=32){
         fail("Window class collision");
     }
-    let caption=wide(title);
+    const caption=wide(title);
     var style:int64=114229248;
     if(maximized){style+=16777216;}
-    let hwnd=Ptr.CallPtr(u("CreateWindowExW"),0,name,caption,style,80,70,w,h,0,0,inst,0);
+    const hwnd=Ptr.CallPtr(u("CreateWindowExW"),0,name,caption,style,80,70,w,h,0,0,inst,0);
     Ptr.Free(caption);
     Ptr.Free(wc);
     Ptr.Free(name);
     if(Ptr.IsNull(hwnd)){fail("CreateWindowExW failed");}
-    let dc=Ptr.CallPtr(u("GetDC"),hwnd);
-    let pfd=Ptr.Alloc(40);
+    const dc=Ptr.CallPtr(u("GetDC"),hwnd);
+    const pfd=Ptr.Alloc(40);
     Ptr.StoreI32(pfd,65576);
     Ptr.StoreI32(Ptr.Add(pfd,4),37);
     Ptr.StoreI32(Ptr.Add(pfd,8),8192);
     Ptr.StoreI32(Ptr.Add(pfd,23),24);
-    let fmt=Ptr.CallI32(g("ChoosePixelFormat"),dc,pfd);
+    const fmt=Ptr.CallI32(g("ChoosePixelFormat"),dc,pfd);
     if(fmt==0 || Ptr.CallI32(g("SetPixelFormat"),dc,fmt,pfd)==0){fail("No hardware OpenGL pixel format");}
     Ptr.CallI32(g("DescribePixelFormat"),dc,fmt,40,pfd);
     if(Ptr.LoadI32(Ptr.Add(pfd,4))/64%2==1){fail("Software OpenGL is not supported");}
     Ptr.Free(pfd);
-    let rc=Ptr.CallPtr(gl("wglCreateContext"),dc);
+    const rc=Ptr.CallPtr(gl("wglCreateContext"),dc);
     if(Ptr.IsNull(rc) || Ptr.CallI32(gl("wglMakeCurrent"),dc,rc)==0){fail("WGL unavailable");}
-    let renderer=Ptr.ReadCstr(Ptr.CallPtr(gl("glGetString"),7937));
+    const renderer=Ptr.ReadCstr(Ptr.CallPtr(gl("glGetString"),7937));
     Io.Println("wang-gui OpenGL: "+renderer);
-    let dark=Ptr.Alloc(4);
+    const dark=Ptr.Alloc(4);
     Ptr.StoreI32(dark,1);
     Ptr.CallI32(Ptr.Resolve("dwmapi.dll","DwmSetWindowAttribute"),hwnd,20,dark,4);
     Ptr.Free(dark);
-    let face=wide("Microsoft YaHei UI");
-    let font=Ptr.CallPtr(g("CreateFontW"),-15,0,0,0,400,0,0,0,1,0,0,4,0,face);
+    const face=wide("Microsoft YaHei UI");
+    const font=Ptr.CallPtr(g("CreateFontW"),-15,0,0,0,400,0,0,0,1,0,0,4,0,face);
     Ptr.Free(face);
-    let tdc=Ptr.CallPtr(g("CreateCompatibleDC"),dc);
+    const tdc=Ptr.CallPtr(g("CreateCompatibleDC"),dc);
     Ptr.CallPtr(g("SelectObject"),tdc,font);
-    let token=Ptr.Alloc(8);
-    let config=Ptr.Alloc(24);
+    const token=Ptr.Alloc(8);
+    const config=Ptr.Alloc(24);
     Ptr.StoreI32(config,1);
     Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdiplusStartup"),token,config,0);
     Ptr.Free(config);
-    let host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:gl("wglGetCurrentContext"),context_f10:false,context_apps:false,
         region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:renderer,vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
 
@@ -301,9 +301,9 @@ pub fn over_window(win:Host,sx:int64,sy:int64)->bool{
     if(is_mac()){return mac_over_window(win,sx,sy);}
     if(is_linux()){return linux_over_window(win,sx,sy);}
     if(win.closed){return false;}
-    let p=win.rect;
+    const p=win.rect;
     Ptr.StoreI32(p,sx);Ptr.StoreI32(Ptr.Add(p,4),sy);
-    let top=Ptr.CallPtr(u("WindowFromPoint"),Ptr.LoadI64(p));
+    const top=Ptr.CallPtr(u("WindowFromPoint"),Ptr.LoadI64(p));
     if(top!=win.hwnd && Ptr.CallI32(u("IsChild"),win.hwnd,top)==0){return false;}
     return Ptr.CallI32(u("ScreenToClient"),win.hwnd,p)!=0;
 }
@@ -332,7 +332,7 @@ pub fn close(host:Host) {
 }
 
 fn signed_word(msg:ptr,offset:int64)->int64{
-    let word=Ptr.LoadU8(Ptr.Add(msg,offset))+256*Ptr.LoadU8(Ptr.Add(msg,offset+1));
+    const word=Ptr.LoadU8(Ptr.Add(msg,offset))+256*Ptr.LoadU8(Ptr.Add(msg,offset+1));
     if(word>=32768){return word-65536;}
     return word;
 }
@@ -345,11 +345,11 @@ pub fn resize_cursor(win:Host,hint:int64){
     if(hint==1){id=32644;}
     else if(hint==2){id=32645;}
     else{
-        let prior=win.resize_cursor;
+        const prior=win.resize_cursor;
         win.resize_cursor=Ptr.Null();
         if(Ptr.IsNull(prior) || Ptr.CallPtr(u("GetCursor"))!=prior){return;}
     }
-    let cursor=Ptr.CallPtr(u("LoadCursorW"),0,id);
+    const cursor=Ptr.CallPtr(u("LoadCursorW"),0,id);
     if(Ptr.IsNull(cursor)){return;}
     Ptr.CallPtr(u("SetCursor"),cursor);
     if(hint!=0){win.resize_cursor=cursor;}
@@ -358,7 +358,7 @@ pub fn poll(win:Host) {
     poll_shift_alt(win,0);
 }
 fn down(key:int64)->bool{
-    let state=Ptr.CallI32(u("GetKeyState"),key);
+    const state=Ptr.CallI32(u("GetKeyState"),key);
     return state<0 || state%65536>=32768;
 }
 pub fn poll_shift_alt(win:Host,letter:int64) {
@@ -368,14 +368,14 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
     win.hover=false;
     win.wheel=0;
     win.input="";
-    let msg=win.msg;
-    let peek=u("PeekMessageW");
-    let shortcuts=letter>=65 && letter<=90;
+    const msg=win.msg;
+    const peek=u("PeekMessageW");
+    const shortcuts=letter>=65 && letter<=90;
     var moves:int32=0;
     if(win.closed || Ptr.CallI32(u("IsWindow"),win.hwnd)==0){win.closed=true;return;}
     while(Ptr.CallI32(peek,msg,win.hwnd,0,0,1)!=0){
-        let kind=Ptr.LoadI32(Ptr.Add(msg,8));
-        let wp=Ptr.LoadI32(Ptr.Add(msg,16));
+        const kind=Ptr.LoadI32(Ptr.Add(msg,8));
+        const wp=Ptr.LoadI32(Ptr.Add(msg,16));
         if(kind==32800 && wp>=0 && wp<=2 && Ptr.CallI32(u("IsChild"),win.hwnd,Ptr.LoadPtr(Ptr.Add(msg,24)))!=0){win.code=32800+wp;break;}
         if(kind==18 || (kind==16 && Ptr.LoadPtr(msg)==win.hwnd)){win.closed=true;return;}
         if(kind==16){
@@ -447,16 +447,16 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
         // arrive as WM_SYSKEYDOWN even with the Alt context bit clear.
         if((wp==121 || wp==93) && (kind==256 || kind==257 || kind==260 || kind==261)){
             if(Ptr.LoadPtr(msg)==win.hwnd){
-                let held=(wp==121 && win.context_f10) || (wp==93 && win.context_apps);
+                const held=(wp==121 && win.context_f10) || (wp==93 && win.context_apps);
                 if(kind==257 || kind==261){
                     if(wp==121){win.context_f10=false;}else{win.context_apps=false;}
                     if(held){continue;}
                 }else{
-                    let flags=Ptr.LoadU8(Ptr.Add(msg,27));
+                    const flags=Ptr.LoadU8(Ptr.Add(msg,27));
                     if(flags/64%2==1){
                         if(held){continue;}
                     }else{
-                        let accept=shortcuts && flags/32%2==0 && !down(18) && !down(17) &&
+                        const accept=shortcuts && flags/32%2==0 && !down(18) && !down(17) &&
                             (wp==93 || down(16));
                         if(wp==121){win.context_f10=accept;}else{win.context_apps=accept;}
                         if(accept){win.ctrl=false;win.code=wp;break;}
@@ -482,15 +482,15 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
         if(kind==256 || (kind==260 && wp==80)){
             if(wp==80 && Ptr.LoadU8(Ptr.Add(msg,27))/64%2==1){continue;}
             win.code=wp;
-            let ctrl=Ptr.CallI32(u("GetKeyState"),17);
+            const ctrl=Ptr.CallI32(u("GetKeyState"),17);
             win.ctrl=ctrl<0 || ctrl%65536>=32768;
             break;
         }
     }
     if(Ptr.CallI32(u("IsWindow"),win.hwnd)==0){win.closed=true;return;}
     Ptr.CallI32(u("GetClientRect"),win.hwnd,win.rect);
-    let w=Ptr.LoadI32(Ptr.Add(win.rect,8));
-    let h=Ptr.LoadI32(Ptr.Add(win.rect,12));
+    const w=Ptr.LoadI32(Ptr.Add(win.rect,8));
+    const h=Ptr.LoadI32(Ptr.Add(win.rect,12));
     if(w!=win.width || h!=win.height){win.width=w;win.height=h;win.changed=true;}
 }
 
@@ -501,7 +501,7 @@ pub fn begin_frame(win:Host) {
     bind_view(win);
     AssertEq(win.vertices,0);
     win.batches=0;
-    let m=win.matrix;
+    const m=win.matrix;
     Ptr.StoreF64(m,2.0/(win.width as float64));
     Ptr.StoreF64(Ptr.Add(m,40),-2.0/(win.height as float64));
     Ptr.StoreF64(Ptr.Add(m,80),1.0);
@@ -517,7 +517,7 @@ pub fn present(win:Host) {
         win.present_surface();return;
     }
     flush(win);
-    let status=Ptr.CallI32(gl("glGetError"));
+    const status=Ptr.CallI32(gl("glGetError"));
     if(status!=0){fail("GL error "+ToString(status));}
     if(is_mac()){
         Ptr.CallVoid(mac_msg(),win.rc,mac_sel("flushBuffer"));
@@ -557,7 +557,7 @@ pub fn flush(win:Host){
 fn reserve(win:Host,mode:int64,n:int64)->ptr{
     if(Ptr.IsNull(win.rc)){fail("draw after window shutdown");}
     if(win.vertices>0 && (win.topology!=mode || win.vertices+n>4096)){flush(win);}
-    let p=Ptr.Add(win.stream,win.vertices*12);
+    const p=Ptr.Add(win.stream,win.vertices*12);
     win.topology=mode;win.vertices+=n;
     return p;
 }
@@ -567,20 +567,20 @@ fn vertex(p:ptr,x:int64,y:int64,rgba:int64){
 pub fn quad(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64) {
     if(metal.valid(win.surface)){metal.quad(win.surface,x,y,w,h,rgb);return;}
     if(dx.valid(win.dx_surface)){dx.quad(win.dx_surface,x,y,w,h,rgb);return;}
-    let p=reserve(win,7,4);let c=bgr(rgb)+0xff000000;
+    const p=reserve(win,7,4);const c=bgr(rgb)+0xff000000;
     vertex(p,x,y,c);vertex(Ptr.Add(p,12),x+w,y,c);
     vertex(Ptr.Add(p,24),x+w,y+h,c);vertex(Ptr.Add(p,36),x,y+h,c);
 }
 pub fn triangle(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
     if(metal.valid(win.surface)){metal.triangle(win.surface,x,y,a,b,c,d,rgb);return;}
     if(dx.valid(win.dx_surface)){dx.triangle(win.dx_surface,x,y,a,b,c,d,rgb);return;}
-    let p=reserve(win,4,3);let rgba=bgr(rgb)+0xff000000;
+    const p=reserve(win,4,3);const rgba=bgr(rgb)+0xff000000;
     vertex(p,x,y,rgba);vertex(Ptr.Add(p,12),a,b,rgba);vertex(Ptr.Add(p,24),c,d,rgba);
 }
 pub fn line(win:Host,x:int64,y:int64,a:int64,b:int64,rgb:int64){
     if(metal.valid(win.surface)){metal.line(win.surface,x,y,a,b,1,rgb);return;}
     if(dx.valid(win.dx_surface)){dx.line(win.dx_surface,x,y,a,b,1,rgb);return;}
-    let p=reserve(win,1,2);let c=bgr(rgb)+0xff000000;
+    const p=reserve(win,1,2);const c=bgr(rgb)+0xff000000;
     vertex(p,x,y,c);vertex(Ptr.Add(p,12),a,b,c);
 }
 pub fn clip(win:Host,x:int64,y:int64,w:int64,h:int64){
@@ -612,9 +612,9 @@ pub class Image {
 }
 pub fn empty()->Image{return new Image{id:0,w:0,h:0,owner:Ptr.Null(),surface:metal.empty_image(),dx_surface:dx.empty_image()};}
 fn texture_id(p:ptr)->int64{
-    let slot=Ptr.Alloc(8);
+    const slot=Ptr.Alloc(8);
     Ptr.StorePtr(slot,p);
-    let id=Ptr.LoadI64(slot);
+    const id=Ptr.LoadI64(slot);
     Ptr.Free(slot);
     return id;
 }
@@ -622,12 +622,12 @@ fn surface_image(win:Host,img:metal.MetalImage)->Image{
     if(Ptr.IsNull(img.tex)){return empty();}
     // Only called with newly created images. Transfer the texture handle to
     // the window's image wrapper.
-    let resource=new metal.MetalImage{tex:img.tex,w:img.w,h:img.h,device:img.device};
+    const resource=new metal.MetalImage{tex:img.tex,w:img.w,h:img.h,device:img.device};
     return new Image{id:texture_id(img.tex),w:img.w,h:img.h,owner:win.surface.queue,surface:resource,dx_surface:dx.empty_image()};
 }
 fn dx_surface_image(win:Host,img:dx.Dx12Image)->Image{
     if(Ptr.IsNull(img.tex)){return empty();}
-    let resource=new dx.Dx12Image{tex:img.tex,w:img.w,h:img.h,device:img.device,srvGpu:img.srvGpu,slot:img.slot};
+    const resource=new dx.Dx12Image{tex:img.tex,w:img.w,h:img.h,device:img.device,srvGpu:img.srvGpu,slot:img.slot};
     return new Image{id:texture_id(img.tex),w:img.w,h:img.h,owner:win.dx_surface.queue,
         surface:metal.empty_image(),dx_surface:resource};
 }
@@ -643,18 +643,18 @@ pub fn dispose(img:Image){
         img.dispose_surface();return;
     }
     require_owner(img.owner);
-    let handle=Ptr.Alloc(4);
+    const handle=Ptr.Alloc(4);
     Ptr.StoreI32(handle,img.id);
     Ptr.CallVoid(gl("glDeleteTextures"),1,handle);
     Ptr.Free(handle);
     img.id=0;img.owner=Ptr.Null();
 }
 fn upload(bits:ptr,w:int64,h:int64)->Image {
-    let rc=context();
+    const rc=context();
     if(Ptr.IsNull(rc)){fail("Texture upload requires a current WGL context");}
-    let tex=Ptr.Alloc(4);
+    const tex=Ptr.Alloc(4);
     Ptr.CallVoid(gl("glGenTextures"),1,tex);
-    let id=Ptr.LoadI32(tex);
+    const id=Ptr.LoadI32(tex);
     Ptr.Free(tex);
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexParameteri"),3553,10241,9729);
@@ -688,30 +688,30 @@ pub fn label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image {
     if(is_mac()){return mac_label(win,s,w,fg,bg);}
     if(is_linux()){return linux_label(win,s,w,fg,bg);}
     flush(win);
-    let dc=win.text_dc;
-    let info=Ptr.Alloc(44);
+    const dc=win.text_dc;
+    const info=Ptr.Alloc(44);
     Ptr.StoreI32(info,40);
     Ptr.StoreI32(Ptr.Add(info,4),w);
     Ptr.StoreI32(Ptr.Add(info,8),-24);
     Ptr.StoreI32(Ptr.Add(info,12),2097153);
-    let bits=Ptr.Alloc(8);
-    let bmp=Ptr.CallPtr(g("CreateDIBSection"),dc,info,0,bits,0,0);
+    const bits=Ptr.Alloc(8);
+    const bmp=Ptr.CallPtr(g("CreateDIBSection"),dc,info,0,bits,0,0);
     Ptr.Free(info);
     if(Ptr.IsNull(bmp)){fail("Glyph texture allocation failed");}
-    let prev=Ptr.CallPtr(g("SelectObject"),dc,bmp);
-    let rect=win.rect;
+    const prev=Ptr.CallPtr(g("SelectObject"),dc,bmp);
+    const rect=win.rect;
     Ptr.StoreI64(rect,0);
     Ptr.StoreI32(Ptr.Add(rect,8),w);
     Ptr.StoreI32(Ptr.Add(rect,12),24);
     Ptr.CallI32(g("SetBkColor"),dc,bgr(bg));
     Ptr.CallI32(g("SetTextColor"),dc,bgr(fg));
     Ptr.CallI32(g("ExtTextOutW"),dc,0,0,2,rect,0,0,0);
-    let text=wide(s);
+    const text=wide(s);
     if(win.typeface.StartsWith("BlackEngine ")){private_text(dc,text,rect,w);}
     else{Ptr.CallI32(u("DrawTextW"),dc,text,-1,rect,34852);}
     Ptr.Free(text);
     Ptr.CallI32(g("GdiFlush"));
-    let tex=upload(Ptr.LoadPtr(bits),w,24);
+    const tex=upload(Ptr.LoadPtr(bits),w,24);
     Ptr.CallPtr(g("SelectObject"),dc,prev);
     Ptr.CallI32(g("DeleteObject"),bmp);
     Ptr.Free(bits);
@@ -727,8 +727,8 @@ pub fn png_for(win:Host,path:string)->Image{
 pub class SceneTarget { api:string; metalScene:metal.MetalScene; dxScene:dx.Dx12Scene; }
 
 pub fn scene_target(win:Host,w:int64,h:int64)->SceneTarget{
-    let scene=metal.new_scene(win.surface,w,h);
-    let d3d=dx.new_scene(win.dx_surface,w,h);
+    const scene=metal.new_scene(win.surface,w,h);
+    const d3d=dx.new_scene(win.dx_surface,w,h);
     return new SceneTarget{api:backend(win),metalScene:scene,dxScene:d3d};
 }
 pub fn scene_target_valid(s:SceneTarget)->bool{
@@ -781,21 +781,21 @@ pub fn draw_scene_target(win:Host,s:SceneTarget,x:int64,y:int64,w:int64,h:int64)
 pub fn png(path:string)->Image {
     if(is_mac()){return mac_png(path);}
     if(is_linux()){return linux_png(path);}
-    let slot=Ptr.Alloc(8);
-    let filename=wide(path);
-    let code=Ptr.CallI32(gp("GdipCreateBitmapFromFile"),filename,slot);
+    const slot=Ptr.Alloc(8);
+    const filename=wide(path);
+    const code=Ptr.CallI32(gp("GdipCreateBitmapFromFile"),filename,slot);
     Ptr.Free(filename);
     if(code!=0){Ptr.Free(slot);return empty();}
-    let src=Ptr.LoadPtr(slot);
+    const src=Ptr.LoadPtr(slot);
     Ptr.CallI32(gp("GdipGetImageWidth"),src,slot);
-    let w=Ptr.LoadI32(slot);
+    const w=Ptr.LoadI32(slot);
     Ptr.CallI32(gp("GdipGetImageHeight"),src,slot);
-    let h=Ptr.LoadI32(slot);
+    const h=Ptr.LoadI32(slot);
     Ptr.Free(slot);
     var img=empty();
     if(w>0 && h>0 && w<=8192 && h<=8192 && w*h<=16777216){
-        let data=Ptr.Alloc(32);
-        let rect=Ptr.Alloc(16);
+        const data=Ptr.Alloc(32);
+        const rect=Ptr.Alloc(16);
         Ptr.StoreI32(Ptr.Add(rect,8),w);
         Ptr.StoreI32(Ptr.Add(rect,12),h);
         if(Ptr.CallI32(gp("GdipBitmapLockBits"),src,rect,1,2498570,data)==0){
@@ -821,12 +821,12 @@ pub fn capture(win:Host,file:string)->bool {
     if(is_mac()){return mac_capture(win,file);}
     if(is_linux()){return linux_capture(win,file);}
     flush(win);
-    let size=win.width*win.height*4;
+    const size=win.width*win.height*4;
     if(size<=0 || size>134217728){return false;}
-    let name=wide(file);
-    let output=Ptr.CallPtr(k("CreateFileW"),name,1073741824,0,0,2,128,0);
+    const name=wide(file);
+    const output=Ptr.CallPtr(k("CreateFileW"),name,1073741824,0,0,2,128,0);
     Ptr.Free(name);
-    let buf=Ptr.Alloc(size+54);
+    const buf=Ptr.Alloc(size+54);
     Ptr.StoreI32(buf,19778);
     Ptr.StoreI32(Ptr.Add(buf,2),size+54);
     Ptr.StoreI32(Ptr.Add(buf,10),54);
@@ -836,7 +836,7 @@ pub fn capture(win:Host,file:string)->bool {
     Ptr.StoreI32(Ptr.Add(buf,26),2097153);
     Ptr.StoreI32(Ptr.Add(buf,34),size);
     Ptr.CallVoid(gl("glReadPixels"),0,0,win.width,win.height,32993,5121,Ptr.Add(buf,54));
-    let ok=Ptr.CallI32(k("WriteFile"),output,buf,size+54,win.rect,0)!=0 && Ptr.LoadI32(win.rect)==size+54;
+    const ok=Ptr.CallI32(k("WriteFile"),output,buf,size+54,win.rect,0)!=0 && Ptr.LoadI32(win.rect)==size+54;
     Ptr.CallVoid(k("CloseHandle"),output);
     Ptr.Free(buf);
     return ok;
@@ -844,17 +844,17 @@ pub fn capture(win:Host,file:string)->bool {
 pub fn copy(text:string)->bool{
     if(is_mac()){return mac_copy(text);}
     if(is_linux()){return linux_copy(text);}
-    let w=wide(text);
-    let bytes=Ptr.CallI32(k("lstrlenW"),w)*2+2;
-    let mem=Ptr.CallPtr(k("GlobalAlloc"),2,bytes);
+    const w=wide(text);
+    const bytes=Ptr.CallI32(k("lstrlenW"),w)*2+2;
+    const mem=Ptr.CallPtr(k("GlobalAlloc"),2,bytes);
     if(Ptr.IsNull(mem)){Ptr.Free(w);return false;}
-    let data=Ptr.CallPtr(k("GlobalLock"),mem);
+    const data=Ptr.CallPtr(k("GlobalLock"),mem);
     Ptr.CallPtr(k("lstrcpyW"),data,w);
     Ptr.CallVoid(k("GlobalUnlock"),mem);
     Ptr.Free(w);
     if(Ptr.CallI32(u("OpenClipboard"),0)==0){Ptr.CallPtr(k("GlobalFree"),mem);return false;}
     Ptr.CallVoid(u("EmptyClipboard"));
-    let ok=Ptr.CallPtr(u("SetClipboardData"),13,mem);
+    const ok=Ptr.CallPtr(u("SetClipboardData"),13,mem);
     Ptr.CallVoid(u("CloseClipboard"));
     if(Ptr.IsNull(ok)){Ptr.CallPtr(k("GlobalFree"),mem);return false;}
     return true;
@@ -863,10 +863,10 @@ pub fn paste()->string{
     if(is_mac()){return mac_paste();}
     if(is_linux()){return linux_paste();}
     if(Ptr.CallI32(u("OpenClipboard"),0)==0){return "";}
-    let handle=Ptr.CallPtr(u("GetClipboardData"),13);
+    const handle=Ptr.CallPtr(u("GetClipboardData"),13);
     var text="";
     if(!Ptr.IsNull(handle)){
-        let data=Ptr.CallPtr(k("GlobalLock"),handle);
+        const data=Ptr.CallPtr(k("GlobalLock"),handle);
         if(!Ptr.IsNull(data)){text=utf8(data);Ptr.CallVoid(k("GlobalUnlock"),handle);}
     }
     Ptr.CallVoid(u("CloseClipboard"));
@@ -874,16 +874,16 @@ pub fn paste()->string{
 }
 pub fn guard(win:Host,dirty:bool){
     if(is_mac() || is_linux()){return;}
-    let menu=Ptr.CallPtr(u("GetSystemMenu"),win.hwnd,0);
+    const menu=Ptr.CallPtr(u("GetSystemMenu"),win.hwnd,0);
     var flag:int64=0;
     if(dirty){flag=1;}
     Ptr.CallI32(u("EnableMenuItem"),menu,61536,flag);
 }
 pub fn icon(win:Host,path:string){
     if(is_mac() || is_linux()){return;}
-    let file=wide(path);
-    let large=Ptr.CallPtr(u("LoadImageW"),0,file,1,32,32,16);
-    let small=Ptr.CallPtr(u("LoadImageW"),0,file,1,16,16,16);
+    const file=wide(path);
+    const large=Ptr.CallPtr(u("LoadImageW"),0,file,1,32,32,16);
+    const small=Ptr.CallPtr(u("LoadImageW"),0,file,1,16,16,16);
     Ptr.Free(file);
     if(!Ptr.IsNull(large)){Ptr.CallI64(u("SendMessageW"),win.hwnd,128,1,large);}
     if(!Ptr.IsNull(small)){Ptr.CallI64(u("SendMessageW"),win.hwnd,128,0,small);}
@@ -971,10 +971,10 @@ fn texcoord(win:Host,s:float64,t:float64){
 }
 pub fn region(win:Host,img:Image,s:int64,t:int64,a:int64,b:int64,x:int64,y:int64,w:int64,h:int64){
     if(!valid_region(win,img,s,t,a,b) || w<=0 || h<=0){return;}
-    let l=(s as float64)/(img.w as float64);
-    let r=((s+a) as float64)/(img.w as float64);
-    let top=(t as float64)/(img.h as float64);
-    let bottom=((t+b) as float64)/(img.h as float64);
+    const l=(s as float64)/(img.w as float64);
+    const r=((s+a) as float64)/(img.w as float64);
+    const top=(t as float64)/(img.h as float64);
+    const bottom=((t+b) as float64)/(img.h as float64);
     if(metal.valid(win.surface)){metal.sample_rect(win.surface,img.surface,x,y,w,h,l,top,r,bottom,win.region_point);return;}
     if(dx.valid(win.dx_surface)){dx.region(win.dx_surface,img.dx_surface,x,y,w,h,l,top,r,bottom);return;}
     color(win,0xffffff);
@@ -1000,7 +1000,7 @@ fn corner(win:Host,s:float64,t:float64,x:float64,y:float64,w:float64){
     texcoord(win,s,t);
     // Homogeneous coordinates keep x,y after the viewport divide, while
     // retaining the true camera depth for GPU perspective interpolation.
-    let p=win.rect;
+    const p=win.rect;
     Ptr.StoreF64(p,x*w);
     Ptr.StoreF64(Ptr.Add(p,8),y*w);
     Ptr.StoreF64(Ptr.Add(p,16),0.0);
@@ -1014,16 +1014,16 @@ pub fn projective_region(win:Host,img:Image,left:int64,top:int64,width:int64,hei
     if(!valid_region(win,img,left,top,width,height) || rgb<0 || rgb>0xffffff || alpha<0 || alpha>255){return false;}
     if(!valid_corner(x0,y0,w0) || !valid_corner(x1,y1,w1) ||
         !valid_corner(x2,y2,w2) || !valid_corner(x3,y3,w3)){return false;}
-    let a=turn(x0,y0,x1,y1,x2,y2);
-    let b=turn(x1,y1,x2,y2,x3,y3);
-    let c=turn(x2,y2,x3,y3,x0,y0);
-    let d=turn(x3,y3,x0,y0,x1,y1);
+    const a=turn(x0,y0,x1,y1,x2,y2);
+    const b=turn(x1,y1,x2,y2,x3,y3);
+    const c=turn(x2,y2,x3,y3,x0,y0);
+    const d=turn(x3,y3,x0,y0,x1,y1);
     if(!(a>0.0 && b>0.0 && c>0.0 && d>0.0) && !(a<0.0 && b<0.0 && c<0.0 && d<0.0)){return false;}
     if(alpha==0){return true;}
-    let l=(left as float64)/(img.w as float64);
-    let r=((left+width) as float64)/(img.w as float64);
-    let t=(top as float64)/(img.h as float64);
-    let bottom=((top+height) as float64)/(img.h as float64);
+    const l=(left as float64)/(img.w as float64);
+    const r=((left+width) as float64)/(img.w as float64);
+    const t=(top as float64)/(img.h as float64);
+    const bottom=((top+height) as float64)/(img.h as float64);
     if(metal.valid(win.surface)){
         if(win.surface.vertCount+6>win.surface.vertCap){return false;}
         return metal.textured_triangle(win.surface,img.surface,x0,y0,w0,l,t,
@@ -1055,12 +1055,12 @@ pub fn projective_triangle(win:Host,img:Image,left:int64,top:int64,width:int64,h
     // Reject before changing tint or starting a primitive. Constant UVs are valid.
     if(!valid_uv(au,av) || !valid_uv(bu,bv) || !valid_uv(cu,cv) || turn(ax,ay,bx,by,cx,cy)==0.0){return false;}
     if(alpha==0){return true;}
-    let x=left as float64;
-    let y=top as float64;
-    let w=width as float64;
-    let h=height as float64;
-    let tw=img.w as float64;
-    let th=img.h as float64;
+    const x=left as float64;
+    const y=top as float64;
+    const w=width as float64;
+    const h=height as float64;
+    const tw=img.w as float64;
+    const th=img.h as float64;
     if(metal.valid(win.surface)){
         return metal.textured_triangle(win.surface,img.surface,
             ax,ay,aw,(x+w*au)/tw,(y+h*av)/th,bx,by,bw,(x+w*bu)/tw,(y+h*bv)/th,
@@ -1083,10 +1083,10 @@ pub fn regions_end(win:Host){
 }
 
 fn font_dir()->string{
-    let path=Ptr.Alloc(8192);
-    let n=Ptr.CallI32(k("GetModuleFileNameW"),0,path,4096);
+    const path=Ptr.Alloc(8192);
+    const n=Ptr.CallI32(k("GetModuleFileNameW"),0,path,4096);
     if(n<=0 || n>=4096){Ptr.Free(path);return "";}
-    let text=utf8(path);Ptr.Free(path);
+    const text=utf8(path);Ptr.Free(path);
     var i:int32=text.Len()-1;
     while(i>2){
         if(text.Substr(i,1)=="\\"){return text.Substr(0,i)+"\\fonts\\";}
@@ -1096,7 +1096,7 @@ fn font_dir()->string{
 }
 fn unload(path:string){
     if(path==""){return;}
-    let w=wide(path);
+    const w=wide(path);
     Ptr.CallI32(g("RemoveFontResourceExW"),w,16,0);
     Ptr.Free(w);
 }
@@ -1107,26 +1107,26 @@ pub fn typeface(win:Host,family:string)->bool{
     if(family==win.typeface){return true;}
     if(is_mac()){return mac_typeface(win,family);}
     if(is_linux()){return linux_typeface(win,family);}
-    let strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
     if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
     var file="";
     var face=family;
     if(family=="System"){face="Microsoft YaHei UI";}
     else{
-        let folder=font_dir();
+        const folder=font_dir();
         if(folder==""){return false;}
         file=folder+family.Replace(" ","")+"-Regular.ttf";
         if(strict){
             file=folder+"NotoSansSC-Regular.ttf";
             if(family=="BlackEngine Serif"){file=folder+"NotoSerifSC-Regular.ttf";}
         }
-        let p=wide(file);
-        let att=Ptr.CallI32(k("GetFileAttributesW"),p);
-        let ok=att>=0 && att/1024%2==0 && Ptr.CallI32(g("AddFontResourceExW"),p,16,0)>0;
+        const p=wide(file);
+        const att=Ptr.CallI32(k("GetFileAttributesW"),p);
+        const ok=att>=0 && att/1024%2==0 && Ptr.CallI32(g("AddFontResourceExW"),p,16,0)>0;
         Ptr.Free(p);
         if(!ok){return false;}
     }
-    let name=wide(face);
+    const name=wide(face);
     var clip_flags:int64=0;
     if(strict){clip_flags=64;}
     var height:int64=-16;
@@ -1134,16 +1134,16 @@ pub fn typeface(win:Host,family:string)->bool{
         height=-14;
         if(Ptr.CallI32(u("IsZoomed"),win.hwnd)!=0 && Ptr.CallI32(u("GetDpiForWindow"),win.hwnd)>=144){height=-16;}
     }
-    let next=Ptr.CallPtr(g("CreateFontW"),height,0,0,0,400,0,0,0,1,0,clip_flags,4,0,name);
+    const next=Ptr.CallPtr(g("CreateFontW"),height,0,0,0,400,0,0,0,1,0,clip_flags,4,0,name);
     Ptr.Free(name);
     if(Ptr.IsNull(next)){unload(file);return false;}
-    let old=Ptr.CallPtr(g("SelectObject"),win.text_dc,next);
+    const old=Ptr.CallPtr(g("SelectObject"),win.text_dc,next);
     if(Ptr.IsNull(old)){Ptr.CallI32(g("DeleteObject"),next);unload(file);return false;}
     if(strict){
-        let data=Ptr.Alloc(256);
-        let matched=Ptr.CallI32(g("GetTextFaceW"),win.text_dc,120,data)>0 && utf8(data)==family;
-        let read=Ptr.CallI32(g("GetFontData"),win.text_dc,0x64616568,8,data,4);
-        let value=Ptr.LoadU8(data)*16777216+Ptr.LoadU8(Ptr.Add(data,1))*65536+Ptr.LoadU8(Ptr.Add(data,2))*256+Ptr.LoadU8(Ptr.Add(data,3));
+        const data=Ptr.Alloc(256);
+        const matched=Ptr.CallI32(g("GetTextFaceW"),win.text_dc,120,data)>0 && utf8(data)==family;
+        const read=Ptr.CallI32(g("GetFontData"),win.text_dc,0x64616568,8,data,4);
+        const value=Ptr.LoadU8(data)*16777216+Ptr.LoadU8(Ptr.Add(data,1))*65536+Ptr.LoadU8(Ptr.Add(data,2))*256+Ptr.LoadU8(Ptr.Add(data,3));
         Ptr.Free(data);
         var expected:int64=659678452;
         if(family=="BlackEngine Serif"){expected=1951501217;}
@@ -1161,17 +1161,17 @@ pub fn typeface(win:Host,family:string)->bool{
 // Render glyph indices of the selected app-private font only. No font linking.
 // DrawTextW is still available to other toolkit clients using their system face.
 fn private_text(dc:ptr,text:ptr,rect:ptr,width:int64){
-    let size=Ptr.Alloc(64);
-    let n=Ptr.CallI32(k("lstrlenW"),text);
+    const size=Ptr.Alloc(64);
+    const n=Ptr.CallI32(k("lstrlenW"),text);
     if(n<=0){Ptr.Free(size);return;}
-    let glyph=Ptr.Alloc(2*n+8);
-    let space=Ptr.Add(size,24);
+    const glyph=Ptr.Alloc(2*n+8);
+    const space=Ptr.Add(size,24);
     Ptr.StoreI32(space,0x2026);
-    let ell=Ptr.Add(size,36);
+    const ell=Ptr.Add(size,36);
     Ptr.CallI32(g("GetGlyphIndicesW"),dc,space,1,ell,0);
-    let measured=Ptr.CallI32(g("GetTextExtentPointI"),dc,ell,1,size);
-    let dots=Ptr.LoadI32(size);
-    let count=Ptr.Add(size,16);
+    const measured=Ptr.CallI32(g("GetTextExtentPointI"),dc,ell,1,size);
+    const dots=Ptr.LoadI32(size);
+    const count=Ptr.Add(size,16);
     if(measured!=0 && Ptr.CallI32(g("GetGlyphIndicesW"),dc,text,n,glyph,0)==n &&
        Ptr.CallI32(g("GetTextExtentExPointI"),dc,glyph,n,width,count,0,size)!=0){
         var len=n;
@@ -1181,7 +1181,7 @@ fn private_text(dc:ptr,text:ptr,rect:ptr,width:int64){
             Ptr.StoreI32(Ptr.Add(glyph,len*2),Ptr.LoadI32(ell));
             len+=1;
         }
-        let y=(24-Ptr.LoadI32(Ptr.Add(size,4)))/2;
+        const y=(24-Ptr.LoadI32(Ptr.Add(size,4)))/2;
         Ptr.CallI32(g("ExtTextOutW"),dc,0,y,20,rect,glyph,len,0);
     }
     Ptr.Free(glyph);Ptr.Free(size);
@@ -1204,7 +1204,7 @@ pub class Program {
     locations:Map<string,int64>;
 }
 pub fn empty_program()->Program{
-    let locations:Map<string,int64> = Map.New();
+    const locations:Map<string,int64> = Map.New();
     return new Program{owner:Ptr.Null(),id:0,error:"not initialized",active:false,previous:0,scratch:Ptr.Null(),
         bind:Ptr.Null(),destroy:Ptr.Null(),unit:Ptr.Null(),location:Ptr.Null(),upload:Ptr.Null(),locations:locations};
 }
@@ -1212,20 +1212,20 @@ pub fn empty_program()->Program{
 fn extension(s:Program,name:string)->ptr{
     if(s.error!=""){return Ptr.Null();}
     if(is_mac()){
-        let address=Ptr.Resolve("/System/Library/Frameworks/OpenGL.framework/OpenGL",name);
+        const address=Ptr.Resolve("/System/Library/Frameworks/OpenGL.framework/OpenGL",name);
         if(Ptr.IsNull(address)){s.error="OpenGL entry unavailable: "+name;}
         return address;
     }
     if(is_linux()){
-        let text=Ptr.ToCstr(name);
+        const text=Ptr.ToCstr(name);
         var address=Ptr.CallPtr(gl("glXGetProcAddressARB"),text);
         Ptr.Free(text);
         if(Ptr.IsNull(address)){address=gl(name);}
         if(Ptr.IsNull(address)){s.error="GLX entry unavailable: "+name;}
         return address;
     }
-    let text=Ptr.ToCstr(name);
-    let address=Ptr.CallPtr(gl("wglGetProcAddress"),text);
+    const text=Ptr.ToCstr(name);
+    const address=Ptr.CallPtr(gl("wglGetProcAddress"),text);
     Ptr.Free(text);
     // Some drivers return 1, 2, 3 or -1 instead of NULL for missing symbols.
     Ptr.StorePtr(s.scratch,address);
@@ -1238,21 +1238,21 @@ fn extension(s:Program,name:string)->ptr{
 fn shader_status(s:Program,id:int64,query:ptr,log:ptr,status:int64,stage:string){
     Ptr.CallVoid(query,id,status,s.scratch);
     if(Ptr.LoadI32(s.scratch)!=0){return;}
-    let data=Ptr.Alloc(4096);
+    const data=Ptr.Alloc(4096);
     Ptr.CallVoid(log,id,4096,0,data);
     s.error=stage+" failed: "+Ptr.ReadCstr(data);
     Ptr.Free(data);
 }
 fn compile_stage(s:Program,kind:int64,stage:string,source:string)->int64{
-    let create=extension(s,"glCreateShader");
-    let assign=extension(s,"glShaderSource");
-    let compile=extension(s,"glCompileShader");
-    let query=extension(s,"glGetShaderiv");
-    let log=extension(s,"glGetShaderInfoLog");
+    const create=extension(s,"glCreateShader");
+    const assign=extension(s,"glShaderSource");
+    const compile=extension(s,"glCompileShader");
+    const query=extension(s,"glGetShaderiv");
+    const log=extension(s,"glGetShaderInfoLog");
     if(s.error!=""){return 0;}
-    let id=Ptr.CallI32(create,kind);
+    const id=Ptr.CallI32(create,kind);
     if(id==0){s.error=stage+" creation failed";return 0;}
-    let text=Ptr.ToCstr(source);
+    const text=Ptr.ToCstr(source);
     Ptr.StorePtr(s.scratch,text);
     Ptr.CallVoid(assign,id,1,s.scratch,0);
     Ptr.Free(text);
@@ -1261,12 +1261,12 @@ fn compile_stage(s:Program,kind:int64,stage:string,source:string)->int64{
     return id;
 }
 fn link_stages(s:Program,vert:int64,frag:int64){
-    let create=extension(s,"glCreateProgram");
-    let attach=extension(s,"glAttachShader");
-    let detach=extension(s,"glDetachShader");
-    let link=extension(s,"glLinkProgram");
-    let query=extension(s,"glGetProgramiv");
-    let log=extension(s,"glGetProgramInfoLog");
+    const create=extension(s,"glCreateProgram");
+    const attach=extension(s,"glAttachShader");
+    const detach=extension(s,"glDetachShader");
+    const link=extension(s,"glLinkProgram");
+    const query=extension(s,"glGetProgramiv");
+    const log=extension(s,"glGetProgramInfoLog");
     if(s.error!=""){return;}
     s.id=Ptr.CallI32(create);
     if(s.id==0){s.error="program creation failed";return;}
@@ -1283,14 +1283,14 @@ pub fn dispose_program(s:Program){
         require_owner(s.owner);
         Ptr.CallVoid(s.destroy,s.id);
         s.id=0;
-        let empty:Map<string,int64> = Map.New();
+        const empty:Map<string,int64> = Map.New();
         s.locations=empty;
     }
     if(!Ptr.IsNull(s.scratch)){Ptr.Free(s.scratch);s.scratch=Ptr.Null();}
     if(s.error==""){s.error="released";}
 }
 pub fn mesh_program(vertex:string,fragment:string)->Program{
-    let s=empty_program();
+    const s=empty_program();
     s.owner=context();
     if(Ptr.IsNull(s.owner)){
         s.error="no current WGL context";
@@ -1303,9 +1303,9 @@ pub fn mesh_program(vertex:string,fragment:string)->Program{
     s.unit=extension(s,"glActiveTexture");
     s.location=extension(s,"glGetUniformLocation");
     s.upload=extension(s,"glUniform4fv");
-    let discard=extension(s,"glDeleteShader");
-    let vert=compile_stage(s,0x8b31,"vertex",vertex);
-    let frag=compile_stage(s,0x8b30,"fragment",fragment);
+    const discard=extension(s,"glDeleteShader");
+    const vert=compile_stage(s,0x8b31,"vertex",vertex);
+    const frag=compile_stage(s,0x8b30,"fragment",fragment);
     if(s.error==""){link_stages(s,vert,frag);}
     if(vert!=0){Ptr.CallVoid(discard,vert);}
     if(frag!=0){Ptr.CallVoid(discard,frag);}
@@ -1319,20 +1319,20 @@ fn float_bits(tmp:ptr,value:float64)->int64{
     Ptr.StoreF64(tmp,value);
     var sign:int64=0;
     if(Ptr.LoadI64(tmp)<0){sign=0x80000000;}
-    let magnitude=Math.Abs(value);
+    const magnitude=Math.Abs(value);
     Ptr.StoreF64(tmp,magnitude);
-    let bits=Ptr.LoadI64(tmp);
-    let exponent=bits/4503599627370496;
+    const bits=Ptr.LoadI64(tmp);
+    const exponent=bits/4503599627370496;
     if(exponent<897){
         // At 2^-97 one double ULP is exactly one float subnormal (2^-149).
-        let bias=926*4503599627370496;
+        const bias=926*4503599627370496;
         Ptr.StoreI64(tmp,bias);
         Ptr.StoreF64(tmp,magnitude+Ptr.LoadF64(tmp));
         return sign+Ptr.LoadI64(tmp)-bias;
     }
-    let mantissa=bits%4503599627370496;
-    let rounded=(mantissa+268435455+mantissa/536870912%2)/536870912;
-    let result=(exponent-896)*8388608+rounded;
+    const mantissa=bits%4503599627370496;
+    const rounded=(mantissa+268435455+mantissa/536870912%2)/536870912;
+    const result=(exponent-896)*8388608+rounded;
     Assert(result<0x7f800000);
     return sign+result;
 }
@@ -1342,14 +1342,14 @@ pub fn uniform4(s:Program,name:string,x:float64,y:float64,z:float64,w:float64){
     var loc:int64=0;
     if(s.locations.Has(name)){loc=s.locations.Get(name);}
     else{
-        let text=Ptr.ToCstr(name);
+        const text=Ptr.ToCstr(name);
         loc=Ptr.CallI32(s.location,s.id,text);
         Ptr.Free(text);
         s.locations.Set(name,loc);
     }
     if(loc<0){return;} // Optimized out.
-    let p=s.scratch;
-    let tmp=Ptr.Add(p,16);
+    const p=s.scratch;
+    const tmp=Ptr.Add(p,16);
     Ptr.StoreI32(p,float_bits(tmp,x));
     Ptr.StoreI32(Ptr.Add(p,4),float_bits(tmp,y));
     Ptr.StoreI32(Ptr.Add(p,8),float_bits(tmp,z));
@@ -1370,7 +1370,7 @@ pub fn begin_program(s:Program,img:Image){
     Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
     Ptr.CallVoid(gl("glPushAttrib"),0x40000); // borrowed texture parameters
     if(img.id!=0){
-        let set=gl("glTexParameteri");
+        const set=gl("glTexParameteri");
         Ptr.CallVoid(set,3553,10241,9729);
         Ptr.CallVoid(set,3553,10240,9729);
         Ptr.CallVoid(set,3553,10242,10497);
@@ -1418,14 +1418,14 @@ fn mac_load(){
 
 fn mac_msg()->ptr{return mac_objc("objc_msgSend");}
 fn mac_class(name:string)->ptr{
-    let c=Ptr.ToCstr(name);
-    let r=Ptr.CallPtr(mac_objc("objc_getClass"),c);
+    const c=Ptr.ToCstr(name);
+    const r=Ptr.CallPtr(mac_objc("objc_getClass"),c);
     Ptr.Free(c);
     return r;
 }
 fn mac_sel(name:string)->ptr{
-    let c=Ptr.ToCstr(name);
-    let r=Ptr.CallPtr(mac_objc("sel_registerName"),c);
+    const c=Ptr.ToCstr(name);
+    const r=Ptr.CallPtr(mac_objc("sel_registerName"),c);
     Ptr.Free(c);
     return r;
 }
@@ -1433,8 +1433,8 @@ fn mac_call0(obj:ptr,name:string)->ptr{return Ptr.CallPtr(mac_msg(),obj,mac_sel(
 fn mac_call1(obj:ptr,name:string,a:int64)->int64{return Ptr.CallI64(mac_msg(),obj,mac_sel(name),a);}
 fn mac_callp1(obj:ptr,name:string,a:ptr)->ptr{return Ptr.CallPtr(mac_msg(),obj,mac_sel(name),a);}
 fn mac_str(s:string)->ptr{
-    let c=Ptr.ToCstr(s);
-    let o=Ptr.CallPtr(mac_msg(),mac_class("NSString"),mac_sel("stringWithUTF8String:"),c);
+    const c=Ptr.ToCstr(s);
+    const o=Ptr.CallPtr(mac_msg(),mac_class("NSString"),mac_sel("stringWithUTF8String:"),c);
     Ptr.Free(c);
     return o;
 }
@@ -1443,22 +1443,22 @@ fn mac_pool_pop(p:ptr){Ptr.CallVoid(mac_objc("objc_autoreleasePoolPop"),p);}
 
 fn mac_utf8_ptr(p:ptr)->string{
     if(Ptr.IsNull(p)){return "";}
-    let c=Ptr.CallPtr(mac_msg(),p,mac_sel("UTF8String"));
+    const c=Ptr.CallPtr(mac_msg(),p,mac_sel("UTF8String"));
     if(Ptr.IsNull(c)){return "";}
     return Ptr.ReadCstr(c);
 }
 
 fn mac_invoke_point(target:ptr,selector:ptr,has_arg:bool,ax:float64,ay:float64,out:ptr)->bool{
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     var ok=false;
-    let sig=Ptr.CallPtr(mac_msg(),target,mac_sel("methodSignatureForSelector:"),selector);
+    const sig=Ptr.CallPtr(mac_msg(),target,mac_sel("methodSignatureForSelector:"),selector);
     if(!Ptr.IsNull(sig)){
-        let inv=Ptr.CallPtr(mac_msg(),mac_class("NSInvocation"),mac_sel("invocationWithMethodSignature:"),sig);
+        const inv=Ptr.CallPtr(mac_msg(),mac_class("NSInvocation"),mac_sel("invocationWithMethodSignature:"),sig);
         if(!Ptr.IsNull(inv)){
             Ptr.CallVoid(mac_msg(),inv,mac_sel("setTarget:"),target);
             Ptr.CallVoid(mac_msg(),inv,mac_sel("setSelector:"),selector);
             if(has_arg){
-                let arg=Ptr.Alloc(16);
+                const arg=Ptr.Alloc(16);
                 Ptr.StoreF64(arg,ax);Ptr.StoreF64(Ptr.Add(arg,8),ay);
                 Ptr.CallVoid(mac_msg(),inv,mac_sel("setArgument:atIndex:"),arg,2);
                 Ptr.CallVoid(mac_msg(),inv,mac_sel("invoke"));
@@ -1478,11 +1478,11 @@ fn mac_view_rect(view:ptr,out:ptr)->bool{
     return mac_invoke_point(view,mac_sel("frame"),false,0.0,0.0,out);
 }
 fn mac_screen_height()->float64{
-    let pool=mac_pool_push();
-    let scr=Ptr.CallPtr(mac_msg(),mac_class("NSScreen"),mac_sel("mainScreen"));
+    const pool=mac_pool_push();
+    const scr=Ptr.CallPtr(mac_msg(),mac_class("NSScreen"),mac_sel("mainScreen"));
     var h=1080.0;
     if(!Ptr.IsNull(scr)){
-        let buf=Ptr.Alloc(32);
+        const buf=Ptr.Alloc(32);
         if(mac_invoke_point(scr,mac_sel("frame"),false,0.0,0.0,buf)){h=Ptr.LoadF64(Ptr.Add(buf,24));}
         Ptr.Free(buf);
     }
@@ -1513,9 +1513,9 @@ fn mac_gl_attr(attr:ptr,offset:int64,value:int64){Ptr.StoreI32(Ptr.Add(attr,offs
 fn mac_font_path(family:string)->string{
     var name="NotoSansSC-Regular.ttf";
     if(family=="BlackEngine Serif" || family=="Noto Serif SC"){name="NotoSerifSC-Regular.ttf";}
-    let probe=Ptr.Alloc(4);
+    const probe=Ptr.Alloc(4);
     Ptr.StoreI32(probe,4096);
-    let buf=Ptr.Alloc(4097);
+    const buf=Ptr.Alloc(4097);
     var exe="";
     if(Ptr.CallI32(mac_system("_NSGetExecutablePath"),buf,probe)==0){exe=Ptr.ReadCstr(buf);}
     Ptr.Free(buf);Ptr.Free(probe);
@@ -1528,20 +1528,20 @@ fn mac_font_path(family:string)->string{
         }
     }
     if(root==""){
-        let cwd=Ptr.Alloc(4097);
+        const cwd=Ptr.Alloc(4097);
         if(!Ptr.IsNull(Ptr.CallPtr(mac_system("getcwd"),cwd,4096))){root=Ptr.ReadCstr(cwd);}
         Ptr.Free(cwd);
     }
-    let candidates:List<string> = List.New();
+    const candidates:List<string> = List.New();
     candidates.Push(root+"/fonts/private/"+name);
     candidates.Push(root+"/fonts/"+name);
     candidates.Push(root+"/../../fonts/private/"+name);
     candidates.Push(root+"/../../fonts/"+name);
     var i:int32=0;
     while(i<candidates.Len()){
-        let path=candidates.Get(i);
-        let c=Ptr.ToCstr(path);
-        let ok=Ptr.CallI32(mac_system("access"),c,0)==0;
+        const path=candidates.Get(i);
+        const c=Ptr.ToCstr(path);
+        const ok=Ptr.CallI32(mac_system("access"),c,0)==0;
         Ptr.Free(c);
         if(ok){return path;}
         i+=1;
@@ -1551,16 +1551,16 @@ fn mac_font_path(family:string)->string{
 
 fn mac_make_font(family:string,size:float64)->ptr{
     mac_load();
-    let path=mac_font_path(family);
+    const path=mac_font_path(family);
     if(path!=""){
-        let c=Ptr.ToCstr(path);
-        let provider=Ptr.CallPtr(mac_coregraphics("CGDataProviderCreateWithFilename"),c);
+        const c=Ptr.ToCstr(path);
+        const provider=Ptr.CallPtr(mac_coregraphics("CGDataProviderCreateWithFilename"),c);
         Ptr.Free(c);
         if(!Ptr.IsNull(provider)){
-            let cgfont=Ptr.CallPtr(mac_coregraphics("CGFontCreateWithDataProvider"),provider);
+            const cgfont=Ptr.CallPtr(mac_coregraphics("CGFontCreateWithDataProvider"),provider);
             Ptr.CallVoid(mac_corefoundation("CFRelease"),provider);
             if(!Ptr.IsNull(cgfont)){
-                let font=Ptr.CallPtr(mac_coretext("CTFontCreateWithGraphicsFont"),cgfont,size,0,0);
+                const font=Ptr.CallPtr(mac_coretext("CTFontCreateWithGraphicsFont"),cgfont,size,0,0);
                 Ptr.CallVoid(mac_corefoundation("CFRelease"),cgfont);
                 if(!Ptr.IsNull(font)){return font;}
             }
@@ -1569,17 +1569,17 @@ fn mac_make_font(family:string,size:float64)->ptr{
     var ps="PingFangSC-Regular";
     if(family=="BlackEngine Serif" || family=="Noto Serif SC"){ps="SongtiSC-Regular";}
     if(family=="System"){ps="PingFangSC-Regular";}
-    let ns=mac_str(ps);
-    let font=Ptr.CallPtr(mac_coretext("CTFontCreateWithName"),ns,size,0);
+    const ns=mac_str(ps);
+    const font=Ptr.CallPtr(mac_coretext("CTFontCreateWithName"),ns,size,0);
     return font;
 }
 
 fn mac_typeface(win:Host,family:string)->bool{
     if(family==win.typeface){return true;}
-    let strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
     if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
-    let pool=mac_pool_push();
-    let next=mac_make_font(family,15.0);
+    const pool=mac_pool_push();
+    const next=mac_make_font(family,15.0);
     if(Ptr.IsNull(next)){
         mac_pool_pop(pool);
         return false;
@@ -1595,11 +1595,11 @@ fn mac_typeface(win:Host,family:string)->bool{
 
 fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     mac_load();
-    let pool=mac_pool_push();
-    let nsapp=Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication"));
+    const pool=mac_pool_push();
+    const nsapp=Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication"));
     Ptr.CallI64(mac_msg(),nsapp,mac_sel("setActivationPolicy:"),0);
     Ptr.CallVoid(mac_msg(),nsapp,mac_sel("finishLaunching"));
-    let attrs=Ptr.Alloc(64);
+    const attrs=Ptr.Alloc(64);
     // Boolean pixel-format attributes carry no value; a 0 entry terminates
     // the attribute list. Keep each flag immediately before the next one.
     mac_gl_attr(attrs,0,99);    // NSOpenGLPFAOpenGLProfile
@@ -1611,12 +1611,12 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     mac_gl_attr(attrs,24,12);   // NSOpenGLPFADepthSize
     mac_gl_attr(attrs,28,24);
     mac_gl_attr(attrs,32,0);
-    let fmt=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLPixelFormat"),mac_sel("alloc")),mac_sel("initWithAttributes:"),attrs);
+    const fmt=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLPixelFormat"),mac_sel("alloc")),mac_sel("initWithAttributes:"),attrs);
     if(Ptr.IsNull(fmt)){fail("No hardware OpenGL pixel format");}
-    let view=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLView"),mac_sel("alloc")),mac_sel("initWithFrame:pixelFormat:"),0.0,0.0,w as float64,h as float64,fmt);
+    const view=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSOpenGLView"),mac_sel("alloc")),mac_sel("initWithFrame:pixelFormat:"),0.0,0.0,w as float64,h as float64,fmt);
     if(Ptr.IsNull(view)){fail("NSOpenGLView allocation failed");}
     Ptr.CallI64(mac_msg(),view,mac_sel("setWantsBestResolutionOpenGLSurface:"),0);
-    let ctx=Ptr.CallPtr(mac_msg(),view,mac_sel("openGLContext"));
+    const ctx=Ptr.CallPtr(mac_msg(),view,mac_sel("openGLContext"));
     if(Ptr.IsNull(ctx)){fail("NSOpenGLContext unavailable");}
     Ptr.CallVoid(mac_msg(),ctx,mac_sel("makeCurrentContext"));
     var style:int64=15; // titled|closable|miniaturizable|resizable
@@ -1633,12 +1633,12 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.CallI64(mac_msg(),nsapp,mac_sel("activateIgnoringOtherApps:"),1);
     if(maximized){Ptr.CallVoid(mac_msg(),win,mac_sel("zoom:"),0);}
     Ptr.Free(attrs);
-    let font=mac_make_font("System",15.0);
-    let host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
+    const font=mac_make_font("System",15.0);
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:Ptr.Null(),context_f10:false,context_apps:false,
         region_uv:mac_gl_lib("glTexCoord2dv"),project:mac_gl_lib("glVertex4dv"),tint:mac_gl_lib("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,
         view:view,captured:false};
-    let rs=Ptr.CallPtr(mac_gl_lib("glGetString"),7937);
+    const rs=Ptr.CallPtr(mac_gl_lib("glGetString"),7937);
     if(!Ptr.IsNull(rs)){host.renderer=Ptr.ReadCstr(rs);}
     Io.Println("wang-gui OpenGL: "+host.renderer);
     mac_pool_pop(pool);
@@ -1646,7 +1646,7 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
 }
 
 fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool)->Host{
-    let surface=metal.open(title,w,h);
+    const surface=metal.open(title,w,h);
     if(!metal.valid(surface) || Ptr.IsNull(surface.win)){
         metal.close(surface);
         fail("Metal GUI window could not create its device or drawable");
@@ -1664,15 +1664,15 @@ fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool)->Host{
 }
 
 fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool)->Host{
-    let surface=dx.open(title,w,h);
+    const surface=dx.open(title,w,h);
     if(!dx.valid(surface) || Ptr.IsNull(surface.win)){
         dx.close(surface);
         fail("Direct3D 12 GUI window could not create its device or swap chain");
     }
     if(maximized){Ptr.CallI32(u("ShowWindow"),surface.win,3);}
-    let tdc=Ptr.CallPtr(g("CreateCompatibleDC"),0);
-    let face=wide("Microsoft YaHei UI");
-    let font=Ptr.CallPtr(g("CreateFontW"),-15,0,0,0,400,0,0,0,1,0,0,4,0,face);
+    const tdc=Ptr.CallPtr(g("CreateCompatibleDC"),0);
+    const face=wide("Microsoft YaHei UI");
+    const font=Ptr.CallPtr(g("CreateFontW"),-15,0,0,0,400,0,0,0,1,0,0,4,0,face);
     Ptr.Free(face);
     if(Ptr.IsNull(tdc) || Ptr.IsNull(font) || Ptr.IsNull(Ptr.CallPtr(g("SelectObject"),tdc,font))){
         if(!Ptr.IsNull(tdc)){Ptr.CallI32(g("DeleteDC"),tdc);}
@@ -1693,9 +1693,9 @@ fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool)->Host{
 
 fn mac_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
     if(win.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
-    let pool=mac_pool_push();
-    let sh=mac_screen_height();
-    let yb=sh-(y as float64)-(h as float64);
+    const pool=mac_pool_push();
+    const sh=mac_screen_height();
+    const yb=sh-(y as float64)-(h as float64);
     Ptr.CallVoid(mac_msg(),win.hwnd,mac_sel("setFrame:display:"),x as float64,yb,w as float64,h as float64,1);
     mac_pool_pop(pool);
     win.changed=true;
@@ -1704,10 +1704,10 @@ fn mac_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
 
 fn mac_screen_point(win:Host,x:int64,y:int64)->bool{
     if(win.closed){return false;}
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     var ok=false;
-    let buf=Ptr.Alloc(32);
-    let wy=(win.height as float64)-(y as float64);
+    const buf=Ptr.Alloc(32);
+    const wy=(win.height as float64)-(y as float64);
     if(mac_invoke_point(win.hwnd,mac_sel("convertPointToScreen:"),true,x as float64,wy,buf)){
         Ptr.StoreI32(win.rect,Ptr.LoadF64(buf) as int64);
         Ptr.StoreI32(Ptr.Add(win.rect,4),Ptr.LoadF64(Ptr.Add(buf,8)) as int64);
@@ -1719,14 +1719,14 @@ fn mac_screen_point(win:Host,x:int64,y:int64)->bool{
 }
 fn mac_over_window(win:Host,sx:int64,sy:int64)->bool{
     if(win.closed){return false;}
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     var ok=false;
-    let number=Ptr.CallI64(mac_msg(),mac_class("NSWindow"),mac_sel("windowNumberAtPoint:belowWindowWithWindowNumber:"),sx as float64,sy as float64,0);
+    const number=Ptr.CallI64(mac_msg(),mac_class("NSWindow"),mac_sel("windowNumberAtPoint:belowWindowWithWindowNumber:"),sx as float64,sy as float64,0);
     if(number==mac_window_number(win)){
-        let buf=Ptr.Alloc(32);
+        const buf=Ptr.Alloc(32);
         if(mac_invoke_point(win.hwnd,mac_sel("convertPointFromScreen:"),true,sx as float64,sy as float64,buf)){
             Ptr.StoreI32(win.rect,Ptr.LoadF64(buf) as int64);
-            let cy=(win.height as float64)-Ptr.LoadF64(Ptr.Add(buf,8));
+            const cy=(win.height as float64)-Ptr.LoadF64(Ptr.Add(buf,8));
             Ptr.StoreI32(Ptr.Add(win.rect,4),cy as int64);
             ok=true;
         }
@@ -1737,13 +1737,13 @@ fn mac_over_window(win:Host,sx:int64,sy:int64)->bool{
 }
 
 fn mac_resize_cursor(win:Host,hint:int64){
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     var name="arrowCursor";
     var valid=true;
     if(hint==1){name="resizeLeftRightCursor";}
     else if(hint==2){name="resizeUpDownCursor";}
     else{valid=false;}
-    let cursor=Ptr.CallPtr(mac_msg(),mac_class("NSCursor"),mac_sel(name));
+    const cursor=Ptr.CallPtr(mac_msg(),mac_class("NSCursor"),mac_sel(name));
     if(!Ptr.IsNull(cursor)){
         Ptr.CallVoid(mac_msg(),cursor,mac_sel("set"));
         if(valid){win.resize_cursor=cursor;}else{win.resize_cursor=Ptr.Null();}
@@ -1779,23 +1779,23 @@ fn mac_keycode(code:int64)->int64{
 }
 
 fn mac_modifier_flags()->int64{
-    let pool=mac_pool_push();
-    let flags=Ptr.CallI64(mac_msg(),mac_class("NSEvent"),mac_sel("modifierFlags"));
+    const pool=mac_pool_push();
+    const flags=Ptr.CallI64(mac_msg(),mac_class("NSEvent"),mac_sel("modifierFlags"));
     mac_pool_pop(pool);
     return flags;
 }
 fn mac_mod_down(flags:int64,bit:int64)->bool{return (flags/bit)%2==1;}
 
 fn mac_event_coords(win:Host,ev:ptr)->bool{
-    let buf=Ptr.Alloc(32);
+    const buf=Ptr.Alloc(32);
     if(!mac_invoke_point(ev,mac_sel("locationInWindow"),false,0.0,0.0,buf)){
         Ptr.Free(buf);return false;
     }
-    let lx=Ptr.LoadF64(buf);
-    let ly=Ptr.LoadF64(Ptr.Add(buf,8));
+    const lx=Ptr.LoadF64(buf);
+    const ly=Ptr.LoadF64(Ptr.Add(buf,8));
     Ptr.Free(buf);
-    let x=Math.Floor(lx) as int64;
-    let y=Math.Floor((win.height as float64)-ly) as int64;
+    const x=Math.Floor(lx) as int64;
+    const y=Math.Floor((win.height as float64)-ly) as int64;
     win.x=x;win.y=y;
     return true;
 }
@@ -1803,32 +1803,32 @@ fn mac_event_coords(win:Host,ev:ptr)->bool{
 fn mac_poll(win:Host,letter:int64){
     if(win.closed){return;}
     win.code=0;win.hover=false;win.wheel=0;win.input="";
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     // Update client size from the content view frame.
-    let rect=Ptr.Alloc(32);
+    const rect=Ptr.Alloc(32);
     if(mac_view_rect(win.view,rect)){
-        let rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
-        let rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
+        const rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
+        const rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
         if(rw>0 && rh>0 && (rw!=win.width || rh!=win.height)){
             win.width=rw;win.height=rh;win.changed=true;
         }
     }
     Ptr.Free(rect);
     if(!mac_is_visible(win)){win.closed=true;mac_pool_pop(pool);return;}
-    let number=mac_window_number(win);
-    let mode=Ptr.LoadPtr(mac_appkit("NSDefaultRunLoopMode"));
-    let past=Ptr.CallPtr(mac_msg(),mac_class("NSDate"),mac_sel("distantPast"));
-    let next=mac_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
+    const number=mac_window_number(win);
+    const mode=Ptr.LoadPtr(mac_appkit("NSDefaultRunLoopMode"));
+    const past=Ptr.CallPtr(mac_msg(),mac_class("NSDate"),mac_sel("distantPast"));
+    const next=mac_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
     var guard:int32=0;
     while(guard<64){
         guard+=1;
-        let ev=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication")),next,-1,past,mode,1);
+        const ev=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication")),next,-1,past,mode,1);
         if(Ptr.IsNull(ev)){break;}
-        let kind=Ptr.CallI64(mac_msg(),ev,mac_sel("type"));
-        let evwin=Ptr.CallI64(mac_msg(),ev,mac_sel("windowNumber"));
-        let mine=evwin==number;
+        const kind=Ptr.CallI64(mac_msg(),ev,mac_sel("type"));
+        const evwin=Ptr.CallI64(mac_msg(),ev,mac_sel("windowNumber"));
+        const mine=evwin==number;
         if(!mine && evwin!=0){continue;}
-        let flags=Ptr.CallI64(mac_msg(),ev,mac_sel("modifierFlags"));
+        const flags=Ptr.CallI64(mac_msg(),ev,mac_sel("modifierFlags"));
         win.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
         // Mouse events: down=1 up=2 rightDown=3 rightUp=4 moved=5 dragged=6/7 otherDown=25 otherUp=26 wheel=22
         if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7 || kind==25 || kind==26){
@@ -1862,13 +1862,13 @@ fn mac_poll(win:Host,letter:int64){
             continue;
         }
         if(kind==10 || kind==11){ // keyDown / keyUp
-            let kc=Ptr.CallI64(mac_msg(),ev,mac_sel("keyCode"));
-            let vk=mac_keycode(kc);
-            let chars=mac_utf8_ptr(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")));
+            const kc=Ptr.CallI64(mac_msg(),ev,mac_sel("keyCode"));
+            const vk=mac_keycode(kc);
+            const chars=mac_utf8_ptr(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")));
             if(kind==10){
                 win.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
-                let shift=mac_mod_down(flags,131072);
-                let alt=mac_mod_down(flags,524288);
+                const shift=mac_mod_down(flags,131072);
+                const alt=mac_mod_down(flags,524288);
                 if((vk==121 || vk==93) && shift && !alt){
                     win.ctrl=false;win.code=vk;
                     if(vk==121){win.context_f10=true;}else{win.context_apps=true;}
@@ -1880,8 +1880,8 @@ fn mac_poll(win:Host,letter:int64){
                 if(!Ptr.IsNull(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")))){
                     // printable text (skip control characters except Enter/Tab handled as keys)
                     if(chars!=""){
-                        let bs=chars.AsBytes();
-                        let code=bs.Get(0) as int64;
+                        const bs=chars.AsBytes();
+                        const code=bs.Get(0) as int64;
                         if(code>=32){win.input=chars;}
                     }
                 }
@@ -1901,58 +1901,58 @@ fn mac_poll(win:Host,letter:int64){
 
 fn mac_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
     flush(win);
-    let pool=mac_pool_push();
-    let h:int64=24;
-    let stride=w*4;
-    let buf=Ptr.Alloc(w*h*4+4);
-    let cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
-    let ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,stride,cs,1);
+    const pool=mac_pool_push();
+    const h:int64=24;
+    const stride=w*4;
+    const buf=Ptr.Alloc(w*h*4+4);
+    const cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
+    const ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,stride,cs,1);
     if(Ptr.IsNull(ctx)){fail("Glyph texture allocation failed");}
     var font=win.font;
     if(Ptr.IsNull(font)){font=mac_make_font(win.typeface,15.0);win.font=font;}
-    let cstr=Ptr.ToCstr(s);
-    let cfstr=Ptr.CallPtr(mac_corefoundation("CFStringCreateWithCString"),0,cstr,134217984);
+    const cstr=Ptr.ToCstr(s);
+    const cfstr=Ptr.CallPtr(mac_corefoundation("CFStringCreateWithCString"),0,cstr,134217984);
     Ptr.Free(cstr);
-    let key=Ptr.LoadPtr(mac_coretext("kCTFontAttributeName"));
-    let keys=Ptr.Alloc(8);Ptr.StorePtr(keys,key);
-    let vals=Ptr.Alloc(8);Ptr.StorePtr(vals,font);
-    let attrs=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,keys,vals,1,0,0);
+    const key=Ptr.LoadPtr(mac_coretext("kCTFontAttributeName"));
+    const keys=Ptr.Alloc(8);Ptr.StorePtr(keys,key);
+    const vals=Ptr.Alloc(8);Ptr.StorePtr(vals,font);
+    const attrs=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,keys,vals,1,0,0);
     Ptr.Free(keys);Ptr.Free(vals);
-    let astr=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,cfstr,attrs);
-    let line=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),astr);
-    let ascp=Ptr.Alloc(8);let descp=Ptr.Alloc(8);
-    let tw=Ptr.CallF64(mac_coretext("CTLineGetTypographicBounds"),line,ascp,descp,0);
-    let asc=Ptr.LoadF64(ascp);let desc=Ptr.LoadF64(descp);
+    const astr=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,cfstr,attrs);
+    const line=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),astr);
+    const ascp=Ptr.Alloc(8);const descp=Ptr.Alloc(8);
+    const tw=Ptr.CallF64(mac_coretext("CTLineGetTypographicBounds"),line,ascp,descp,0);
+    const asc=Ptr.LoadF64(ascp);const desc=Ptr.LoadF64(descp);
     Ptr.Free(ascp);Ptr.Free(descp);
     // Truncate with an ellipsis token when the line exceeds the texture width.
     var drawLine=line;
     var tempToken=Ptr.Null();
     var tempTrunc=Ptr.Null();
     if(tw>(w as float64)-8.0 && w>12){
-        let dot=mac_str("…");
-        let k2=Ptr.Alloc(8);Ptr.StorePtr(k2,key);
-        let v2=Ptr.Alloc(8);Ptr.StorePtr(v2,font);
-        let d2=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,k2,v2,1,0,0);
-        let a2=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,dot,d2);
-        let tl=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),a2);
-        let tr=Ptr.CallPtr(mac_coretext("CTLineCreateTruncatedLine"),line,(w as float64)-8.0,2,tl);
+        const dot=mac_str("…");
+        const k2=Ptr.Alloc(8);Ptr.StorePtr(k2,key);
+        const v2=Ptr.Alloc(8);Ptr.StorePtr(v2,font);
+        const d2=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,k2,v2,1,0,0);
+        const a2=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,dot,d2);
+        const tl=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),a2);
+        const tr=Ptr.CallPtr(mac_coretext("CTLineCreateTruncatedLine"),line,(w as float64)-8.0,2,tl);
         if(!Ptr.IsNull(tr)){tempTrunc=tr;tempToken=tl;drawLine=tr;}
         Ptr.Free(k2);Ptr.Free(v2);
         Ptr.CallVoid(mac_corefoundation("CFRelease"),d2);
         Ptr.CallVoid(mac_corefoundation("CFRelease"),a2);
     }
-    let baseline=((h as float64)-asc+desc)/2.0;
+    const baseline=((h as float64)-asc+desc)/2.0;
     Ptr.CallVoid(mac_coregraphics("CGContextSetTextPosition"),ctx,4.0,baseline);
     Ptr.CallVoid(mac_coregraphics("CGContextClipToRect"),ctx,0.0,0.0,w as float64,h as float64);
     Ptr.CallVoid(mac_coretext("CTLineDraw"),drawLine,ctx);
     // CoreText rendered coverage in the alpha channel. Compose fg/bg colors.
-    let fr=fg/65536;let fgc=fg/256%256;let fb=fg%256;
-    let br=bg/65536;let bgc=bg/256%256;let bb=bg%256;
+    const fr=fg/65536;const fgc=fg/256%256;const fb=fg%256;
+    const br=bg/65536;const bgc=bg/256%256;const bb=bg%256;
     var i:int64=0;
-    let count=w*h;
+    const count=w*h;
     while(i<count){
-        let p=Ptr.Add(buf,i*4);
-        let a=Ptr.LoadU8(Ptr.Add(p,3));
+        const p=Ptr.Add(buf,i*4);
+        const a=Ptr.LoadU8(Ptr.Add(p,3));
         var r=br;var gc=bgc;var b=bb;
         if(a>0){
             r=(fr*a+br*(255-a))/255;
@@ -1962,7 +1962,7 @@ fn mac_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
         Ptr.StoreI32(p,r+gc*256+b*65536+0xff000000);
         i+=1;
     }
-    let img=upload(buf,w,h);
+    const img=upload(buf,w,h);
     Ptr.CallVoid(mac_coretext("CGContextRelease"),ctx);
     Ptr.CallVoid(mac_coregraphics("CGColorSpaceRelease"),cs);
     Ptr.CallVoid(mac_corefoundation("CFRelease"),line);
@@ -1977,20 +1977,20 @@ fn mac_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
 }
 
 fn mac_png(path:string)->Image{
-    let pool=mac_pool_push();
-    let c=Ptr.ToCstr(path);
-    let provider=Ptr.CallPtr(mac_coregraphics("CGDataProviderCreateWithFilename"),c);
+    const pool=mac_pool_push();
+    const c=Ptr.ToCstr(path);
+    const provider=Ptr.CallPtr(mac_coregraphics("CGDataProviderCreateWithFilename"),c);
     Ptr.Free(c);
     if(Ptr.IsNull(provider)){mac_pool_pop(pool);return empty();}
-    let src=Ptr.CallPtr(mac_coregraphics("CGImageCreateWithPNGDataProvider"),provider,0,1,0);
+    const src=Ptr.CallPtr(mac_coregraphics("CGImageCreateWithPNGDataProvider"),provider,0,1,0);
     var img=empty();
     if(!Ptr.IsNull(src)){
-        let w=Ptr.CallI64(mac_coregraphics("CGImageGetWidth"),src);
-        let h=Ptr.CallI64(mac_coregraphics("CGImageGetHeight"),src);
+        const w=Ptr.CallI64(mac_coregraphics("CGImageGetWidth"),src);
+        const h=Ptr.CallI64(mac_coregraphics("CGImageGetHeight"),src);
         if(w>0 && h>0 && w<=8192 && h<=8192 && w*h<=16777216){
-            let buf=Ptr.Alloc(w*h*4+4);
-            let cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
-            let ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,w*4,cs,1);
+            const buf=Ptr.Alloc(w*h*4+4);
+            const cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
+            const ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,w*4,cs,1);
             if(!Ptr.IsNull(ctx)){
                 Ptr.CallVoid(mac_coregraphics("CGContextDrawImage"),ctx,0.0,0.0,w as float64,h as float64,src);
                 img=upload(buf,w,h);
@@ -2008,9 +2008,9 @@ fn mac_png(path:string)->Image{
 
 fn mac_capture(win:Host,file:string)->bool{
     flush(win);
-    let size=win.width*win.height*4;
+    const size=win.width*win.height*4;
     if(size<=0 || size>134217728){return false;}
-    let buf=Ptr.Alloc(size+54);
+    const buf=Ptr.Alloc(size+54);
     Ptr.StoreI32(buf,19778);
     Ptr.StoreI32(Ptr.Add(buf,2),size+54);
     Ptr.StoreI32(Ptr.Add(buf,10),54);
@@ -2020,13 +2020,13 @@ fn mac_capture(win:Host,file:string)->bool{
     Ptr.StoreI32(Ptr.Add(buf,26),2097153);
     Ptr.StoreI32(Ptr.Add(buf,34),size);
     Ptr.CallVoid(mac_gl_lib("glReadPixels"),0,0,win.width,win.height,32993,5121,Ptr.Add(buf,54));
-    let cpath=Ptr.ToCstr(file);
-    let cmode=Ptr.ToCstr("wb");
-    let fp=Ptr.CallPtr(mac_system("fopen"),cpath,cmode);
+    const cpath=Ptr.ToCstr(file);
+    const cmode=Ptr.ToCstr("wb");
+    const fp=Ptr.CallPtr(mac_system("fopen"),cpath,cmode);
     Ptr.Free(cpath);Ptr.Free(cmode);
     var ok=false;
     if(!Ptr.IsNull(fp)){
-        let wrote=Ptr.CallI64(mac_system("fwrite"),buf,1,size+54,fp);
+        const wrote=Ptr.CallI64(mac_system("fwrite"),buf,1,size+54,fp);
         Ptr.CallI32(mac_system("fclose"),fp);
         ok=wrote==size+54;
     }
@@ -2035,23 +2035,23 @@ fn mac_capture(win:Host,file:string)->bool{
 }
 
 fn mac_copy(text:string)->bool{
-    let pool=mac_pool_push();
-    let pb=Ptr.CallPtr(mac_msg(),mac_class("NSPasteboard"),mac_sel("generalPasteboard"));
-    let ns=mac_str(text);
-    let ctype=Ptr.LoadPtr(mac_appkit("NSPasteboardTypeString"));
+    const pool=mac_pool_push();
+    const pb=Ptr.CallPtr(mac_msg(),mac_class("NSPasteboard"),mac_sel("generalPasteboard"));
+    const ns=mac_str(text);
+    const ctype=Ptr.LoadPtr(mac_appkit("NSPasteboardTypeString"));
     Ptr.CallI64(mac_msg(),pb,mac_sel("clearContents"));
-    let ok=Ptr.CallI64(mac_msg(),pb,mac_sel("setString:forType:"),ns,ctype)!=0;
+    const ok=Ptr.CallI64(mac_msg(),pb,mac_sel("setString:forType:"),ns,ctype)!=0;
     mac_pool_pop(pool);
     return ok;
 }
 fn mac_paste()->string{
-    let pool=mac_pool_push();
-    let pb=Ptr.CallPtr(mac_msg(),mac_class("NSPasteboard"),mac_sel("generalPasteboard"));
-    let ctype=Ptr.LoadPtr(mac_appkit("NSPasteboardTypeString"));
-    let ns=Ptr.CallPtr(mac_msg(),pb,mac_sel("stringForType:"),ctype);
+    const pool=mac_pool_push();
+    const pb=Ptr.CallPtr(mac_msg(),mac_class("NSPasteboard"),mac_sel("generalPasteboard"));
+    const ctype=Ptr.LoadPtr(mac_appkit("NSPasteboardTypeString"));
+    const ns=Ptr.CallPtr(mac_msg(),pb,mac_sel("stringForType:"),ctype);
     var text="";
     if(!Ptr.IsNull(ns)){
-        let c=Ptr.CallPtr(mac_msg(),ns,mac_sel("UTF8String"));
+        const c=Ptr.CallPtr(mac_msg(),ns,mac_sel("UTF8String"));
         if(!Ptr.IsNull(c)){text=Ptr.ReadCstr(c);}
     }
     mac_pool_pop(pool);
@@ -2061,7 +2061,7 @@ fn mac_paste()->string{
 fn mac_close(host:Host){
     if(Ptr.IsNull(host.rc)){return;}
     host.captured=false;
-    let pool=mac_pool_push();
+    const pool=mac_pool_push();
     if(!Ptr.IsNull(host.font)){Ptr.CallVoid(mac_corefoundation("CFRelease"),host.font);}
     if(mac_context_current()==host.rc){
         Ptr.CallVoid(mac_msg(),mac_class("NSOpenGLContext"),mac_sel("clearCurrentContext"));
@@ -2110,18 +2110,18 @@ fn linux_mask_value(px:int64,mask:int64)->int64{
 
 fn linux_cstr_from(src:ptr,n:int64)->string{
     if(Ptr.IsNull(src) || n<=0){return "";}
-    let out=Ptr.Alloc(n+8);
+    const out=Ptr.Alloc(n+8);
     var i:int64=0;
     while(i+4<=n){
-        let b0=Ptr.LoadU8(Ptr.Add(src,i)) as int64;
-        let b1=Ptr.LoadU8(Ptr.Add(src,i+1)) as int64;
-        let b2=Ptr.LoadU8(Ptr.Add(src,i+2)) as int64;
-        let b3=Ptr.LoadU8(Ptr.Add(src,i+3)) as int64;
+        const b0=Ptr.LoadU8(Ptr.Add(src,i)) as int64;
+        const b1=Ptr.LoadU8(Ptr.Add(src,i+1)) as int64;
+        const b2=Ptr.LoadU8(Ptr.Add(src,i+2)) as int64;
+        const b3=Ptr.LoadU8(Ptr.Add(src,i+3)) as int64;
         Ptr.StoreI32(Ptr.Add(out,i),b0+b1*256+b2*65536+b3*16777216-2147483648-2147483648);
         i+=4;
     }
     if(i<n){
-        let rem=n-i;
+        const rem=n-i;
         var b0:int64=0;var b1:int64=0;var b2:int64=0;var b3:int64=0;
         if(rem>0){b0=Ptr.LoadU8(Ptr.Add(src,i)) as int64;}
         if(rem>1){b1=Ptr.LoadU8(Ptr.Add(src,i+1)) as int64;}
@@ -2129,7 +2129,7 @@ fn linux_cstr_from(src:ptr,n:int64)->string{
         Ptr.StoreI32(Ptr.Add(out,i),b0+b1*256+b2*65536-2147483648-2147483648);
     }
     Ptr.StoreI32(Ptr.Add(out,n),0);
-    let s=Ptr.ReadCstr(out);
+    const s=Ptr.ReadCstr(out);
     Ptr.Free(out);
     return s;
 }
@@ -2137,14 +2137,14 @@ fn linux_cstr_from(src:ptr,n:int64)->string{
 fn linux_font_path(family:string)->string{
     var name="NotoSansSC-Regular.ttf";
     if(family=="BlackEngine Serif" || family=="Noto Serif SC"){name="NotoSerifSC-Regular.ttf";}
-    let buf=Ptr.Alloc(8192);
+    const buf=Ptr.Alloc(8192);
     var exeRoot="";
-    let exe=Ptr.ToCstr("/proc/self/exe");
+    const exe=Ptr.ToCstr("/proc/self/exe");
     Ptr.StoreI32(buf,0);
-    let n=Ptr.CallI64(libc("readlink"),exe,buf,8190);
+    const n=Ptr.CallI64(libc("readlink"),exe,buf,8190);
     Ptr.Free(exe);
     if(n>0){
-        let full=Ptr.ReadCstr(buf);
+        const full=Ptr.ReadCstr(buf);
         var i:int32=full.Len()-1;
         while(i>=0){
             if(full.Substr(i,1)=="/"){exeRoot=full.Substr(0,i);break;}
@@ -2155,22 +2155,22 @@ fn linux_font_path(family:string)->string{
     Ptr.StoreI32(buf,0);
     if(!Ptr.IsNull(Ptr.CallPtr(libc("getcwd"),buf,8190))){cwd=Ptr.ReadCstr(buf);}
     Ptr.Free(buf);
-    let roots:List<string> = List.New();
+    const roots:List<string> = List.New();
     if(exeRoot!=""){roots.Push(exeRoot);}
     if(cwd!="" && cwd!=exeRoot){roots.Push(cwd);}
     var ri:int32=0;
     while(ri<roots.Len()){
-        let r=roots.Get(ri);
-        let subs:List<string> = List.New();
+        const r=roots.Get(ri);
+        const subs:List<string> = List.New();
         subs.Push(r+"/fonts/private/"+name);
         subs.Push(r+"/fonts/"+name);
         subs.Push(r+"/../../fonts/private/"+name);
         subs.Push(r+"/../../fonts/"+name);
         var j:int32=0;
         while(j<subs.Len()){
-            let path=subs.Get(j);
-            let c=Ptr.ToCstr(path);
-            let ok=Ptr.CallI32(libc("access"),c,0)==0;
+            const path=subs.Get(j);
+            const c=Ptr.ToCstr(path);
+            const ok=Ptr.CallI32(libc("access"),c,0)==0;
             Ptr.Free(c);
             if(ok){return path;}
             j+=1;
@@ -2181,24 +2181,24 @@ fn linux_font_path(family:string)->string{
 }
 
 fn linux_make_font(win:Host,family:string)->ptr{
-    let dpy=win.dc;
+    const dpy=win.dc;
     if(Ptr.IsNull(dpy)){return Ptr.Null();}
-    let path=linux_font_path(family);
+    const path=linux_font_path(family);
     if(path!=""){
-        let c=Ptr.ToCstr(path);
-        let cfg=Ptr.CallPtr(fc("FcConfigGetCurrent"));
+        const c=Ptr.ToCstr(path);
+        const cfg=Ptr.CallPtr(fc("FcConfigGetCurrent"));
         if(!Ptr.IsNull(cfg)){Ptr.CallI32(fc("FcConfigAppFontAddFile"),cfg,c);}
         Ptr.Free(c);
     }
     var face="sans-serif";
     if(family=="BlackEngine Sans" || family=="Noto Sans SC"){face="BlackEngine Sans"; if(path==""){face="Noto Sans SC";}}
     else if(family=="BlackEngine Serif" || family=="Noto Serif SC"){face="BlackEngine Serif"; if(path==""){face="Noto Serif SC";}}
-    let pattern=face+":pixelsize=15";
-    let p=Ptr.ToCstr(pattern);
+    const pattern=face+":pixelsize=15";
+    const p=Ptr.ToCstr(pattern);
     var font=Ptr.CallPtr(xft("XftFontOpenName"),dpy,linux_screen(win),p);
     Ptr.Free(p);
     if(Ptr.IsNull(font)){
-        let fallback=Ptr.ToCstr("sans-serif:pixelsize=15");
+        const fallback=Ptr.ToCstr("sans-serif:pixelsize=15");
         font=Ptr.CallPtr(xft("XftFontOpenName"),dpy,linux_screen(win),fallback);
         Ptr.Free(fallback);
     }
@@ -2206,9 +2206,9 @@ fn linux_make_font(win:Host,family:string)->ptr{
 }
 
 fn linux_typeface(win:Host,family:string)->bool{
-    let strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
     if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
-    let next=linux_make_font(win,family);
+    const next=linux_make_font(win,family);
     if(Ptr.IsNull(next)){return false;}
     if(!Ptr.IsNull(win.font)){Ptr.CallVoid(xft("XftFontClose"),win.dc,win.font);}
     win.font=next;
@@ -2219,11 +2219,11 @@ fn linux_typeface(win:Host,family:string)->bool{
 }
 
 fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
-    let dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
+    const dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
     if(Ptr.IsNull(dpy)){fail("X11 display unavailable");}
-    let screen=Ptr.CallI32(x11("XDefaultScreen"),dpy);
-    let root=Ptr.CallI64(x11("XDefaultRootWindow"),dpy);
-    let attribs=Ptr.Alloc(64);
+    const screen=Ptr.CallI32(x11("XDefaultScreen"),dpy);
+    const root=Ptr.CallI64(x11("XDefaultRootWindow"),dpy);
+    const attribs=Ptr.Alloc(64);
     Ptr.StoreI32(attribs,4);
     Ptr.StoreI32(Ptr.Add(attribs,4),5);
     Ptr.StoreI32(Ptr.Add(attribs,8),8);
@@ -2235,16 +2235,16 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI32(Ptr.Add(attribs,32),12);
     Ptr.StoreI32(Ptr.Add(attribs,36),24);
     Ptr.StoreI32(Ptr.Add(attribs,40),0);
-    let vi=Ptr.CallPtr(gl("glXChooseVisual"),dpy,screen,attribs);
+    const vi=Ptr.CallPtr(gl("glXChooseVisual"),dpy,screen,attribs);
     Ptr.Free(attribs);
     if(Ptr.IsNull(vi)){fail("No hardware OpenGL visual");}
-    let visual=Ptr.LoadPtr(vi);
-    let depth=Ptr.LoadI32(Ptr.Add(vi,20));
-    let rmask=Ptr.LoadI64(Ptr.Add(vi,32));
-    let gmask=Ptr.LoadI64(Ptr.Add(vi,40));
-    let bmask=Ptr.LoadI64(Ptr.Add(vi,48));
-    let cmap=Ptr.CallI64(x11("XCreateColormap"),dpy,root,visual,0);
-    let attrs=Ptr.Alloc(128);
+    const visual=Ptr.LoadPtr(vi);
+    const depth=Ptr.LoadI32(Ptr.Add(vi,20));
+    const rmask=Ptr.LoadI64(Ptr.Add(vi,32));
+    const gmask=Ptr.LoadI64(Ptr.Add(vi,40));
+    const bmask=Ptr.LoadI64(Ptr.Add(vi,48));
+    const cmap=Ptr.CallI64(x11("XCreateColormap"),dpy,root,visual,0);
+    const attrs=Ptr.Alloc(128);
     Ptr.StoreI64(attrs,0);
     Ptr.StoreI64(Ptr.Add(attrs,8),0);
     Ptr.StoreI64(Ptr.Add(attrs,16),0);
@@ -2252,26 +2252,26 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI64(Ptr.Add(attrs,72),164735); // Key/Button/Enter/Leave/Motion + Exposure + StructureNotify
     Ptr.StoreI64(Ptr.Add(attrs,80),0);
     Ptr.StoreI64(Ptr.Add(attrs,96),cmap);
-    let xwin=Ptr.CallI64(x11("XCreateWindow"),dpy,root,80,70,w,h,0,depth,1,visual,10250,attrs);
+    const xwin=Ptr.CallI64(x11("XCreateWindow"),dpy,root,80,70,w,h,0,depth,1,visual,10250,attrs);
     Ptr.Free(attrs);
     if(xwin==0){fail("XCreateWindow failed");}
-    let cap=Ptr.ToCstr(title);
+    const cap=Ptr.ToCstr(title);
     Ptr.CallI32(x11("XStoreName"),dpy,xwin,cap);
     Ptr.Free(cap);
-    let wmname=Ptr.ToCstr("WM_DELETE_WINDOW");
-    let atom=Ptr.CallI64(x11("XInternAtom"),dpy,wmname,0);
+    const wmname=Ptr.ToCstr("WM_DELETE_WINDOW");
+    const atom=Ptr.CallI64(x11("XInternAtom"),dpy,wmname,0);
     Ptr.Free(wmname);
-    let atomcell=Ptr.Alloc(16);
+    const atomcell=Ptr.Alloc(16);
     Ptr.StoreI64(atomcell,atom);
     Ptr.CallI32(x11("XSetWMProtocols"),dpy,xwin,atomcell,1);
     Ptr.Free(atomcell);
     Ptr.CallI32(x11("XMapWindow"),dpy,xwin);
     Ptr.CallI32(x11("XFlush"),dpy);
-    let ctx=Ptr.CallPtr(gl("glXCreateContext"),dpy,vi,0,1);
+    const ctx=Ptr.CallPtr(gl("glXCreateContext"),dpy,vi,0,1);
     Ptr.CallVoid(x11("XFree"),vi);
     if(Ptr.IsNull(ctx)){fail("GLX context unavailable");}
     if(Ptr.CallI32(gl("glXMakeCurrent"),dpy,xwin,ctx)==0){fail("GLX unavailable");}
-    let msg=Ptr.Alloc(128);
+    const msg=Ptr.Alloc(128);
     Ptr.StoreI64(msg,xwin);
     Ptr.StorePtr(Ptr.Add(msg,8),visual);
     Ptr.StoreI64(Ptr.Add(msg,16),cmap);
@@ -2282,9 +2282,9 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI64(Ptr.Add(msg,56),screen);
     Ptr.StoreI64(Ptr.Add(msg,64),atom);
     Ptr.StoreI64(Ptr.Add(msg,72),root);
-    let host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
     Ptr.StoreI64(host.resize_cursor,0);
-    let rs=Ptr.CallPtr(gl("glGetString"),7937);
+    const rs=Ptr.CallPtr(gl("glGetString"),7937);
     if(!Ptr.IsNull(rs)){host.renderer=Ptr.ReadCstr(rs);}
     Io.Println("wang-gui OpenGL: "+host.renderer);
     host.font=linux_make_font(host,"System");
@@ -2309,7 +2309,7 @@ fn linux_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
 
 fn linux_capture_pointer(win:Host)->bool{
     if(win.closed){return false;}
-    let ok=Ptr.CallI32(x11("XGrabPointer"),win.dc,linux_xwin(win),1,76,1,1,0,0,0);
+    const ok=Ptr.CallI32(x11("XGrabPointer"),win.dc,linux_xwin(win),1,76,1,1,0,0,0);
     if(ok==0){win.captured=true;win.drag_samples=true;}
     return ok==0;
 }
@@ -2322,8 +2322,8 @@ fn linux_release_pointer(win:Host){
 
 fn linux_screen_point(win:Host,x:int64,y:int64)->bool{
     if(win.closed){return false;}
-    let out=Ptr.Alloc(16);
-    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_xwin(win),linux_rootwin(win),x,y,out,Ptr.Add(out,4),Ptr.Add(out,8));
+    const out=Ptr.Alloc(16);
+    const ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_xwin(win),linux_rootwin(win),x,y,out,Ptr.Add(out,4),Ptr.Add(out,8));
     if(ok!=0){
         Ptr.StoreI32(win.rect,Ptr.LoadI32(out));
         Ptr.StoreI32(Ptr.Add(win.rect,4),Ptr.LoadI32(Ptr.Add(out,4)));
@@ -2334,13 +2334,13 @@ fn linux_screen_point(win:Host,x:int64,y:int64)->bool{
 
 fn linux_over_window(win:Host,sx:int64,sy:int64)->bool{
     if(win.closed){return false;}
-    let out=Ptr.Alloc(16);
-    let ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_rootwin(win),linux_xwin(win),sx,sy,out,Ptr.Add(out,4),Ptr.Add(out,8));
+    const out=Ptr.Alloc(16);
+    const ok=Ptr.CallI32(x11("XTranslateCoordinates"),win.dc,linux_rootwin(win),linux_xwin(win),sx,sy,out,Ptr.Add(out,4),Ptr.Add(out,8));
     var inside=false;
     if(ok!=0){
-        let lx=Ptr.LoadI32(out);
-        let ly=Ptr.LoadI32(Ptr.Add(out,4));
-        let child=Ptr.LoadPtr(Ptr.Add(out,8));
+        const lx=Ptr.LoadI32(out);
+        const ly=Ptr.LoadI32(Ptr.Add(out,4));
+        const child=Ptr.LoadPtr(Ptr.Add(out,8));
         inside=lx>=0 && ly>=0 && lx<win.width && ly<win.height && Ptr.IsNull(child);
     }
     Ptr.Free(out);
@@ -2348,14 +2348,14 @@ fn linux_over_window(win:Host,sx:int64,sy:int64)->bool{
 }
 
 fn linux_resize_cursor(win:Host,hint:int64){
-    let dpy=win.dc;
+    const dpy=win.dc;
     var code:int64=68;
     if(hint==1){code=108;}else if(hint==2){code=116;}
-    let cursor=Ptr.CallI64(x11("XCreateFontCursor"),dpy,code);
+    const cursor=Ptr.CallI64(x11("XCreateFontCursor"),dpy,code);
     if(cursor==0){return;}
-    let cell=win.resize_cursor;
+    const cell=win.resize_cursor;
     if(!Ptr.IsNull(cell)){
-        let old=Ptr.LoadI64(cell);
+        const old=Ptr.LoadI64(cell);
         if(old!=0){Ptr.CallI32(x11("XFreeCursor"),dpy,old);}
         Ptr.StoreI64(cell,cursor);
     }
@@ -2400,17 +2400,17 @@ fn linux_keysym_vk(ks:int64)->int64{
 fn linux_poll(win:Host,letter:int64){
     if(win.closed){return;}
     win.code=0;win.hover=false;win.wheel=0;win.input="";
-    let dpy=win.dc;
+    const dpy=win.dc;
     if(Ptr.IsNull(dpy)){win.closed=true;return;}
-    let xwin=linux_xwin(win);
-    let ev=Ptr.Alloc(256);
+    const xwin=linux_xwin(win);
+    const ev=Ptr.Alloc(256);
     var guard:int32=0;
     while(Ptr.CallI32(x11("XPending"),dpy)>0 && guard<128){
         guard+=1;
         Ptr.CallI32(x11("XNextEvent"),dpy,ev);
-        let kind=Ptr.LoadI32(ev);
+        const kind=Ptr.LoadI32(ev);
         if(kind==33){
-            let data=Ptr.LoadI64(Ptr.Add(ev,56));
+            const data=Ptr.LoadI64(Ptr.Add(ev,56));
             if(data==linux_wmatom(win)){win.closed=true;break;}
             continue;
         }
@@ -2418,24 +2418,24 @@ fn linux_poll(win:Host,letter:int64){
             win.closed=true;break;
         }
         if(kind==22){
-            let nw=Ptr.LoadI32(Ptr.Add(ev,56));
-            let nh=Ptr.LoadI32(Ptr.Add(ev,60));
+            const nw=Ptr.LoadI32(Ptr.Add(ev,56));
+            const nh=Ptr.LoadI32(Ptr.Add(ev,60));
             if(nw>0 && nh>0 && (nw!=win.width || nh!=win.height)){win.width=nw;win.height=nh;win.changed=true;}
             continue;
         }
         if(kind==12){win.changed=true;continue;}
         if(kind==2 || kind==3){
-            let state=Ptr.LoadI32(Ptr.Add(ev,80));
-            let shift=state%2==1;
-            let ctrl=(state/4)%2==1;
-            let alt=(state/8)%2==1;
+            const state=Ptr.LoadI32(Ptr.Add(ev,80));
+            const shift=state%2==1;
+            const ctrl=(state/4)%2==1;
+            const alt=(state/8)%2==1;
             if(kind==3){
                 if(!shift){win.context_f10=false;}
                 continue;
             }
-            let keycode=Ptr.LoadI32(Ptr.Add(ev,84)) as int64;
-            let ks=Ptr.CallI64(x11("XKeycodeToKeysym"),dpy,keycode,0);
-            let vk=linux_keysym_vk(ks);
+            const keycode=Ptr.LoadI32(Ptr.Add(ev,84)) as int64;
+            const ks=Ptr.CallI64(x11("XKeycodeToKeysym"),dpy,keycode,0);
+            const vk=linux_keysym_vk(ks);
             win.ctrl=ctrl;
             if(vk==121 && shift && !alt){
                 win.ctrl=false;win.code=vk;win.context_f10=true;break;
@@ -2446,13 +2446,13 @@ fn linux_poll(win:Host,letter:int64){
             if(letter>=65 && letter<=90 && vk==letter && shift && alt && !ctrl){
                 win.ctrl=false;win.code=vk;break;
             }
-            let buf=Ptr.Alloc(128);
+            const buf=Ptr.Alloc(128);
             var i:int64=0;
             while(i<16){Ptr.StoreI64(Ptr.Add(buf,i*8),0);i+=1;}
-            let ksout=Ptr.Alloc(16);
-            let n=Ptr.CallI32(x11("XLookupString"),ev,buf,63,ksout,0);
+            const ksout=Ptr.Alloc(16);
+            const n=Ptr.CallI32(x11("XLookupString"),ev,buf,63,ksout,0);
             if(n>0){
-                let ch=Ptr.LoadU8(buf) as int64;
+                const ch=Ptr.LoadU8(buf) as int64;
                 if(ch>=32){win.input=Ptr.ReadCstr(buf);}
             }
             Ptr.Free(ksout);Ptr.Free(buf);
@@ -2460,22 +2460,22 @@ fn linux_poll(win:Host,letter:int64){
             if(win.input!=""){win.code=0;break;}
             continue;
         }
-        let ew=Ptr.LoadI64(Ptr.Add(ev,32));
+        const ew=Ptr.LoadI64(Ptr.Add(ev,32));
         if(ew!=xwin){continue;}
         if(kind==6){
-            let x=Ptr.LoadI32(Ptr.Add(ev,64));
-            let y=Ptr.LoadI32(Ptr.Add(ev,68));
-            let state=Ptr.LoadI32(Ptr.Add(ev,80));
+            const x=Ptr.LoadI32(Ptr.Add(ev,64));
+            const y=Ptr.LoadI32(Ptr.Add(ev,68));
+            const state=Ptr.LoadI32(Ptr.Add(ev,80));
             win.ctrl=(state/4)%2==1;
             if(win.drag_samples){win.x=x;win.y=y;win.code=512;break;}
             if(win.track_hover){win.hover=true;win.hover_x=x;win.hover_y=y;}
             continue;
         }
         if(kind==4 || kind==5){
-            let x=Ptr.LoadI32(Ptr.Add(ev,64));
-            let y=Ptr.LoadI32(Ptr.Add(ev,68));
-            let state=Ptr.LoadI32(Ptr.Add(ev,80));
-            let button=Ptr.LoadI32(Ptr.Add(ev,84));
+            const x=Ptr.LoadI32(Ptr.Add(ev,64));
+            const y=Ptr.LoadI32(Ptr.Add(ev,68));
+            const state=Ptr.LoadI32(Ptr.Add(ev,80));
+            const button=Ptr.LoadI32(Ptr.Add(ev,84));
             win.ctrl=(state/4)%2==1;
             if(button==4 || button==5){
                 if(kind==4){
@@ -2503,20 +2503,20 @@ fn linux_poll(win:Host,letter:int64){
 }
 
 fn linux_color_cell(cell:ptr,rgb:int64){
-    let r=(rgb/65536%256) as int64;
-    let gc=(rgb/256%256) as int64;
-    let b=(rgb%256) as int64;
-    let r16=r*257;
-    let g16=gc*257;
-    let b16=b*257;
+    const r=(rgb/65536%256) as int64;
+    const gc=(rgb/256%256) as int64;
+    const b=(rgb%256) as int64;
+    const r16=r*257;
+    const g16=gc*257;
+    const b16=b*257;
     Ptr.StoreI32(cell, (r16+g16*65536) as int32);
     Ptr.StoreI32(Ptr.Add(cell,4), (b16+65535*65536) as int32);
 }
 
 fn linux_text_width(dpy:ptr,font:ptr,s:string)->int64{
-    let c=Ptr.ToCstr(s);
-    let n=s.AsBytes().Len();
-    let info=Ptr.Alloc(16);
+    const c=Ptr.ToCstr(s);
+    const n=s.AsBytes().Len();
+    const info=Ptr.Alloc(16);
     Ptr.StoreI64(info,0);Ptr.StoreI64(Ptr.Add(info,8),0);
     Ptr.CallVoid(xft("XftTextExtentsUtf8"),dpy,font,c,n as int32,info);
     var xoff=Ptr.LoadU8(Ptr.Add(info,8)) as int64;
@@ -2529,20 +2529,20 @@ fn linux_text_width(dpy:ptr,font:ptr,s:string)->int64{
 
 fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
     flush(win);
-    let dpy=win.dc;
-    let h:int64=24;
+    const dpy=win.dc;
+    const h:int64=24;
     if(Ptr.IsNull(win.font)){win.font=linux_make_font(win,win.typeface);}
     if(Ptr.IsNull(win.font)){fail("Glyph font unavailable");}
     if(w<=0){return empty();}
-    let visual=linux_visual(win);
-    let cmap=linux_colormap(win);
-    let depth=linux_depth(win);
-    let pix=Ptr.CallI64(x11("XCreatePixmap"),dpy,linux_xwin(win),w,h,depth);
+    const visual=linux_visual(win);
+    const cmap=linux_colormap(win);
+    const depth=linux_depth(win);
+    const pix=Ptr.CallI64(x11("XCreatePixmap"),dpy,linux_xwin(win),w,h,depth);
     if(pix==0){fail("Glyph texture allocation failed");}
-    let draw=Ptr.CallPtr(xft("XftDrawCreate"),dpy,pix,visual,cmap);
-    let rcell=Ptr.Alloc(8);
-    let fgcol=Ptr.Alloc(32);
-    let bgcol=Ptr.Alloc(32);
+    const draw=Ptr.CallPtr(xft("XftDrawCreate"),dpy,pix,visual,cmap);
+    const rcell=Ptr.Alloc(8);
+    const fgcol=Ptr.Alloc(32);
+    const bgcol=Ptr.Alloc(32);
     Ptr.StoreI64(fgcol,0);Ptr.StoreI64(Ptr.Add(fgcol,8),0);Ptr.StoreI64(Ptr.Add(fgcol,16),0);Ptr.StoreI64(Ptr.Add(fgcol,24),0);
     Ptr.StoreI64(bgcol,0);Ptr.StoreI64(Ptr.Add(bgcol,8),0);Ptr.StoreI64(Ptr.Add(bgcol,16),0);Ptr.StoreI64(Ptr.Add(bgcol,24),0);
     linux_color_cell(rcell,fg);
@@ -2555,45 +2555,45 @@ fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
         text="…";
         var n=s.Len()-1;
         while(n>=1){
-            let cand=s.Substr(0,n)+"…";
+            const cand=s.Substr(0,n)+"…";
             if(linux_text_width(dpy,win.font,cand)<=w-8){text=cand;break;}
             n-=1;
         }
     }
-    let asc=Ptr.LoadI32(win.font) as int64;
-    let desc=Ptr.LoadI32(Ptr.Add(win.font,4)) as int64;
-    let baseline=(h+asc-desc)/2;
-    let c=Ptr.ToCstr(text);
-    let nbytes=text.AsBytes().Len() as int32;
+    const asc=Ptr.LoadI32(win.font) as int64;
+    const desc=Ptr.LoadI32(Ptr.Add(win.font,4)) as int64;
+    const baseline=(h+asc-desc)/2;
+    const c=Ptr.ToCstr(text);
+    const nbytes=text.AsBytes().Len() as int32;
     Ptr.CallVoid(xft("XftDrawStringUtf8"),draw,fgcol,win.font,4,baseline as int32,c,nbytes);
     Ptr.Free(c);
     Ptr.CallI32(x11("XFlush"),dpy);
-    let image=Ptr.CallPtr(x11("XGetImage"),dpy,pix,0,0,w,h,-1,2);
-    let buf=Ptr.Alloc(w*h*4+4);
+    const image=Ptr.CallPtr(x11("XGetImage"),dpy,pix,0,0,w,h,-1,2);
+    const buf=Ptr.Alloc(w*h*4+4);
     if(!Ptr.IsNull(image)){
-        let data=Ptr.LoadPtr(Ptr.Add(image,16));
-        let bpl=Ptr.LoadI32(Ptr.Add(image,44)) as int64;
-        let bpp=Ptr.LoadI32(Ptr.Add(image,48)) as int64;
-        let rm=linux_rmask(win);let gm=linux_gmask(win);let bm=linux_bmask(win);
+        const data=Ptr.LoadPtr(Ptr.Add(image,16));
+        const bpl=Ptr.LoadI32(Ptr.Add(image,44)) as int64;
+        const bpp=Ptr.LoadI32(Ptr.Add(image,48)) as int64;
+        const rm=linux_rmask(win);const gm=linux_gmask(win);const bm=linux_bmask(win);
         var y:int64=0;
         while(y<h){
             var x:int64=0;
             while(x<w){
                 var px:int64=0;
                 if(bpp==32){px=Ptr.LoadI32(Ptr.Add(data,y*bpl+x*4)) as int64;}
-                else if(bpp==24){let p=Ptr.Add(data,y*bpl+x*3);px=(Ptr.LoadU8(p) as int64)+(Ptr.LoadU8(Ptr.Add(p,1)) as int64)*256+(Ptr.LoadU8(Ptr.Add(p,2)) as int64)*65536;}
-                let r=linux_mask_value(px,rm);
-                let gc=linux_mask_value(px,gm);
-                let b=linux_mask_value(px,bm);
+                else if(bpp==24){const p=Ptr.Add(data,y*bpl+x*3);px=(Ptr.LoadU8(p) as int64)+(Ptr.LoadU8(Ptr.Add(p,1)) as int64)*256+(Ptr.LoadU8(Ptr.Add(p,2)) as int64)*65536;}
+                const r=linux_mask_value(px,rm);
+                const gc=linux_mask_value(px,gm);
+                const b=linux_mask_value(px,bm);
                 Ptr.StoreI32(Ptr.Add(buf,(y*w+x)*4),r+gc*256+b*65536-16777216);
                 x+=1;
             }
             y+=1;
         }
-        let destroy=Ptr.LoadPtr(Ptr.Add(image,96));
+        const destroy=Ptr.LoadPtr(Ptr.Add(image,96));
         if(!Ptr.IsNull(destroy)){Ptr.CallI32(destroy,image);}
     }
-    let img=upload(buf,w,h);
+    const img=upload(buf,w,h);
     Ptr.Free(buf);
     Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,fgcol);
     Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,bgcol);
@@ -2604,32 +2604,32 @@ fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
 }
 
 fn linux_png(path:string)->Image{
-    let c=Ptr.ToCstr(path);
-    let errcell=Ptr.Alloc(8);
+    const c=Ptr.ToCstr(path);
+    const errcell=Ptr.Alloc(8);
     Ptr.StorePtr(errcell,Ptr.Null());
-    let src=Ptr.CallPtr(gdk("gdk_pixbuf_new_from_file"),c,errcell);
+    const src=Ptr.CallPtr(gdk("gdk_pixbuf_new_from_file"),c,errcell);
     Ptr.Free(c);
     if(!Ptr.IsNull(src)){
-        let e=Ptr.LoadPtr(errcell);
+        const e=Ptr.LoadPtr(errcell);
         if(!Ptr.IsNull(e)){Ptr.CallVoid(glib("g_error_free"),e);}
     }
     Ptr.Free(errcell);
     if(Ptr.IsNull(src)){return empty();}
-    let w=Ptr.CallI32(gdk("gdk_pixbuf_get_width"),src) as int64;
-    let h=Ptr.CallI32(gdk("gdk_pixbuf_get_height"),src) as int64;
-    let stride=Ptr.CallI32(gdk("gdk_pixbuf_get_rowstride"),src) as int64;
-    let n=Ptr.CallI32(gdk("gdk_pixbuf_get_n_channels"),src) as int64;
-    let bits=Ptr.CallI32(gdk("gdk_pixbuf_get_bits_per_sample"),src);
+    const w=Ptr.CallI32(gdk("gdk_pixbuf_get_width"),src) as int64;
+    const h=Ptr.CallI32(gdk("gdk_pixbuf_get_height"),src) as int64;
+    const stride=Ptr.CallI32(gdk("gdk_pixbuf_get_rowstride"),src) as int64;
+    const n=Ptr.CallI32(gdk("gdk_pixbuf_get_n_channels"),src) as int64;
+    const bits=Ptr.CallI32(gdk("gdk_pixbuf_get_bits_per_sample"),src);
     var img=empty();
     if(w>0 && h>0 && w<=8192 && h<=8192 && w*h<=16777216 && bits==8 && (n==1 || n==2 || n==3 || n==4)){
-        let data=Ptr.CallPtr(gdk("gdk_pixbuf_get_pixels"),src);
-        let buf=Ptr.Alloc(w*h*4+4);
+        const data=Ptr.CallPtr(gdk("gdk_pixbuf_get_pixels"),src);
+        const buf=Ptr.Alloc(w*h*4+4);
         var y:int64=0;
         while(y<h){
-            let row=Ptr.Add(data,y*stride);
+            const row=Ptr.Add(data,y*stride);
             var x:int64=0;
             while(x<w){
-                let sp=Ptr.Add(row,x*n);
+                const sp=Ptr.Add(row,x*n);
                 var r:int64=0;var gc:int64=0;var b:int64=0;var a:int64=255;
                 if(n>=3){
                     r=Ptr.LoadU8(sp) as int64;
@@ -2654,9 +2654,9 @@ fn linux_png(path:string)->Image{
 
 fn linux_capture(win:Host,file:string)->bool{
     flush(win);
-    let size=win.width*win.height*4;
+    const size=win.width*win.height*4;
     if(size<=0 || size>134217728){return false;}
-    let buf=Ptr.Alloc(size+54);
+    const buf=Ptr.Alloc(size+54);
     Ptr.StoreI32(buf,19778);
     Ptr.StoreI32(Ptr.Add(buf,2),size+54);
     Ptr.StoreI32(Ptr.Add(buf,10),54);
@@ -2666,13 +2666,13 @@ fn linux_capture(win:Host,file:string)->bool{
     Ptr.StoreI32(Ptr.Add(buf,26),2097153);
     Ptr.StoreI32(Ptr.Add(buf,34),size);
     Ptr.CallVoid(gl("glReadPixels"),0,0,win.width,win.height,32993,5121,Ptr.Add(buf,54));
-    let cpath=Ptr.ToCstr(file);
-    let cmode=Ptr.ToCstr("wb");
-    let fp=Ptr.CallPtr(libc("fopen"),cpath,cmode);
+    const cpath=Ptr.ToCstr(file);
+    const cmode=Ptr.ToCstr("wb");
+    const fp=Ptr.CallPtr(libc("fopen"),cpath,cmode);
     Ptr.Free(cpath);Ptr.Free(cmode);
     var ok=false;
     if(!Ptr.IsNull(fp)){
-        let wrote=Ptr.CallI64(libc("fwrite"),buf,1,size+54,fp);
+        const wrote=Ptr.CallI64(libc("fwrite"),buf,1,size+54,fp);
         Ptr.CallI32(libc("fclose"),fp);
         ok=wrote==size+54;
     }
@@ -2681,9 +2681,9 @@ fn linux_capture(win:Host,file:string)->bool{
 }
 
 fn linux_copy(text:string)->bool{
-    let dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
+    const dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
     if(Ptr.IsNull(dpy)){return false;}
-    let c=Ptr.ToCstr(text);
+    const c=Ptr.ToCstr(text);
     Ptr.CallI32(x11("XStoreBytes"),dpy,c,text.AsBytes().Len() as int32);
     Ptr.CallI32(x11("XFlush"),dpy);
     Ptr.Free(c);
@@ -2692,14 +2692,14 @@ fn linux_copy(text:string)->bool{
 }
 
 fn linux_paste()->string{
-    let dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
+    const dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
     if(Ptr.IsNull(dpy)){return "";}
-    let ncell=Ptr.Alloc(8);
+    const ncell=Ptr.Alloc(8);
     Ptr.StoreI32(ncell,0);
-    let data=Ptr.CallPtr(x11("XFetchBytes"),dpy,ncell);
+    const data=Ptr.CallPtr(x11("XFetchBytes"),dpy,ncell);
     var text="";
     if(!Ptr.IsNull(data)){
-        let n=Ptr.LoadI32(ncell) as int64;
+        const n=Ptr.LoadI32(ncell) as int64;
         text=linux_cstr_from(data,n);
         Ptr.CallVoid(x11("XFree"),data);
     }
@@ -2711,17 +2711,17 @@ fn linux_paste()->string{
 fn linux_close(host:Host){
     if(Ptr.IsNull(host.rc)){return;}
     host.captured=false;
-    let dpy=host.dc;
+    const dpy=host.dc;
     if(!Ptr.IsNull(host.font)){Ptr.CallVoid(xft("XftFontClose"),dpy,host.font);}
     if(!Ptr.IsNull(host.resize_cursor)){
-        let old=Ptr.LoadI64(host.resize_cursor);
+        const old=Ptr.LoadI64(host.resize_cursor);
         if(old!=0 && !Ptr.IsNull(dpy)){Ptr.CallI32(x11("XFreeCursor"),dpy,old);}
     }
     if(Ptr.CallPtr(gl("glXGetCurrentContext"))==host.rc){Ptr.CallI32(gl("glXMakeCurrent"),dpy,0,0);}
     Ptr.CallVoid(gl("glXDestroyContext"),dpy,host.rc);
     if(!Ptr.IsNull(host.msg)){
-        let xwin=Ptr.LoadI64(host.msg);
-        let cmap=Ptr.LoadI64(Ptr.Add(host.msg,16));
+        const xwin=Ptr.LoadI64(host.msg);
+        const cmap=Ptr.LoadI64(Ptr.Add(host.msg,16));
         if(!Ptr.IsNull(dpy)){
             if(xwin!=0){Ptr.CallI32(x11("XDestroyWindow"),dpy,xwin);}
             if(cmap!=0){Ptr.CallI32(x11("XFreeColormap"),dpy,cmap);}

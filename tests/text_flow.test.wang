@@ -1,8 +1,8 @@
 import "../src/text_flow.wang" as tf;
-@version("1")
+@Version("1")
 
 fn sample()->tf.Flow{
-    let f=tf.create();
+    const f=tf.create();
     Assert(tf.append(f,"A",4));
     Assert(tf.append(f,"文",8));
     Assert(tf.append(f,"é",4));
@@ -13,7 +13,7 @@ fn sample()->tf.Flow{
 
 @Test
 fn unicode_clusters_survive_head_middle_tail_and_clip(){
-    let f=sample();
+    const f=sample();
     Assert(tf.layout(f,16,0,"none","end",4));
     AssertEq(tf.line_text(f,0),"A文…");
     Assert(f.truncated);
@@ -31,7 +31,7 @@ fn unicode_clusters_survive_head_middle_tail_and_clip(){
 
 @Test
 fn hit_and_caret_follow_visible_source_boundaries(){
-    let f=sample();
+    const f=sample();
     Assert(tf.layout(f,20,0,"none","middle",4));
     AssertEq(tf.hit(f,0,-1),0);
     AssertEq(tf.hit(f,0,2),1);
@@ -53,7 +53,7 @@ fn hit_and_caret_follow_visible_source_boundaries(){
 
 @Test
 fn custom_word_breaks_and_line_clamping(){
-    let f=tf.create();
+    const f=tf.create();
     Assert(tf.append(f,"A",3));Assert(tf.append(f," ",2));
     Assert(tf.append(f,"B",3));Assert(tf.append(f,"C",3));
     Assert(tf.append_cluster(f,"D",3,true));
@@ -71,7 +71,7 @@ fn custom_word_breaks_and_line_clamping(){
 
 @Test
 fn empty_paragraphs_and_trailing_newline_preserve_positions(){
-    let f=tf.create();
+    const f=tf.create();
     Assert(tf.layout(f,0,0,"none","clip",1));AssertEq(f.count,1);
     AssertEq(tf.hit(f,0,0),0);
     Assert(tf.append(f,"\r\n",9));Assert(tf.append(f,"a",2));
@@ -89,7 +89,7 @@ fn empty_paragraphs_and_trailing_newline_preserve_positions(){
 
 @Test
 fn narrow_cells_make_progress_and_reuse_storage(){
-    let f=sample();
+    const f=sample();
     Assert(tf.layout(f,0,0,"word","end",1));
     AssertEq(f.count,5);AssertEq(tf.line_text(f,4),"");Assert(f.truncated);
     Assert(tf.layout(f,5,0,"none","end",8));AssertEq(tf.line_text(f,0),"A");
@@ -108,12 +108,12 @@ fn narrow_cells_make_progress_and_reuse_storage(){
 
 @Test
 fn reused_lines_reflect_new_wrap_and_hidden_paragraphs(){
-    let f=tf.create();
+    const f=tf.create();
     Assert(tf.append(f,"A",4));Assert(tf.append(f,"B",4));
     Assert(tf.append(f,"\n",0));Assert(tf.append(f,"C",4));
     Assert(tf.layout(f,8,0,"cluster","clip",2));
-    let first=f.lines.Get(0);
-    let second=f.lines.Get(1);
+    const first=f.lines.Get(0);
+    const second=f.lines.Get(1);
     AssertEq(tf.line_text(f,0),"AB");AssertEq(tf.line_text(f,1),"C");
     Assert(tf.layout(f,6,1,"cluster","end",2));
     Assert(first.marked);AssertEq(first.last,f.length);
@@ -126,10 +126,10 @@ fn reused_lines_reflect_new_wrap_and_hidden_paragraphs(){
 
 @Test
 fn cached_layout_invalidates_on_append_resize_marker_and_clear(){
-    let f=sample();
+    const f=sample();
     Assert(tf.layout(f,28,1,"none","end",4));
     AssertEq(tf.line_text(f,0),"A文é👩‍💻Z");
-    let line=f.lines.Get(0);
+    const line=f.lines.Get(0);
     Assert(line.cached);
     Assert(tf.layout(f,28,1,"none","end",4));Assert(line.cached);
     Assert(tf.append(f,"!",4));AssertEq(tf.line_text(f,0),"");

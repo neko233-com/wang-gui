@@ -3,12 +3,12 @@
 import "../src/gui.wang" as gui;
 import "../src/windows.wang" as gpu;
 import "../src/dock.wang" as dk;
-@version("1")
+@Version("1")
 
 class Point { screenX:int64; screenY:int64; x:int64; y:int64; }
 
 fn view(title:string,x:int64)->gui.Ui{
-    let v=gui.window(title,460,340);
+    const v=gui.window(title,460,340);
     Assert(gui.move_window(v,x,70,460,340));
     gui.poll(v);
     Assert(!v.close && v.width>240 && v.height>160);
@@ -22,12 +22,12 @@ fn view(title:string,x:int64)->gui.Ui{
 // Derive the posted offset from actual client origins. B sits left of A,
 // so a drop in B also exercises sign extension of captured mouse messages.
 fn destination(a:gui.Ui,b:gui.Ui,x:int64,y:int64)->Point{
-    let p=Ptr.Alloc(8);
+    const p=Ptr.Alloc(8);
     Ptr.StoreI32(p,x);Ptr.StoreI32(Ptr.Add(p,4),y);
     Assert(Ptr.CallI32(gpu.u("ClientToScreen"),b.host.hwnd,p)!=0);
-    let sx=Ptr.LoadI32(p);let sy=Ptr.LoadI32(Ptr.Add(p,4));
+    const sx=Ptr.LoadI32(p);const sy=Ptr.LoadI32(Ptr.Add(p,4));
     Assert(Ptr.CallI32(gpu.u("ScreenToClient"),a.host.hwnd,p)!=0);
-    let ax=Ptr.LoadI32(p);let ay=Ptr.LoadI32(Ptr.Add(p,4));
+    const ax=Ptr.LoadI32(p);const ay=Ptr.LoadI32(Ptr.Add(p,4));
     Ptr.Free(p);
     Assert(ax<0 && ax>= -32768 && ay>= -32768 && ay<32768);
     return new Point{screenX:sx,screenY:sy,x:ax,y:ay};
@@ -54,7 +54,7 @@ fn sample(a:gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
 }
 
 fn tree(a:gui.Ui,b:gui.Ui)->dk.Tree{
-    let t=dk.create();
+    const t=dk.create();
     Assert(dk.add(t,1,11));Assert(dk.add(t,1,12));Assert(dk.add(t,2,21));
     Assert(dk.layout(t,1,a.width,a.height));Assert(dk.layout(t,2,b.width,b.height));
     AssertEq(dk.owner(t,11),1);AssertEq(dk.owner(t,12),1);
@@ -63,7 +63,7 @@ fn tree(a:gui.Ui,b:gui.Ui)->dk.Tree{
 }
 
 fn start(a:gui.Ui)->gui.DockDrag{
-    let d=gui.dock_drag();
+    const d=gui.dock_drag();
     sample(a,513,1,40,24);AssertEq(a.target,"tab");
     Assert(gui.drag_start(d,a,11,false));
     Assert(d.active && !d.moved && !d.up && !d.whole);
@@ -94,8 +94,8 @@ fn ended(d:gui.DockDrag,a:gui.Ui){
 }
 
 fn cancel_case(a:gui.Ui,b:gui.Ui,p:Point,escape:bool){
-    let t=tree(a,b);
-    let d=start(a);
+    const t=tree(a,b);
+    const d=start(a);
     point_at(d,t,a,b,p,false,true);
     if(escape){
         sample(a,256,27,0,0);
@@ -111,8 +111,8 @@ fn cancel_case(a:gui.Ui,b:gui.Ui,p:Point,escape:bool){
 }
 
 fn transfer(a:gui.Ui,b:gui.Ui,center:Point,target:Point,inside:bool)->dk.Tree{
-    let t=tree(a,b);
-    let d=start(a);
+    const t=tree(a,b);
+    const d=start(a);
     // The release can differ from the previous move, including leaving
     // the target entirely. The last signed release coordinates must win.
     point_at(d,t,a,b,center,false,true);
@@ -124,31 +124,31 @@ fn transfer(a:gui.Ui,b:gui.Ui,center:Point,target:Point,inside:bool)->dk.Tree{
 
 fn main(){
     // Open the source last to make it active before acquiring capture.
-    let b=view("Target B",30);
-    let a=view("Source A",630);
-    let center=destination(a,b,b.width/2,b.height/2);
-    let edge=destination(a,b,3,b.height/2);
-    let outside=destination(a,b,b.width+60,b.height/2);
+    const b=view("Target B",30);
+    const a=view("Source A",630);
+    const center=destination(a,b,b.width/2,b.height/2);
+    const edge=destination(a,b,3,b.height/2);
+    const outside=destination(a,b,b.width+60,b.height/2);
     cancel_case(a,b,center,true);
     cancel_case(a,b,center,false);
 
-    let merged=transfer(a,b,center,center,true);
+    const merged=transfer(a,b,center,center,true);
     AssertEq(dk.owner(merged,11),2);
     AssertEq(dk.group(merged,11),dk.group(merged,21));
     AssertEq(dk.root(merged,3),0);
-    let nested=transfer(a,b,center,edge,true);
+    const nested=transfer(a,b,center,edge,true);
     AssertEq(dk.owner(nested,11),2);
     Assert(dk.group(nested,11)!=dk.group(nested,21));
     AssertEq(dk.root(nested,3),0);
     Assert(dk.layout(nested,2,b.width,b.height));
-    let left=nested.nodes.Get(dk.index(nested,dk.group(nested,11)));
-    let right=nested.nodes.Get(dk.index(nested,dk.group(nested,21)));
+    const left=nested.nodes.Get(dk.index(nested,dk.group(nested,11)));
+    const right=nested.nodes.Get(dk.index(nested,dk.group(nested,21)));
     Assert(left.x==0 && left.w>0 && left.x+left.w+nested.gap==right.x);
     AssertEq(right.x+right.w,b.width);
 
-    let detached=transfer(a,b,center,outside,false);
+    const detached=transfer(a,b,center,outside,false);
     AssertEq(dk.owner(detached,11),3);Assert(dk.root(detached,3)!=0);
-    let c=view("Detached C",330);
+    const c=view("Detached C",330);
     Assert(dk.layout(detached,3,c.width,c.height));
     AssertEq(dk.root(detached,3),dk.group(detached,11));
     gui.shutdown(c);gui.shutdown(a);gui.shutdown(b);

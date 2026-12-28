@@ -1,13 +1,13 @@
 import "../src/gui.wang" as gui;
-@version("1")
+@Version("1")
 
 @Test
 fn filter_retains_original_indices(){
-    let labels:List<string> = List.New();
+    const labels:List<string> = List.New();
     labels.Push("Galaxy 18");
     labels.Push("大屏平板");
     labels.Push("Phone 18");
-    let s=gui.search();
+    const s=gui.search();
     gui.filter(s,labels,"pHoNe");
     AssertEq(s.index.Len(),1);
     AssertEq(s.index.Get(0),2);
@@ -22,10 +22,10 @@ fn filter_retains_original_indices(){
 
 @Test
 fn only_visible_rows_after_long_jump(){
-    let labels:List<string> = List.New();
+    const labels:List<string> = List.New();
     var i:int64=0;
     while(i<4096){labels.Push("Panel "+ToString(i));i+=1;}
-    let s=gui.search();
+    const s=gui.search();
     gui.filter(s,labels,"");
     gui.scroll(s,12,11);
     AssertEq(s.first,0);
@@ -44,9 +44,9 @@ fn only_visible_rows_after_long_jump(){
 
 @Test
 fn selection_not_keyboard_focus(){
-    let labels:List<string> = List.New();
+    const labels:List<string> = List.New();
     labels.Push("Xiaomi");labels.Push("Apple");labels.Push("Galaxy");
-    let s=gui.search();
+    const s=gui.search();
     gui.filter(s,labels,"");
     Assert(gui.select_index(s,2,2));
     AssertEq(s.first,1);

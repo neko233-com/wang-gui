@@ -6,7 +6,7 @@ fn d_u(name:string)->ptr{return Ptr.Resolve("user32.dll",name);}
 fn d_g(name:string)->ptr{return Ptr.Resolve("gdi32.dll",name);}
 
 fn d_vt(obj:ptr,idx:int64)->ptr{
-    let vt=Ptr.LoadPtr(obj);
+    const vt=Ptr.LoadPtr(obj);
     return Ptr.LoadPtr(Ptr.Add(vt,idx*8));
 }
 
@@ -19,9 +19,9 @@ fn d_retain(obj:ptr){
 }
 
 fn d_wide(s:string)->ptr{
-    let c=Ptr.ToCstr(s);
-    let size=Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,0,0);
-    let buf=Ptr.Alloc(size*2+8);
+    const c=Ptr.ToCstr(s);
+    const size=Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,0,0);
+    const buf=Ptr.Alloc(size*2+8);
     Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,buf,size);
     Ptr.Free(c);
     return buf;
@@ -31,18 +31,18 @@ fn d_f32(tmp:ptr,value:float64)->int64{
     Ptr.StoreF64(tmp,value);
     var sign:int64=0;
     if(Ptr.LoadI64(tmp)<0){sign=2147483648;}
-    let m=Math.Abs(value);
+    const m=Math.Abs(value);
     Ptr.StoreF64(tmp,m);
-    let bits=Ptr.LoadI64(tmp);
-    let exponent=bits/4503599627370496;
+    const bits=Ptr.LoadI64(tmp);
+    const exponent=bits/4503599627370496;
     if(exponent<897){
-        let bias=926*4503599627370496;
+        const bias=926*4503599627370496;
         Ptr.StoreI64(tmp,bias);
         Ptr.StoreF64(tmp,m+Ptr.LoadF64(tmp));
         return sign+Ptr.LoadI64(tmp)-bias;
     }
-    let mantissa=bits%4503599627370496;
-    let rounded=(mantissa+268435455+mantissa/536870912%2)/536870912;
+    const mantissa=bits%4503599627370496;
+    const rounded=(mantissa+268435455+mantissa/536870912%2)/536870912;
     return sign+(exponent-896)*8388608+rounded;
 }
 
@@ -57,15 +57,15 @@ fn d_hexb(c:int64)->int64{
 }
 
 fn d_iid(h:string)->ptr{
-    let buf=Ptr.Alloc(16);
-    let bs=h.AsBytes();
+    const buf=Ptr.Alloc(16);
+    const bs=h.AsBytes();
     var w:int64=0;
     while(w<4){
-        let i=(w*8) as int32;
-        let b0=d_hexb(bs.Get(i) as int64)*16+d_hexb(bs.Get(i+1) as int64);
-        let b1=d_hexb(bs.Get(i+2) as int64)*16+d_hexb(bs.Get(i+3) as int64);
-        let b2=d_hexb(bs.Get(i+4) as int64)*16+d_hexb(bs.Get(i+5) as int64);
-        let b3=d_hexb(bs.Get(i+6) as int64)*16+d_hexb(bs.Get(i+7) as int64);
+        const i=(w*8) as int32;
+        const b0=d_hexb(bs.Get(i) as int64)*16+d_hexb(bs.Get(i+1) as int64);
+        const b1=d_hexb(bs.Get(i+2) as int64)*16+d_hexb(bs.Get(i+3) as int64);
+        const b2=d_hexb(bs.Get(i+4) as int64)*16+d_hexb(bs.Get(i+5) as int64);
+        const b3=d_hexb(bs.Get(i+6) as int64)*16+d_hexb(bs.Get(i+7) as int64);
         Ptr.StoreI32(Ptr.Add(buf,w*4),b0+b1*256+b2*65536+b3*16777216);
         w+=1;
     }
@@ -74,14 +74,14 @@ fn d_iid(h:string)->ptr{
 
 
 fn d_utf8_char(u:int64)->string{
-    let buf=Ptr.Alloc(8);
+    const buf=Ptr.Alloc(8);
     Ptr.StoreI32(buf,0);Ptr.StoreI32(Ptr.Add(buf,4),0);
     var v:int32=u as int32;
     if(u<128){v=u as int32;}
     else if(u<2048){v=((u/64+192) + (u%64)*256) as int32;}
     else{v=((u/4096+224) + ((u/64)%64)*256 + (u%64)*65536) as int32;}
     Ptr.StoreI32(buf,v);
-    let out=Ptr.ReadCstr(buf);
+    const out=Ptr.ReadCstr(buf);
     Ptr.Free(buf);
     return out;
 }
@@ -155,30 +155,30 @@ float4 PSTex(O i) : SV_Target0 { return tex0.Sample(smp0, i.uv); }
 }
 
 fn d_compile(entry:string,target:string,src:string,errOut:ptr)->ptr{
-    let d3dc=Ptr.Resolve("d3dcompiler_47.dll","D3DCompile");
-    let csrc=Ptr.ToCstr(src);
-    let cname=Ptr.ToCstr("dx12_host.wang");
+    const d3dc=Ptr.Resolve("d3dcompiler_47.dll","D3DCompile");
+    const csrc=Ptr.ToCstr(src);
+    const cname=Ptr.ToCstr("dx12_host.wang");
     var centry=Ptr.ToCstr(entry);
     if(entry==""){ centry=Ptr.Null(); }
-    let ctgt=Ptr.ToCstr(target);
-    let outCode=Ptr.Alloc(8);
-    let outErr=Ptr.Alloc(8);
+    const ctgt=Ptr.ToCstr(target);
+    const outCode=Ptr.Alloc(8);
+    const outErr=Ptr.Alloc(8);
     Ptr.StorePtr(outCode,Ptr.Null());
     Ptr.StorePtr(outErr,Ptr.Null());
-    let n=src.AsBytes().Len();
-    let hr=Ptr.CallI32(d3dc,csrc,n,cname,Ptr.Null(),Ptr.Null(),centry,ctgt,0,0,outCode,outErr);
+    const n=src.AsBytes().Len();
+    const hr=Ptr.CallI32(d3dc,csrc,n,cname,Ptr.Null(),Ptr.Null(),centry,ctgt,0,0,outCode,outErr);
     Ptr.Free(csrc);Ptr.Free(cname);if(!Ptr.IsNull(centry)){Ptr.Free(centry);}Ptr.Free(ctgt);
     if(hr<0){
-        let ep=Ptr.LoadPtr(outErr);
+        const ep=Ptr.LoadPtr(outErr);
         if(!Ptr.IsNull(ep)){
-            let es=Ptr.ReadCstr(Ptr.CallPtr(d_vt(ep,3),ep));
+            const es=Ptr.ReadCstr(Ptr.CallPtr(d_vt(ep,3),ep));
             Io.Println("D3DCompile error ("+target+"/"+entry+"): "+es);
             d_rel(ep);
         }
         Ptr.Free(outCode);Ptr.Free(outErr);
         return Ptr.Null();
     }
-    let blob=Ptr.LoadPtr(outCode);
+    const blob=Ptr.LoadPtr(outCode);
     Ptr.Free(outCode);Ptr.Free(outErr);
     return blob;
 }
@@ -198,25 +198,25 @@ float4 SceneFragment() : SV_Target0 { return color; }
 }
 
 fn d_scene_root(device:ptr)->ptr{
-    let args=Ptr.Alloc(32);
+    const args=Ptr.Alloc(32);
     Ptr.StoreI32(args,1); // 32BIT_CONSTANTS
     Ptr.StoreI32(Ptr.Add(args,16),20);
-    let desc=Ptr.Alloc(40);
+    const desc=Ptr.Alloc(40);
     Ptr.StoreI32(desc,1);
     Ptr.StorePtr(Ptr.Add(desc,8),args);
     Ptr.StoreI32(Ptr.Add(desc,32),1); // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
-    let out=Ptr.Alloc(8);
-    let errors=Ptr.Alloc(8);
-    let status=Ptr.CallI32(Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature"),desc,1,out,errors);
-    let blob=Ptr.LoadPtr(out);
+    const out=Ptr.Alloc(8);
+    const errors=Ptr.Alloc(8);
+    const status=Ptr.CallI32(Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature"),desc,1,out,errors);
+    const blob=Ptr.LoadPtr(out);
     d_rel(Ptr.LoadPtr(errors));
     Ptr.Free(errors);Ptr.Free(args);Ptr.Free(desc);
     var result=Ptr.Null();
     if(status==0 && !Ptr.IsNull(blob)){
-        let iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
+        const iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
         Ptr.StorePtr(out,Ptr.Null());
-        let bytes=Ptr.CallPtr(d_vt(blob,3),blob);
-        let size=Ptr.CallI64(d_vt(blob,4),blob);
+        const bytes=Ptr.CallPtr(d_vt(blob,3),blob);
+        const size=Ptr.CallI64(d_vt(blob,4),blob);
         if(Ptr.CallI32(d_vt(device,16),device,0,bytes,size,iid,out)==0){result=Ptr.LoadPtr(out);}
         Ptr.Free(iid);
     }
@@ -225,7 +225,7 @@ fn d_scene_root(device:ptr)->ptr{
 }
 
 fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
-    let desc=Ptr.Alloc(656);
+    const desc=Ptr.Alloc(656);
     Ptr.StorePtr(desc,root);
     Ptr.StorePtr(Ptr.Add(desc,8),Ptr.CallPtr(d_vt(vs,3),vs));
     Ptr.StoreI64(Ptr.Add(desc,16),Ptr.CallI64(d_vt(vs,4),vs));
@@ -239,7 +239,7 @@ fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
     Ptr.StoreI32(Ptr.Add(desc,452),3);
     Ptr.StoreI32(Ptr.Add(desc,456),1);
     Ptr.StoreI32(Ptr.Add(desc,476),1);
-    let depth=Ptr.Add(desc,496);
+    const depth=Ptr.Add(desc,496);
     Ptr.StoreI32(depth,1);Ptr.StoreI32(Ptr.Add(depth,4),1);
     var comparison:int64=4; // LESS_EQUAL
     if(clear){comparison=8;}
@@ -251,8 +251,8 @@ fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
         Ptr.StoreI32(Ptr.Add(depth,face+8),1);Ptr.StoreI32(Ptr.Add(depth,face+12),8);
         face+=16;
     }
-    let element=Ptr.Alloc(32);
-    let semantic=Ptr.ToCstr("POSITION");
+    const element=Ptr.Alloc(32);
+    const semantic=Ptr.ToCstr("POSITION");
     if(!clear){
         Ptr.StorePtr(element,semantic);
         Ptr.StoreI32(Ptr.Add(element,12),6); // R32G32B32_FLOAT
@@ -264,9 +264,9 @@ fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
     Ptr.StoreI32(Ptr.Add(desc,580),87); // BGRA8_UNORM
     Ptr.StoreI32(Ptr.Add(desc,612),40); // D32_FLOAT
     Ptr.StoreI32(Ptr.Add(desc,616),1);
-    let iid=d_iid("f3305a7624f66f4ca828ace948622445");
-    let out=Ptr.Alloc(8);
-    let status=Ptr.CallI32(d_vt(device,10),device,desc,iid,out);
+    const iid=d_iid("f3305a7624f66f4ca828ace948622445");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,10),device,desc,iid,out);
     var pipeline=Ptr.Null();
     if(status==0){pipeline=Ptr.LoadPtr(out);}
     Ptr.Free(out);Ptr.Free(iid);Ptr.Free(semantic);Ptr.Free(element);Ptr.Free(desc);
@@ -298,13 +298,13 @@ pub class Dx12Host {
     draws:List<Dx12Draw>; refsToRelease:List<ptr>;
     clipOn:bool; clipX:int64; clipY:int64; clipW:int64; clipH:int64;
 pub fn d_init_root_sig()->bool{
-    let params=Ptr.Alloc(64);
+    const params=Ptr.Alloc(64);
     Ptr.StoreI32(Ptr.Add(params,0),1);
     Ptr.StoreI32(Ptr.Add(params,8),0);
     Ptr.StoreI32(Ptr.Add(params,12),0);
     Ptr.StoreI32(Ptr.Add(params,16),16);
     Ptr.StoreI32(Ptr.Add(params,24),0);
-    let rng=Ptr.Alloc(20);
+    const rng=Ptr.Alloc(20);
     Ptr.StoreI32(rng,0);
     Ptr.StoreI32(Ptr.Add(rng,4),1);
     Ptr.StoreI32(Ptr.Add(rng,8),0);
@@ -314,7 +314,7 @@ pub fn d_init_root_sig()->bool{
     Ptr.StoreI32(Ptr.Add(params,40),1);
     Ptr.StorePtr(Ptr.Add(params,48),rng);
     Ptr.StoreI32(Ptr.Add(params,56),5);
-    let ssd=Ptr.Alloc(52);
+    const ssd=Ptr.Alloc(52);
     Ptr.StoreI32(ssd,21);
     Ptr.StoreI32(Ptr.Add(ssd,4),3);
     Ptr.StoreI32(Ptr.Add(ssd,8),3);
@@ -325,27 +325,27 @@ pub fn d_init_root_sig()->bool{
     Ptr.StoreI32(Ptr.Add(ssd,40),0);
     Ptr.StoreI32(Ptr.Add(ssd,44),0);
     Ptr.StoreI32(Ptr.Add(ssd,48),5);
-    let rsd=Ptr.Alloc(40);
+    const rsd=Ptr.Alloc(40);
     Ptr.StoreI32(rsd,2);
     Ptr.StorePtr(Ptr.Add(rsd,8),params);
     Ptr.StoreI32(Ptr.Add(rsd,16),1);
     Ptr.StorePtr(Ptr.Add(rsd,24),ssd);
     Ptr.StoreI32(Ptr.Add(rsd,32),1);
-    let outBlob=Ptr.Alloc(8);
-    let outErr=Ptr.Alloc(8);
-    let ser=Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature");
-    let hr=Ptr.CallI32(ser,rsd,1,outBlob,outErr);
+    const outBlob=Ptr.Alloc(8);
+    const outErr=Ptr.Alloc(8);
+    const ser=Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature");
+    const hr=Ptr.CallI32(ser,rsd,1,outBlob,outErr);
     Ptr.Free(outErr);
-    let blob=Ptr.LoadPtr(outBlob);
+    const blob=Ptr.LoadPtr(outBlob);
     Ptr.Free(outBlob);
     Ptr.Free(rsd);Ptr.Free(ssd);Ptr.Free(rng);Ptr.Free(params);
     if(hr<0 || Ptr.IsNull(blob)){return false;}
-    let bp=Ptr.CallPtr(d_vt(blob,3),blob);
-    let bl=Ptr.CallI64(d_vt(blob,4),blob);
-    let iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
-    let outCell=Ptr.Alloc(8);
-    let hr2=Ptr.CallI32(d_vt(self.device,16),self.device,0,bp,bl,iid,outCell);
-    let rs=Ptr.LoadPtr(outCell);
+    const bp=Ptr.CallPtr(d_vt(blob,3),blob);
+    const bl=Ptr.CallI64(d_vt(blob,4),blob);
+    const iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
+    const outCell=Ptr.Alloc(8);
+    const hr2=Ptr.CallI32(d_vt(self.device,16),self.device,0,bp,bl,iid,outCell);
+    const rs=Ptr.LoadPtr(outCell);
     d_rel(blob);
     Ptr.Free(iid);Ptr.Free(outCell);
     if(hr2<0 || Ptr.IsNull(rs)){return false;}
@@ -353,11 +353,11 @@ pub fn d_init_root_sig()->bool{
     return true;
 }
 fn d_make_pso(vsBlob:ptr,psBlob:ptr)->ptr{
-    let desc=Ptr.Alloc(656);
-    let vsPtr=Ptr.CallPtr(d_vt(vsBlob,3),vsBlob);
-    let vsLen=Ptr.CallI64(d_vt(vsBlob,4),vsBlob);
-    let psPtr=Ptr.CallPtr(d_vt(psBlob,3),psBlob);
-    let psLen=Ptr.CallI64(d_vt(psBlob,4),psBlob);
+    const desc=Ptr.Alloc(656);
+    const vsPtr=Ptr.CallPtr(d_vt(vsBlob,3),vsBlob);
+    const vsLen=Ptr.CallI64(d_vt(vsBlob,4),vsBlob);
+    const psPtr=Ptr.CallPtr(d_vt(psBlob,3),psBlob);
+    const psLen=Ptr.CallI64(d_vt(psBlob,4),psBlob);
     Ptr.StorePtr(desc,self.rootSig);
     Ptr.StorePtr(Ptr.Add(desc,8),vsPtr);
     Ptr.StoreI64(Ptr.Add(desc,16),vsLen);
@@ -380,11 +380,11 @@ fn d_make_pso(vsBlob:ptr,psBlob:ptr)->ptr{
     Ptr.StoreI32(Ptr.Add(desc,576),1);
     Ptr.StoreI32(Ptr.Add(desc,580),87);
     Ptr.StoreI32(Ptr.Add(desc,616),1);
-    let outCell=Ptr.Alloc(8);
-    let iid= d_iid("f3305a7624f66f4ca828ace948622445");
-    let hr=Ptr.CallI32(d_vt(self.device,10),self.device,desc,iid,outCell);
+    const outCell=Ptr.Alloc(8);
+    const iid= d_iid("f3305a7624f66f4ca828ace948622445");
+    const hr=Ptr.CallI32(d_vt(self.device,10),self.device,desc,iid,outCell);
     Ptr.Free(iid);Ptr.Free(desc);
-    let pso=Ptr.LoadPtr(outCell);
+    const pso=Ptr.LoadPtr(outCell);
     Ptr.Free(outCell);
     if(hr<0){
         Io.Println("CreateGraphicsPipelineState failed HRESULT="+ToString(hr));
@@ -404,15 +404,15 @@ fn device_name()->string{
 }
 
 fn d_commit_res(hpType:int64,rd:ptr,state:int64)->ptr{
-    let hp=Ptr.Alloc(20);
+    const hp=Ptr.Alloc(20);
     Ptr.StoreI32(hp,hpType);
     Ptr.StoreI32(Ptr.Add(hp,12),1);
     Ptr.StoreI32(Ptr.Add(hp,16),1);
-    let outCell=Ptr.Alloc(8);
-    let iid=d_iid("be4264692ea75940bc795b5c98040fad");
-    let hr=Ptr.CallI32(d_vt(self.device,27),self.device,hp,0,rd,state,Ptr.Null(),iid,outCell);
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const hr=Ptr.CallI32(d_vt(self.device,27),self.device,hp,0,rd,state,Ptr.Null(),iid,outCell);
     Ptr.Free(hp);Ptr.Free(rd);Ptr.Free(iid);
-    let res=Ptr.LoadPtr(outCell);
+    const res=Ptr.LoadPtr(outCell);
     Ptr.Free(outCell);
     if(hr<0){
         return Ptr.Null();
@@ -429,15 +429,15 @@ fn d_create_buf(byteSize:int64,hpType:int64,state:int64)->ptr{
 }
 
 fn d_rtv_heap()->ptr{
-    let hd=Ptr.Alloc(16);
+    const hd=Ptr.Alloc(16);
     Ptr.StoreI32(hd,2);
     Ptr.StoreI32(Ptr.Add(hd,4),4);
     Ptr.StoreI32(Ptr.Add(hd,8),0); Ptr.StoreI32(Ptr.Add(hd,12),0);
-    let outCell=Ptr.Alloc(8);
-    let iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
-    let hr=Ptr.CallI32(d_vt(self.device,14),self.device,hd,iid,outCell);
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    const hr=Ptr.CallI32(d_vt(self.device,14),self.device,hd,iid,outCell);
     Ptr.Free(hd);Ptr.Free(iid);
-    let heap=Ptr.LoadPtr(outCell);
+    const heap=Ptr.LoadPtr(outCell);
     Ptr.Free(outCell);
     if(hr<0 || Ptr.IsNull(heap)){return Ptr.Null();}
     return heap;
@@ -445,18 +445,18 @@ fn d_rtv_heap()->ptr{
 
 fn d_heap_cpu(heap:ptr)->int64{
     if(Ptr.IsNull(heap)){return 0;}
-    let out=Ptr.Alloc(8);
+    const out=Ptr.Alloc(8);
     Ptr.CallVoid(d_vt(heap,9),heap,out);
-    let v=Ptr.LoadI64(out);
+    const v=Ptr.LoadI64(out);
     Ptr.Free(out);
     return v;
 }
 
 fn d_heap_gpu(heap:ptr)->int64{
     if(Ptr.IsNull(heap)){return 0;}
-    let out=Ptr.Alloc(8);
+    const out=Ptr.Alloc(8);
     Ptr.CallVoid(d_vt(heap,10),heap,out);
-    let v=Ptr.LoadI64(out);
+    const v=Ptr.LoadI64(out);
     Ptr.Free(out);
     return v;
 }
@@ -470,7 +470,7 @@ fn d_install_offtex(next:ptr){
     self.offTex=next;
     self.offState=4;
     if(!Ptr.IsNull(self.offTex)){
-        let h=Ptr.Alloc(16);
+        const h=Ptr.Alloc(16);
         Ptr.StoreI32(h,87);
         Ptr.StoreI32(Ptr.Add(h,4),4);
         Ptr.CallVoid(d_vt(self.device,20),self.device,self.offTex,h,self.d_heap_cpu(self.rtHeap));
@@ -481,9 +481,9 @@ fn d_install_offtex(next:ptr){
 fn d_wait_resize()->bool{
     if(Ptr.IsNull(self.queue) || Ptr.IsNull(self.fence) || Ptr.IsNull(self.ev)){return false;}
     self.fenceVal+=1;
-    let value=self.fenceVal;
+    const value=self.fenceVal;
     if(Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,value)!=0){return false;}
-    let completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+    const completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
     if(completed<0){return false;}
     if(completed>=value){return true;}
     if(Ptr.CallI32(d_k("ResetEvent"),self.ev)==0 || Ptr.CallI32(d_vt(self.fence,9),self.fence,value,self.ev)!=0){return false;}
@@ -496,7 +496,7 @@ fn d_wait_resize()->bool{
 fn resize(w:int64,h:int64)->bool{
     if(!self.valid() || w<1 || h<1 || w>8192 || h>8192){return false;}
     if(w==self.width && h==self.height){return true;}
-    let next=self.d_create_tex(w,h,1,4);
+    const next=self.d_create_tex(w,h,1,4);
     if(Ptr.IsNull(next)){return false;}
     if(!self.d_wait_resize()){d_rel(next);return false;}
     if(!Ptr.IsNull(self.swap)){
@@ -506,7 +506,7 @@ fn resize(w:int64,h:int64)->bool{
            Ptr.CallI32(d_vt(self.list,9),self.list)!=0){d_rel(next);return false;}
         d_rel(self.bb0);self.bb0=Ptr.Null();
         d_rel(self.bb1);self.bb1=Ptr.Null();
-        let status=Ptr.CallI32(d_vt(self.swap,13),self.swap,2,w,h,87,0);
+        const status=Ptr.CallI32(d_vt(self.swap,13),self.swap,2,w,h,87,0);
         self.d_bind_backbuffers();
         if(status!=0 || Ptr.IsNull(self.bb0) || Ptr.IsNull(self.bb1)){d_rel(next);return false;}
     }
@@ -516,11 +516,11 @@ fn resize(w:int64,h:int64)->bool{
 }
 
 fn d_load_bb(index:int64)->ptr{
-    let outCell=Ptr.Alloc(8);
-    let iid=d_iid("be4264692ea75940bc795b5c98040fad");
-    let hr=Ptr.CallI32(d_vt(self.swap,9),self.swap,index,iid,outCell);
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const hr=Ptr.CallI32(d_vt(self.swap,9),self.swap,index,iid,outCell);
     Ptr.Free(iid);
-    let res=Ptr.LoadPtr(outCell);
+    const res=Ptr.LoadPtr(outCell);
     Ptr.Free(outCell);
     if(hr<0 || Ptr.IsNull(res)){return Ptr.Null();}
     return res;
@@ -530,7 +530,7 @@ fn d_bind_backbuffers(){
     d_rel(self.bb0);d_rel(self.bb1);
     self.bb0=self.d_load_bb(0);
     self.bb1=self.d_load_bb(1);
-    let rtvd=Ptr.Alloc(24);
+    const rtvd=Ptr.Alloc(24);
     Ptr.StoreI32(rtvd,87);
     Ptr.StoreI32(Ptr.Add(rtvd,4),4);
     if(!Ptr.IsNull(self.bb0)){
@@ -551,31 +551,31 @@ fn d_submit_wait(){
     Ptr.CallI32(d_vt(self.list,9),self.list);
     Ptr.CallVoid(d_vt(self.queue,10),self.queue,1,self.execArr);
     self.fenceVal+=1;
-    let fv=self.fenceVal;
+    const fv=self.fenceVal;
     Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,fv);
     if(Ptr.CallI64(d_vt(self.fence,8),self.fence)<fv){
         Ptr.CallI32(d_vt(self.fence,9),self.fence,fv,self.ev);
-        let wr=Ptr.CallI32(d_k("WaitForSingleObject"),self.ev,5000);
+        const wr=Ptr.CallI32(d_k("WaitForSingleObject"),self.ev,5000);
     }
 }
 fn d_dump_infoq(dev:ptr){
     if(Ptr.IsNull(dev)){return;}
-    let outQ=Ptr.Alloc(8);
-    let iidQ=d_iid("0ba9420787c33f48b94630a7e4e61458");
-    let hr=Ptr.CallI32(d_vt(dev,0),dev,iidQ,outQ);
+    const outQ=Ptr.Alloc(8);
+    const iidQ=d_iid("0ba9420787c33f48b94630a7e4e61458");
+    const hr=Ptr.CallI32(d_vt(dev,0),dev,iidQ,outQ);
     Ptr.Free(iidQ);
     if(hr<0){Ptr.Free(outQ);return;}
-    let q=Ptr.LoadPtr(outQ); Ptr.Free(outQ);
-    let n=Ptr.CallI64(d_vt(q,8),q);
+    const q=Ptr.LoadPtr(outQ); Ptr.Free(outQ);
+    const n=Ptr.CallI64(d_vt(q,8),q);
     var i:int64=0;
     while(i<n && i<25){
-        let sz=Ptr.Alloc(8); Ptr.StoreI64(sz,0);
+        const sz=Ptr.Alloc(8); Ptr.StoreI64(sz,0);
         Ptr.CallI32(d_vt(q,5),q,i,Ptr.Null(),sz);
-        let s=Ptr.LoadI64(sz);
+        const s=Ptr.LoadI64(sz);
         if(s>0 && s<65536){
-            let m=Ptr.Alloc(s+64);
+            const m=Ptr.Alloc(s+64);
             Ptr.CallI32(d_vt(q,5),q,i,m,sz);
-            let dp=Ptr.LoadPtr(Ptr.Add(m,16));
+            const dp=Ptr.LoadPtr(Ptr.Add(m,16));
             Ptr.Free(m);
         }
         Ptr.Free(sz);
@@ -585,18 +585,18 @@ fn d_dump_infoq(dev:ptr){
     d_rel(q);
 }
 fn d_init_gpu(withWindow:bool)->bool{
-    let getDbg=Ptr.Resolve("d3d12.dll","D3D12GetDebugInterface");
-    let outD=Ptr.Alloc(8);
-    let iidDbg=d_iid("b788443446684b47b989f027448245e0");
-    let hrD=Ptr.CallI32(getDbg,iidDbg,outD);
+    const getDbg=Ptr.Resolve("d3d12.dll","D3D12GetDebugInterface");
+    const outD=Ptr.Alloc(8);
+    const iidDbg=d_iid("b788443446684b47b989f027448245e0");
+    const hrD=Ptr.CallI32(getDbg,iidDbg,outD);
     if(hrD>=0){
-        let dbg=Ptr.LoadPtr(outD);
+        const dbg=Ptr.LoadPtr(outD);
         if(!Ptr.IsNull(dbg)){ Ptr.CallVoid(d_vt(dbg,3),dbg); d_rel(dbg); }
     }
     Ptr.Free(outD); Ptr.Free(iidDbg);
-    let d3d12=Ptr.Resolve("d3d12.dll","D3D12CreateDevice");
-    let iidDev=d_iid("f1199818b61d574bbe541821339b85f7");
-    let outDev=Ptr.Alloc(8);
+    const d3d12=Ptr.Resolve("d3d12.dll","D3D12CreateDevice");
+    const iidDev=d_iid("f1199818b61d574bbe541821339b85f7");
+    const outDev=Ptr.Alloc(8);
     var hr=Ptr.CallI32(d3d12,Ptr.Null(),45056,iidDev,outDev);
     if(hr<0){hr=Ptr.CallI32(d3d12,Ptr.Null(),45056,iidDev,outDev);}
     Ptr.Free(iidDev);
@@ -608,35 +608,35 @@ fn d_init_gpu(withWindow:bool)->bool{
     self.device=Ptr.LoadPtr(outDev); Ptr.Free(outDev);
 
     // Command queue.
-    let qd=Ptr.Alloc(16);
+    const qd=Ptr.Alloc(16);
     Ptr.StoreI32(qd,0);
-    let outQ=Ptr.Alloc(8);
-    let iidQ=d_iid("a670c80e7e5d224c8cfc5baae07616ed");
+    const outQ=Ptr.Alloc(8);
+    const iidQ=d_iid("a670c80e7e5d224c8cfc5baae07616ed");
     hr=Ptr.CallI32(d_vt(self.device,8),self.device,qd,iidQ,outQ);
     Ptr.Free(qd);Ptr.Free(iidQ);
     if(hr<0){return false;}
     self.queue=Ptr.LoadPtr(outQ); Ptr.Free(outQ);
 
     // Factory (IDXGIFactory4).
-    let createFac=Ptr.Resolve("dxgi.dll","CreateDXGIFactory2");
-    let iidFac=d_iid("02eac61b36ef4f46bf0c21ca39e5168a");
-    let outFac=Ptr.Alloc(8);
+    const createFac=Ptr.Resolve("dxgi.dll","CreateDXGIFactory2");
+    const iidFac=d_iid("02eac61b36ef4f46bf0c21ca39e5168a");
+    const outFac=Ptr.Alloc(8);
     hr=Ptr.CallI32(createFac,0,iidFac,outFac);
     Ptr.Free(iidFac);
     if(hr<0){return false;}
     self.factory=Ptr.LoadPtr(outFac); Ptr.Free(outFac);
 
     // Command allocator + list (close immediately after creation).
-    let outAlloc=Ptr.Alloc(8);
-    let iidAlloc=d_iid("e4de026159af094bb999b44d73f09b24");
+    const outAlloc=Ptr.Alloc(8);
+    const iidAlloc=d_iid("e4de026159af094bb999b44d73f09b24");
     hr=Ptr.CallI32(d_vt(self.device,9),self.device,0,iidAlloc,outAlloc);
     Ptr.Free(iidAlloc);
     if(hr<0){return false;}
     self.alloc=Ptr.LoadPtr(outAlloc);
     Ptr.Free(outAlloc);
 
-    let outList=Ptr.Alloc(8);
-    let iidList=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
+    const outList=Ptr.Alloc(8);
+    const iidList=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
     hr=Ptr.CallI32(d_vt(self.device,12),self.device,0,0,self.alloc,Ptr.Null(),iidList,outList);
     Ptr.Free(iidList);
     if(hr<0){return false;}
@@ -646,8 +646,8 @@ fn d_init_gpu(withWindow:bool)->bool{
     Ptr.StorePtr(self.execArr,self.list);
 
     // Fence + Win32 event.
-    let outFen=Ptr.Alloc(8);
-    let iidFen=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
+    const outFen=Ptr.Alloc(8);
+    const iidFen=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
     hr=Ptr.CallI32(d_vt(self.device,36),self.device,0,0,iidFen,outFen);
     Ptr.Free(iidFen);
     if(hr<0){return false;}
@@ -657,12 +657,12 @@ fn d_init_gpu(withWindow:bool)->bool{
     self.fenceVal=0;
     // RTV heap (type=2, 4 descriptors) + CBV_SRV_UAV heap (type=0, shader visible, 1024 descriptors).
     self.rtHeap=self.d_rtv_heap(); self.cpuRtv=self.d_heap_cpu(self.rtHeap); self.rtvInc=Ptr.CallI64(d_vt(self.device,15),self.device,2);
-    let shd=Ptr.Alloc(16);
+    const shd=Ptr.Alloc(16);
     Ptr.StoreI32(shd,0);
     Ptr.StoreI32(Ptr.Add(shd,4),1024);
     Ptr.StoreI32(Ptr.Add(shd,8),1); Ptr.StoreI32(Ptr.Add(shd,12),0);
-    let outSh=Ptr.Alloc(8);
-    let iidDh=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    const outSh=Ptr.Alloc(8);
+    const iidDh=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
     hr=Ptr.CallI32(d_vt(self.device,14),self.device,shd,iidDh,outSh); 
     Ptr.Free(shd);Ptr.Free(iidDh);
     if(hr<0){return false;}
@@ -671,12 +671,12 @@ fn d_init_gpu(withWindow:bool)->bool{
     self.srvInc=Ptr.CallI64(d_vt(self.device,15),self.device,0); self.cpuSrv=self.d_heap_cpu(self.srvHeap);
     self.gpuSrv=self.d_heap_gpu(self.srvHeap); // Shaders + PSOs.
     var err=Ptr.Null();
-    let vsRect=d_compile("VSMain","vs_5_1",d_hlsl_solid(),err);
-    let psRect=d_compile("PSMain","ps_5_1",d_hlsl_solid(),err);
-    let psTri=d_compile("PTri","ps_5_1",d_hlsl_tri(),err);
-    let vsTri=d_compile("VSTriMain","vs_5_1",d_hlsl_tri(),err);
-    let vsTex=d_compile("VSTex","vs_5_1",d_hlsl_tex_vs(),err);
-    let psTex=d_compile("PSTex","ps_5_1",d_hlsl_tex_ps(),err);
+    const vsRect=d_compile("VSMain","vs_5_1",d_hlsl_solid(),err);
+    const psRect=d_compile("PSMain","ps_5_1",d_hlsl_solid(),err);
+    const psTri=d_compile("PTri","ps_5_1",d_hlsl_tri(),err);
+    const vsTri=d_compile("VSTriMain","vs_5_1",d_hlsl_tri(),err);
+    const vsTex=d_compile("VSTex","vs_5_1",d_hlsl_tex_vs(),err);
+    const psTex=d_compile("PSTex","ps_5_1",d_hlsl_tex_ps(),err);
     if(Ptr.IsNull(vsRect)||Ptr.IsNull(psRect)||Ptr.IsNull(vsTri)||Ptr.IsNull(psTri)||Ptr.IsNull(vsTex)||Ptr.IsNull(psTex)){
         return false;
     }
@@ -690,7 +690,7 @@ fn d_init_gpu(withWindow:bool)->bool{
 
     if(withWindow){
         Ptr.CallI32(d_vt(self.factory,8),self.factory,self.win,1);
-        let sd=Ptr.Alloc(48);
+        const sd=Ptr.Alloc(48);
         Ptr.StoreI32(sd,self.width);
         Ptr.StoreI32(Ptr.Add(sd,4),self.height);
         Ptr.StoreI32(Ptr.Add(sd,8),87);
@@ -701,7 +701,7 @@ fn d_init_gpu(withWindow:bool)->bool{
         Ptr.StoreI32(Ptr.Add(sd,36),4);
         Ptr.StoreI32(Ptr.Add(sd,40),3);
         Ptr.StoreI32(Ptr.Add(sd,44),0);
-        let outSc=Ptr.Alloc(8);
+        const outSc=Ptr.Alloc(8);
         hr=Ptr.CallI32(d_vt(self.factory,15),self.factory,self.queue,self.win,sd,Ptr.Null(),Ptr.Null(),outSc);
         Ptr.Free(sd);
         if(hr<0){
@@ -709,10 +709,10 @@ fn d_init_gpu(withWindow:bool)->bool{
             Io.Println("CreateSwapChainForHwnd failed hr="+ToString(hr));
             return false;
         }
-        let sc1=Ptr.LoadPtr(outSc);
+        const sc1=Ptr.LoadPtr(outSc);
         Ptr.Free(outSc);
-        let iidSc3=d_iid("db9bd994f8f1b04ab2367da0170edab1");
-        let outSc3=Ptr.Alloc(8);
+        const iidSc3=d_iid("db9bd994f8f1b04ab2367da0170edab1");
+        const outSc3=Ptr.Alloc(8);
         hr=Ptr.CallI32(d_vt(sc1,0),sc1,iidSc3,outSc3);
         Ptr.Free(iidSc3);
         d_rel(sc1);
@@ -728,25 +728,25 @@ fn d_init_gpu(withWindow:bool)->bool{
 fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
     var img=new Dx12Image{tex:Ptr.Null(),w:w,h:h,device:self.device,srvGpu:0,slot:-1};
     if(!self.valid() || w<=0 || h<=0 || Ptr.IsNull(buf)){return img;}
-    let rowPitch=((w*4+255)/256)*256;
-    let tex=self.d_create_tex(w,h,0,1024);
+    const rowPitch=((w*4+255)/256)*256;
+    const tex=self.d_create_tex(w,h,0,1024);
     if(Ptr.IsNull(tex)){return img;}
-    let staging=self.d_create_buf(rowPitch*h,2,2755);
+    const staging=self.d_create_buf(rowPitch*h,2,2755);
     if(Ptr.IsNull(staging)){d_rel(tex);return img;}
-    let mp=Ptr.Alloc(8);
+    const mp=Ptr.Alloc(8);
     Ptr.StorePtr(mp,Ptr.Null());
-    let hrm=Ptr.CallI32(d_vt(staging,8),staging,0,Ptr.Null(),mp);
+    const hrm=Ptr.CallI32(d_vt(staging,8),staging,0,Ptr.Null(),mp);
     if(hrm<0){
         Ptr.Free(mp);d_rel(staging);d_rel(tex);
         return img;
     }
-    let mapped=Ptr.LoadPtr(mp);
+    const mapped=Ptr.LoadPtr(mp);
     Ptr.Free(mp);
     var y:int64=0;
     while(y<h){
         var x:int64=0;
         while(x<w){
-            let px=Ptr.LoadI32(Ptr.Add(buf,(y*w+x)*4));
+            const px=Ptr.LoadI32(Ptr.Add(buf,(y*w+x)*4));
             Ptr.StoreI32(Ptr.Add(mapped,y*rowPitch+x*4),px);
             x+=1;
         }
@@ -756,8 +756,8 @@ fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
 
     self.d_reset_list();
     // Fresh texture is already in COPY_DEST (1024).
-    let dstLoc=Ptr.Alloc(48);
-    let srcLoc=Ptr.Alloc(48);
+    const dstLoc=Ptr.Alloc(48);
+    const srcLoc=Ptr.Alloc(48);
     Ptr.StorePtr(dstLoc,tex);
     Ptr.StoreI32(Ptr.Add(dstLoc,8),0);
     Ptr.StoreI32(Ptr.Add(dstLoc,16),0);
@@ -775,7 +775,7 @@ fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
     self.d_submit_wait();
     d_rel(staging);
 
-    let slot=self.d_texture_slot(tex);
+    const slot=self.d_texture_slot(tex);
     img.tex=tex;
     img.slot=slot;
     img.srvGpu=self.gpuSrv+slot*self.srvInc;
@@ -793,7 +793,7 @@ fn d_texture_slot(tex:ptr)->int64{
         slot=self.nextSrv;
         self.nextSrv+=1;
     }
-    let srvd=Ptr.Alloc(40);
+    const srvd=Ptr.Alloc(40);
     Ptr.StoreI32(srvd,87);
     Ptr.StoreI32(Ptr.Add(srvd,4),4);
     Ptr.StoreI32(Ptr.Add(srvd,8),5768);
@@ -805,8 +805,8 @@ fn d_texture_slot(tex:ptr)->int64{
 
 fn d_scene_region(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{
     if(!self.valid() || !scene_valid(s) || s.queue!=self.queue || s.active || !s.submitted || w<=0 || h<=0){return false;}
-    let slot=self.d_texture_slot(s.color);
-    let image=new Dx12Image{tex:s.color,w:s.width,h:s.height,device:self.device,srvGpu:self.gpuSrv+slot*self.srvInc,slot:slot};
+    const slot=self.d_texture_slot(s.color);
+    const image=new Dx12Image{tex:s.color,w:s.width,h:s.height,device:self.device,srvGpu:self.gpuSrv+slot*self.srvInc,slot:slot};
     // region() retains this color resource until the queued UI frame finishes.
     self.region(image,x,y,w,h,0.0,0.0,1.0,1.0);
     return true;
@@ -815,41 +815,41 @@ fn d_scene_region(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{
 fn png(path:string)->Dx12Image{
     var img=empty_image();
     if(!self.valid()){return img;}
-    let gdi=Ptr.Resolve("gdiplus.dll","GdiplusStartup");
-    let tok=Ptr.Alloc(8);
-    let inp=Ptr.Alloc(24);
+    const gdi=Ptr.Resolve("gdiplus.dll","GdiplusStartup");
+    const tok=Ptr.Alloc(8);
+    const inp=Ptr.Alloc(24);
     Ptr.StoreI32(inp,1);
     var status=Ptr.CallI32(gdi,tok,inp,Ptr.Null());
     Ptr.Free(inp);
     if(status!=0){Ptr.Free(tok);return img;}
-    let tokVal=Ptr.LoadI64(tok);
-    let wp=d_wide(path);
-    let outBmp=Ptr.Alloc(8);
+    const tokVal=Ptr.LoadI64(tok);
+    const wp=d_wide(path);
+    const outBmp=Ptr.Alloc(8);
     Ptr.StorePtr(outBmp,Ptr.Null());
     status=Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipCreateBitmapFromFile"),wp,outBmp);
     Ptr.Free(wp);
     if(status==0){
-        let bmp=Ptr.LoadPtr(outBmp);
-        let wpBuf=Ptr.Alloc(4);let hpBuf=Ptr.Alloc(4);
+        const bmp=Ptr.LoadPtr(outBmp);
+        const wpBuf=Ptr.Alloc(4);const hpBuf=Ptr.Alloc(4);
         Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipGetImageWidth"),bmp,wpBuf);
         Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipGetImageHeight"),bmp,hpBuf);
-        let w=Ptr.LoadI32(wpBuf);let h=Ptr.LoadI32(hpBuf);
+        const w=Ptr.LoadI32(wpBuf);const h=Ptr.LoadI32(hpBuf);
         Ptr.Free(wpBuf);Ptr.Free(hpBuf);
         if(w>0 && h>0 && w<=8192 && h<=8192){
-            let rect=Ptr.Alloc(16);
+            const rect=Ptr.Alloc(16);
             Ptr.StoreI32(rect,0);Ptr.StoreI32(Ptr.Add(rect,4),0);
             Ptr.StoreI32(Ptr.Add(rect,8),w);Ptr.StoreI32(Ptr.Add(rect,12),h);
-            let locked=Ptr.Alloc(24);
-            let st2=Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipBitmapLockBits"),bmp,rect,1,2498570,locked);
+            const locked=Ptr.Alloc(24);
+            const st2=Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipBitmapLockBits"),bmp,rect,1,2498570,locked);
             if(st2==0){
-                let scan0=Ptr.LoadPtr(Ptr.Add(locked,16));
-                let stride=Ptr.LoadI32(Ptr.Add(locked,8));
-                let buf=Ptr.Alloc(w*h*4+4);
+                const scan0=Ptr.LoadPtr(Ptr.Add(locked,16));
+                const stride=Ptr.LoadI32(Ptr.Add(locked,8));
+                const buf=Ptr.Alloc(w*h*4+4);
                 var y:int64=0;
                 while(y<h){
                     var x:int64=0;
                     while(x<w){
-                        let px=Ptr.LoadI32(Ptr.Add(scan0,y*stride+x*4));
+                        const px=Ptr.LoadI32(Ptr.Add(scan0,y*stride+x*4));
                         Ptr.StoreI32(Ptr.Add(buf,(y*w+x)*4),px);
                         x+=1;
                     }
@@ -878,25 +878,25 @@ pub fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
 fn label_with_font(s:string,w:int64,fg:int64,bg:int64,supplied:ptr)->Dx12Image{
     var out=empty_image();
     if(!self.valid() || w<=0 || w>4096){return out;}
-    let h:int64=24;
-    let hdc=Ptr.CallPtr(d_g("CreateCompatibleDC"),0);
+    const h:int64=24;
+    const hdc=Ptr.CallPtr(d_g("CreateCompatibleDC"),0);
     if(Ptr.IsNull(hdc)){return out;}
-    let bmi=Ptr.Alloc(44);
+    const bmi=Ptr.Alloc(44);
     Ptr.StoreI32(bmi,40);
     Ptr.StoreI32(Ptr.Add(bmi,4),w);
     Ptr.StoreI32(Ptr.Add(bmi,8),0-h);
     Ptr.StoreI32(Ptr.Add(bmi,12),32*65536+1);
-    let bitsCell=Ptr.Alloc(8);
-    let hbm=Ptr.CallPtr(d_g("CreateDIBSection"),hdc,bmi,0,bitsCell,0,0);
+    const bitsCell=Ptr.Alloc(8);
+    const hbm=Ptr.CallPtr(d_g("CreateDIBSection"),hdc,bmi,0,bitsCell,0,0);
     Ptr.Free(bmi);
     if(Ptr.IsNull(hbm)){Ptr.Free(bitsCell);Ptr.CallI32(d_g("DeleteDC"),hdc);return out;}
-    let bitsPtr=Ptr.LoadPtr(bitsCell);
+    const bitsPtr=Ptr.LoadPtr(bitsCell);
     Ptr.Free(bitsCell);
-    let old=Ptr.CallPtr(d_g("SelectObject"),hdc,hbm);
-    let fgBgr=((fg%256)*65536)+((fg/256)%256)*256+(fg/65536)%256;
-    let bgBgr=((bg%256)*65536)+((bg/256)%256)*256+(bg/65536)%256;
-    let brush=Ptr.CallPtr(d_g("CreateSolidBrush"),bgBgr);
-    let rc=Ptr.Alloc(16);
+    const old=Ptr.CallPtr(d_g("SelectObject"),hdc,hbm);
+    const fgBgr=((fg%256)*65536)+((fg/256)%256)*256+(fg/65536)%256;
+    const bgBgr=((bg%256)*65536)+((bg/256)%256)*256+(bg/65536)%256;
+    const brush=Ptr.CallPtr(d_g("CreateSolidBrush"),bgBgr);
+    const rc=Ptr.Alloc(16);
     Ptr.StoreI32(rc,0);Ptr.StoreI32(Ptr.Add(rc,4),0);
     Ptr.StoreI32(Ptr.Add(rc,8),w);Ptr.StoreI32(Ptr.Add(rc,12),h);
     Ptr.CallI32(d_u("FillRect"),hdc,rc,brush);
@@ -905,24 +905,24 @@ fn label_with_font(s:string,w:int64,fg:int64,bg:int64,supplied:ptr)->Dx12Image{
     Ptr.CallI32(d_g("SetBkMode"),hdc,1);
     Ptr.CallI32(d_g("SetTextColor"),hdc,fgBgr);
     var font=supplied;
-    let owns=Ptr.IsNull(font);
+    const owns=Ptr.IsNull(font);
     if(owns){
-        let face=d_wide("Microsoft YaHei UI");
+        const face=d_wide("Microsoft YaHei UI");
         font=Ptr.CallPtr(d_g("CreateFontW"),16,0,0,0,400,0,0,0,1,0,0,0,0,face);
         Ptr.Free(face);
     }
     if(!Ptr.IsNull(font)){
-        let oldFont=Ptr.CallPtr(d_g("SelectObject"),hdc,font);
+        const oldFont=Ptr.CallPtr(d_g("SelectObject"),hdc,font);
         if(!Ptr.IsNull(oldFont)){
-            let ws=d_wide(s);
-            let slen=Ptr.CallI32(d_k("lstrlenW"),ws);
-            let drawn=Ptr.CallI32(d_g("TextOutW"),hdc,4,3,ws,slen)!=0;
+            const ws=d_wide(s);
+            const slen=Ptr.CallI32(d_k("lstrlenW"),ws);
+            const drawn=Ptr.CallI32(d_g("TextOutW"),hdc,4,3,ws,slen)!=0;
             Ptr.Free(ws);
             if(drawn && Ptr.CallI32(d_g("GdiFlush"))!=0){
-                let dIB=Ptr.Alloc(w*h*4+4);
+                const dIB=Ptr.Alloc(w*h*4+4);
                 var i:int64=0;
                 while(i<w*h){
-                    let px=Ptr.LoadI32(Ptr.Add(bitsPtr,i*4));
+                    const px=Ptr.LoadI32(Ptr.Add(bitsPtr,i*4));
                     var low24=px%16777216;
                     if(low24<0){low24+=16777216;}
                     Ptr.StoreI32(Ptr.Add(dIB,i*4),low24+4278190080);
@@ -951,9 +951,9 @@ pub fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:floa
 }
 
 pub fn quad(x:int64,y:int64,w:int64,h:int64,rgb:int64){
-    let r=(((rgb/65536)%256) as float64)/255.0;
-    let g=(((rgb/256)%256) as float64)/255.0;
-    let b=((rgb%256) as float64)/255.0;
+    const r=(((rgb/65536)%256) as float64)/255.0;
+    const g=(((rgb/256)%256) as float64)/255.0;
+    const b=((rgb%256) as float64)/255.0;
     self.rgba(x,y,w,h,r,g,b,1.0);
 }
 
@@ -984,16 +984,16 @@ pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64)
 
 pub fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
     if(thickness<=0){return;}
-    let dx=(x1-x0) as float64;
-    let dy=(y1-y0) as float64;
-    let len=Math.Sqrt(dx*dx+dy*dy);
+    const dx=(x1-x0) as float64;
+    const dy=(y1-y0) as float64;
+    const len=Math.Sqrt(dx*dx+dy*dy);
     if(len<0.0001){return;}
-    let nx=-dy/len*(thickness as float64)/2.0;
-    let ny=dx/len*(thickness as float64)/2.0;
-    let ax=x0 as float64+nx;var ay=y0 as float64+ny;
-    let bx=x1 as float64+nx;var by=y1 as float64+ny;
-    let cx0=x0 as float64-nx;var cy0=y0 as float64-ny;
-    let dx0=x1 as float64-nx;var dy0=y1 as float64-ny;
+    const nx=-dy/len*(thickness as float64)/2.0;
+    const ny=dx/len*(thickness as float64)/2.0;
+    const ax=x0 as float64+nx;var ay=y0 as float64+ny;
+    const bx=x1 as float64+nx;var by=y1 as float64+ny;
+    const cx0=x0 as float64-nx;var cy0=y0 as float64-ny;
+    const dx0=x1 as float64-nx;var dy0=y1 as float64-ny;
     self.triangle((ax) as int64,(ay) as int64,(bx) as int64,(by) as int64,(cx0) as int64,(cy0) as int64,rgb);
     self.triangle((cx0) as int64,(cy0) as int64,(bx) as int64,(by) as int64,(dx0) as int64,(dy0) as int64,rgb);
 }
@@ -1022,12 +1022,12 @@ pub fn blit(img:Dx12Image,x:int64,y:int64){
 
 fn d_encode_pass(target:ptr,rtvHandle:int64,beforeState:int64,isOff:bool){
     d_barrier(self.list,target,beforeState,4);
-    let rtvCell=Ptr.Alloc(8);
+    const rtvCell=Ptr.Alloc(8);
     Ptr.StoreI64(rtvCell,rtvHandle);
     Ptr.CallVoid(d_vt(self.list,46),self.list,1,rtvCell,0,Ptr.Null());
     Ptr.Free(rtvCell);
-    let vp=Ptr.Alloc(24);
-    let tmp=Ptr.Alloc(8);
+    const vp=Ptr.Alloc(24);
+    const tmp=Ptr.Alloc(8);
     d_putf(vp,0,0.0,tmp);d_putf(vp,4,0.0,tmp);
     d_putf(vp,8,self.width as float64,tmp);d_putf(vp,12,self.height as float64,tmp);
     d_putf(vp,16,0.0,tmp);d_putf(vp,20,1.0,tmp);
@@ -1035,19 +1035,19 @@ fn d_encode_pass(target:ptr,rtvHandle:int64,beforeState:int64,isOff:bool){
     Ptr.CallVoid(d_vt(self.list,21),self.list,1,vp);
     Ptr.Free(vp);
     Ptr.CallVoid(d_vt(self.list,20),self.list,4);
-    let clr=Ptr.Alloc(16);
-    let ft=Ptr.Alloc(8);
+    const clr=Ptr.Alloc(16);
+    const ft=Ptr.Alloc(8);
     d_putf(clr,0,0.06,ft);d_putf(clr,4,0.08,ft);d_putf(clr,8,0.12,ft);d_putf(clr,12,1.0,ft);
     Ptr.Free(ft);
     Ptr.CallVoid(d_vt(self.list,48),self.list,rtvHandle,clr,0,Ptr.Null());
     Ptr.Free(clr);
     Ptr.CallVoid(d_vt(self.list,30),self.list,self.rootSig);
-    let heapCell=Ptr.Alloc(8);Ptr.StorePtr(heapCell,self.srvHeap);Ptr.CallVoid(d_vt(self.list,28),self.list,1,heapCell);Ptr.Free(heapCell);
-    let cb=Ptr.Alloc(64);
-    let t2=Ptr.Alloc(8);
+    const heapCell=Ptr.Alloc(8);Ptr.StorePtr(heapCell,self.srvHeap);Ptr.CallVoid(d_vt(self.list,28),self.list,1,heapCell);Ptr.Free(heapCell);
+    const cb=Ptr.Alloc(64);
+    const t2=Ptr.Alloc(8);
     var i:int32=0;
     while(i<self.draws.Len()){
-        let d=self.draws.Get(i);
+        const d=self.draws.Get(i);
         if(d.kind==2){
             Ptr.CallVoid(d_vt(self.list,25),self.list,self.psoTex);
         }else if(d.kind==1){
@@ -1087,7 +1087,7 @@ pub fn end(){
     self.d_submit_wait();
     self.offState=4;
     if(!Ptr.IsNull(self.swap) && !Ptr.IsNull(self.win)){
-        let idx=Ptr.CallI32(d_vt(self.swap,36),self.swap);
+        const idx=Ptr.CallI32(d_vt(self.swap,36),self.swap);
         var rtv=self.cpuRtv+self.rtvInc;
         var bb=self.bb0;
         if(idx==1){rtv=self.cpuRtv+2*self.rtvInc;bb=self.bb1;}
@@ -1104,8 +1104,8 @@ fn present(){
 
 fn read_bgra()->ptr{
     if(!self.valid()){return Ptr.Null();}
-    let rowPitch=((self.width*4+255)/256)*256;
-    let need=rowPitch*self.height;
+    const rowPitch=((self.width*4+255)/256)*256;
+    const need=rowPitch*self.height;
     if(need>self.readCap || Ptr.IsNull(self.readback)){
         d_rel(self.readback);
         self.readback=self.d_create_buf(need,3,1024);
@@ -1114,8 +1114,8 @@ fn read_bgra()->ptr{
     if(Ptr.IsNull(self.readback)){return Ptr.Null();}
     self.d_reset_list();
     d_barrier(self.list,self.offTex,self.offState,2048);
-    let dstLoc=Ptr.Alloc(48);
-    let srcLoc=Ptr.Alloc(48);
+    const dstLoc=Ptr.Alloc(48);
+    const srcLoc=Ptr.Alloc(48);
     Ptr.StorePtr(dstLoc,self.readback);
     Ptr.StoreI32(Ptr.Add(dstLoc,8),1);
     Ptr.StoreI64(Ptr.Add(dstLoc,16),0);
@@ -1132,19 +1132,19 @@ fn read_bgra()->ptr{
     self.d_submit_wait();
     self.offState=2048;
 
-    let mp=Ptr.Alloc(8);
+    const mp=Ptr.Alloc(8);
     Ptr.StorePtr(mp,Ptr.Null());
-    let hrm=Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),mp);
+    const hrm=Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),mp);
     if(hrm<0){Ptr.Free(mp);return Ptr.Null();}
-    let mapped=Ptr.LoadPtr(mp);
+    const mapped=Ptr.LoadPtr(mp);
     Ptr.Free(mp);
-    let size=self.width*self.height*4;
-    let out=Ptr.Alloc(size+16);
+    const size=self.width*self.height*4;
+    const out=Ptr.Alloc(size+16);
     var y:int64=0;
     while(y<self.height){
         var x:int64=0;
         while(x<self.width){
-            let px=Ptr.LoadI32(Ptr.Add(mapped,y*rowPitch+x*4));
+            const px=Ptr.LoadI32(Ptr.Add(mapped,y*rowPitch+x*4));
             Ptr.StoreI32(Ptr.Add(out,(y*self.width+x)*4),px);
             x+=1;
         }
@@ -1156,10 +1156,10 @@ fn read_bgra()->ptr{
 
 fn capture(file:string)->bool{
     if(!self.valid()){return false;}
-    let pixels=self.read_bgra();
+    const pixels=self.read_bgra();
     if(Ptr.IsNull(pixels)){return false;}
-    let size=self.width*self.height*4;
-    let filebuf=Ptr.Alloc(size+64);
+    const size=self.width*self.height*4;
+    const filebuf=Ptr.Alloc(size+64);
     Ptr.StoreI32(filebuf,19778);
     Ptr.StoreI32(Ptr.Add(filebuf,2),size+54);
     Ptr.StoreI32(Ptr.Add(filebuf,10),54);
@@ -1170,21 +1170,21 @@ fn capture(file:string)->bool{
     Ptr.StoreI32(Ptr.Add(filebuf,34),size);
     var row:int64=0;
     while(row<self.height){
-        let srcRow=self.height-1-row;
+        const srcRow=self.height-1-row;
         var col:int64=0;
         while(col<self.width){
-            let px=Ptr.LoadI32(Ptr.Add(pixels,(srcRow*self.width+col)*4));
+            const px=Ptr.LoadI32(Ptr.Add(pixels,(srcRow*self.width+col)*4));
             Ptr.StoreI32(Ptr.Add(filebuf,54+(row*self.width+col)*4),px);
             col+=1;
         }
         row+=1;
     }
-    let wpath=d_wide(file);
-    let hf=Ptr.CallPtr(d_k("CreateFileW"),wpath,1073741824,0,Ptr.Null(),2,128,Ptr.Null());
+    const wpath=d_wide(file);
+    const hf=Ptr.CallPtr(d_k("CreateFileW"),wpath,1073741824,0,Ptr.Null(),2,128,Ptr.Null());
     Ptr.Free(wpath);
     var ok=false;
     if(!Ptr.IsNull(hf) && Ptr.CallI32(d_k("GetFileType"),hf)>0){
-        let written=Ptr.Alloc(8);
+        const written=Ptr.Alloc(8);
         ok=Ptr.CallI32(d_k("WriteFile"),hf,filebuf,size+54,written,Ptr.Null())!=0;
         Ptr.Free(written);
         Ptr.CallI32(d_k("CloseHandle"),hf);
@@ -1196,7 +1196,7 @@ fn capture(file:string)->bool{
 pub fn image_from_bgra(buf:ptr,w:int64,h:int64)->Dx12Image{
     if(!self.valid() || Ptr.IsNull(buf) || w<=0 || h<=0){return empty_image();}
     self.inStream=true;
-    let out=self.d_upload_tex(buf,w,h);
+    const out=self.d_upload_tex(buf,w,h);
     self.inStream=false;
     return out;
 }
@@ -1207,20 +1207,20 @@ pub fn poll(){
     var ck=Ptr.CallI32(d_u("GetAsyncKeyState"),17)%65536;if(ck<0){ck+=65536;}self.ctrl=ck>=32768;
     var sk=Ptr.CallI32(d_u("GetAsyncKeyState"),16)%65536;if(sk<0){sk+=65536;}self.shift=sk>=32768;
     if(Ptr.CallI32(d_u("IsWindow"),self.win)==0){self.closed=true;return;}
-    let msg=Ptr.Alloc(64);
-    let peek=d_u("PeekMessageW");
+    const msg=Ptr.Alloc(64);
+    const peek=d_u("PeekMessageW");
     var guard:int32=0;
     while(guard<128){
         guard+=1;
         if(Ptr.CallI32(peek,msg,self.win,0,0,1)==0){break;}
-        let kind=Ptr.LoadI32(Ptr.Add(msg,8));
+        const kind=Ptr.LoadI32(Ptr.Add(msg,8));
         if(kind==18 || kind==16){
             if(kind==18 || Ptr.LoadPtr(msg)==self.win){self.closed=true;Ptr.Free(msg);return;}
         }
         Ptr.CallI32(d_u("TranslateMessage"),msg);
         Ptr.CallI32(d_u("DispatchMessageW"),msg);
         if(kind==512 || kind==513 || kind==516 || kind==519){
-            let lp=Ptr.LoadI64(Ptr.Add(msg,24));
+            const lp=Ptr.LoadI64(Ptr.Add(msg,24));
             var mx=lp%65536;if(mx>32767){mx-=65536;}
             var my=(lp/65536)%65536;if(my>32767){my-=65536;}
             self.x=mx;self.y=my;
@@ -1241,15 +1241,15 @@ pub fn poll(){
         }else if(kind==256){
             self.code=Ptr.LoadI64(Ptr.Add(msg,16));
         }else if(kind==258){
-            let u=Ptr.LoadI64(Ptr.Add(msg,16));
+            const u=Ptr.LoadI64(Ptr.Add(msg,16));
             if(u>=32 && !self.ctrl){self.input=self.input+d_utf8_char(u);}
         }
     }
     Ptr.Free(msg);
-    let cr=Ptr.Alloc(16);
+    const cr=Ptr.Alloc(16);
     Ptr.CallI32(d_u("GetClientRect"),self.win,cr);
-    let cw=Ptr.LoadI32(Ptr.Add(cr,8));
-    let ch=Ptr.LoadI32(Ptr.Add(cr,12));
+    const cw=Ptr.LoadI32(Ptr.Add(cr,8));
+    const ch=Ptr.LoadI32(Ptr.Add(cr,12));
     Ptr.Free(cr);
     if(cw>0 && ch>0){self.resize(cw,ch);}
 }
@@ -1293,7 +1293,7 @@ pub fn close(){
 }
 
 fn d_empty_host(w:int64,h:int64)->Dx12Host{
-    let draws:List<Dx12Draw> = List.New();
+    const draws:List<Dx12Draw> = List.New();
     return new Dx12Host{win:Ptr.Null(),device:Ptr.Null(),queue:Ptr.Null(),swap:Ptr.Null(),
         alloc:Ptr.Null(),list:Ptr.Null(),fence:Ptr.Null(),ev:Ptr.Null(),execArr:Ptr.Null(),fenceVal:0,
         rtHeap:Ptr.Null(),srvHeap:Ptr.Null(),rtvInc:0,srvInc:0,cpuRtv:0,cpuSrv:0,gpuSrv:0,
@@ -1305,7 +1305,7 @@ fn d_empty_host(w:int64,h:int64)->Dx12Host{
 }
 
 fn d_res_desc_tex(w:int64,h:int64,flags:int64)->ptr{
-    let rd=Ptr.Alloc(56);
+    const rd=Ptr.Alloc(56);
     Ptr.StoreI32(rd,3);
     Ptr.StoreI64(Ptr.Add(rd,16),w);
     Ptr.StoreI32(Ptr.Add(rd,24),h);
@@ -1318,7 +1318,7 @@ fn d_res_desc_tex(w:int64,h:int64,flags:int64)->ptr{
 }
 
 fn d_res_desc_buf(byteSize:int64)->ptr{
-    let rd=Ptr.Alloc(56);
+    const rd=Ptr.Alloc(56);
     Ptr.StoreI32(rd,1);
     Ptr.StoreI64(Ptr.Add(rd,16),byteSize);
     Ptr.StoreI32(Ptr.Add(rd,24),1);
@@ -1332,7 +1332,7 @@ fn d_res_desc_buf(byteSize:int64)->ptr{
 
 fn d_barrier(list:ptr,res:ptr,before:int64,after:int64){
     if(Ptr.IsNull(res)||before==after){return;}
-    let b=Ptr.Alloc(32);
+    const b=Ptr.Alloc(32);
     Ptr.StoreI32(b,0);
     Ptr.StoreI32(Ptr.Add(b,4),0);
     Ptr.StorePtr(Ptr.Add(b,8),res);
@@ -1344,11 +1344,11 @@ fn d_barrier(list:ptr,res:ptr,before:int64,after:int64){
 }
 
 fn d_scene_heap(device:ptr,kind:int64)->ptr{
-    let desc=Ptr.Alloc(16);
+    const desc=Ptr.Alloc(16);
     Ptr.StoreI32(desc,kind);Ptr.StoreI32(Ptr.Add(desc,4),1);
-    let iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
-    let out=Ptr.Alloc(8);
-    let status=Ptr.CallI32(d_vt(device,14),device,desc,iid,out);
+    const iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,14),device,desc,iid,out);
     var heap=Ptr.Null();
     if(status==0){heap=Ptr.LoadPtr(out);}
     Ptr.Free(out);Ptr.Free(iid);Ptr.Free(desc);
@@ -1356,13 +1356,13 @@ fn d_scene_heap(device:ptr,kind:int64)->ptr{
 }
 
 fn d_scene_buffer(device:ptr,size:int64,heap:int64,state:int64)->ptr{
-    let properties=Ptr.Alloc(20);
+    const properties=Ptr.Alloc(20);
     Ptr.StoreI32(properties,heap);
     Ptr.StoreI32(Ptr.Add(properties,12),1);Ptr.StoreI32(Ptr.Add(properties,16),1);
-    let resource=d_res_desc_buf(size);
-    let iid=d_iid("be4264692ea75940bc795b5c98040fad");
-    let out=Ptr.Alloc(8);
-    let status=Ptr.CallI32(d_vt(device,27),device,properties,0,resource,state,Ptr.Null(),iid,out);
+    const resource=d_res_desc_buf(size);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,27),device,properties,0,resource,state,Ptr.Null(),iid,out);
     var result=Ptr.Null();
     if(status==0){result=Ptr.LoadPtr(out);}
     Ptr.Free(out);Ptr.Free(iid);Ptr.Free(resource);Ptr.Free(properties);
@@ -1379,10 +1379,10 @@ pub class Dx12Scene {
     active:bool; submitted:bool; waiting:bool; lost:bool;
 
     fn make_commands()->bool{
-        let slot=Ptr.Alloc(8);
-        let allocator=d_iid("e4de026159af094bb999b44d73f09b24");
-        let graphics=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
-        let sync=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
+        const slot=Ptr.Alloc(8);
+        const allocator=d_iid("e4de026159af094bb999b44d73f09b24");
+        const graphics=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
+        const sync=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
         if(Ptr.CallI32(d_vt(self.device,9),self.device,0,allocator,slot)==0){self.alloc=Ptr.LoadPtr(slot);}
         if(!Ptr.IsNull(self.alloc) && Ptr.CallI32(d_vt(self.device,12),self.device,0,0,self.alloc,Ptr.Null(),graphics,slot)==0){
             self.list=Ptr.LoadPtr(slot);
@@ -1399,7 +1399,7 @@ pub class Dx12Scene {
         self.device=win.device;d_retain(self.device);
         self.queue=win.queue;d_retain(self.queue);
         self.color=win.d_create_tex(self.width,self.height,1,4);
-        let depthDesc=d_res_desc_tex(self.width,self.height,2);
+        const depthDesc=d_res_desc_tex(self.width,self.height,2);
         Ptr.StoreI32(Ptr.Add(depthDesc,32),40);
         self.depth=win.d_commit_res(1,depthDesc,16);
         self.colorHeap=d_scene_heap(self.device,2);
@@ -1411,10 +1411,10 @@ pub class Dx12Scene {
         Ptr.CallVoid(d_vt(self.device,21),self.device,self.depth,Ptr.Null(),self.dsv);
         self.root=d_scene_root(self.device);
         if(Ptr.IsNull(self.root)){return false;}
-        let shader=d_scene_shader();
-        let vs=d_compile("SceneVertex","vs_5_1",shader,Ptr.Null());
-        let clear=d_compile("ClearVertex","vs_5_1",shader,Ptr.Null());
-        let ps=d_compile("SceneFragment","ps_5_1",shader,Ptr.Null());
+        const shader=d_scene_shader();
+        const vs=d_compile("SceneVertex","vs_5_1",shader,Ptr.Null());
+        const clear=d_compile("ClearVertex","vs_5_1",shader,Ptr.Null());
+        const ps=d_compile("SceneFragment","ps_5_1",shader,Ptr.Null());
         if(!Ptr.IsNull(vs) && !Ptr.IsNull(clear) && !Ptr.IsNull(ps)){
             self.pipeline=d_scene_pso(self.device,self.root,vs,ps,false);
             self.clearPipe=d_scene_pso(self.device,self.root,clear,ps,true);
@@ -1432,7 +1432,7 @@ pub class Dx12Scene {
 
     fn wait()->bool{
         if(!self.waiting){return true;}
-        let completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+        const completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
         if(completed<0){self.waiting=false;return false;}
         if(completed<self.value){
             if(Ptr.CallI32(d_k("ResetEvent"),self.event)==0 ||
@@ -1446,7 +1446,7 @@ pub class Dx12Scene {
 
     fn queued()->bool{
         if(Ptr.CallI32(d_vt(self.list,9),self.list)!=0){self.lost=true;return false;}
-        let lists=Ptr.Add(self.scratch,232);
+        const lists=Ptr.Add(self.scratch,232);
         Ptr.StorePtr(lists,self.list);
         Ptr.CallVoid(d_vt(self.queue,10),self.queue,1,lists);
         self.value+=1;self.waiting=true;
@@ -1479,8 +1479,8 @@ pub class Dx12Scene {
 
     fn viewport(x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
-        let data=self.scratch;
-        let tmp=Ptr.Add(data,80);
+        const data=self.scratch;
+        const tmp=Ptr.Add(data,80);
         d_putf(data,0,x as float64,tmp);d_putf(data,4,y as float64,tmp);
         d_putf(data,8,w as float64,tmp);d_putf(data,12,h as float64,tmp);
         Ptr.StoreI32(Ptr.Add(data,16),0);Ptr.StoreI32(Ptr.Add(data,20),0x3f800000);
@@ -1490,7 +1490,7 @@ pub class Dx12Scene {
 
     fn scissor(x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
-        let data=self.scratch;
+        const data=self.scratch;
         Ptr.StoreI32(data,x);Ptr.StoreI32(Ptr.Add(data,4),y);
         Ptr.StoreI32(Ptr.Add(data,8),x+w);Ptr.StoreI32(Ptr.Add(data,12),y+h);
         Ptr.CallVoid(d_vt(self.list,22),self.list,1,data);
@@ -1498,8 +1498,8 @@ pub class Dx12Scene {
     }
 
     fn color_constants(rgb:int64,opaque:bool){
-        let data=Ptr.Add(self.scratch,64);
-        let tmp=Ptr.Add(self.scratch,80);
+        const data=Ptr.Add(self.scratch,64);
+        const tmp=Ptr.Add(self.scratch,80);
         d_putf(data,0,(((rgb/65536)%256) as float64)/255.0,tmp);
         d_putf(data,4,(((rgb/256)%256) as float64)/255.0,tmp);
         d_putf(data,8,((rgb%256) as float64)/255.0,tmp);
@@ -1531,19 +1531,19 @@ pub class Dx12Scene {
 
     fn reserve(bytes:int64)->int64{
         if(bytes<1 || bytes>134217728){return -1;}
-        let length=(bytes+15)/16*16;
+        const length=(bytes+15)/16*16;
         if(self.frameBytes>134217728-length){return -1;}
         if(self.streamUsed+length>self.streamCap){
             var capacity=self.streamCap*2;
             if(capacity<65536){capacity=65536;}
             while(capacity<length){capacity*=2;}
             if(capacity>134217728){capacity=134217728;}
-            let replacement=d_scene_buffer(self.device,capacity,2,2755);
+            const replacement=d_scene_buffer(self.device,capacity,2,2755);
             if(Ptr.IsNull(replacement)){return -1;}
-            let slot=Ptr.Add(self.scratch,240);
+            const slot=Ptr.Add(self.scratch,240);
             Ptr.StorePtr(slot,Ptr.Null());
             if(Ptr.CallI32(d_vt(replacement,8),replacement,0,Ptr.Null(),slot)!=0){d_rel(replacement);return -1;}
-            let mapped=Ptr.LoadPtr(slot);
+            const mapped=Ptr.LoadPtr(slot);
             if(Ptr.IsNull(mapped)){d_rel(replacement);return -1;}
             if(!Ptr.IsNull(self.stream)){
                 Ptr.CallVoid(d_vt(self.stream,9),self.stream,0,Ptr.Null());
@@ -1551,7 +1551,7 @@ pub class Dx12Scene {
             }
             self.stream=replacement;self.mapped=mapped;self.streamCap=capacity;self.streamUsed=0;
         }
-        let offset=self.streamUsed;
+        const offset=self.streamUsed;
         self.streamUsed+=length;self.frameBytes+=length;
         return offset;
     }
@@ -1559,49 +1559,49 @@ pub class Dx12Scene {
     fn draw_stream(m:ptr,rgb:int64,positions:ptr,vertexCount:int64,stride:int64,indices:ptr,count:int64,indexBytes:int64)->bool{
         if(!self.active || Ptr.IsNull(m) || Ptr.IsNull(positions) || rgb<0 || rgb>0xffffff ||
            vertexCount<3 || vertexCount>1048576 || stride<12 || stride>4096 || count<3 || count>3145728 || count%3!=0){return false;}
-        let indexed=!Ptr.IsNull(indices);
+        const indexed=!Ptr.IsNull(indices);
         if(!indexed && (indexBytes!=0 || count>vertexCount)){return false;}
         if(indexed && indexBytes!=2 && indexBytes!=4){return false;}
         if(indexed){
             var i:int64=0;
             while(i<count){
-                let slot=Ptr.Add(indices,i*indexBytes);
+                const slot=Ptr.Add(indices,i*indexBytes);
                 var index=Ptr.LoadU8(slot)+256*Ptr.LoadU8(Ptr.Add(slot,1));
                 if(indexBytes==4){index=Ptr.LoadI32(slot);}
                 if(index<0 || index>=vertexCount){return false;}
                 i+=1;
             }
         }
-        let constants=self.scratch;
-        let tmp=Ptr.Add(constants,80);
+        const constants=self.scratch;
+        const tmp=Ptr.Add(constants,80);
         var at:int64=0;
         while(at<16){
-            let component=Ptr.LoadF64(Ptr.Add(m,at*8));
+            const component=Ptr.LoadF64(Ptr.Add(m,at*8));
             if(!(Math.Abs(component)<=1.0e30)){return false;}
             d_putf(constants,at*4,component,tmp);
             at+=1;
         }
         self.color_constants(rgb,true);
-        let size=vertexCount*12;
-        let indexStart=(size+15)/16*16;
-        let indexSize=count*indexBytes;
-        let offset=self.reserve(indexStart+indexSize);
+        const size=vertexCount*12;
+        const indexStart=(size+15)/16*16;
+        const indexSize=count*indexBytes;
+        const offset=self.reserve(indexStart+indexSize);
         if(offset<0){return false;}
-        let copy=Ptr.Resolve("msvcrt.dll","memcpy");
-        let dst=Ptr.Add(self.mapped,offset);
+        const copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        const dst=Ptr.Add(self.mapped,offset);
         if(stride==12){Ptr.CallPtr(copy,dst,positions,size);}
         else{
             var row:int64=0;
             while(row<vertexCount){Ptr.CallPtr(copy,Ptr.Add(dst,row*12),Ptr.Add(positions,row*stride),12);row+=1;}
         }
-        let address=Ptr.CallI64(d_vt(self.stream,11),self.stream)+offset;
-        let vb=Ptr.Add(self.scratch,96);
+        const address=Ptr.CallI64(d_vt(self.stream,11),self.stream)+offset;
+        const vb=Ptr.Add(self.scratch,96);
         Ptr.StoreI64(vb,address);Ptr.StoreI32(Ptr.Add(vb,8),size);Ptr.StoreI32(Ptr.Add(vb,12),12);
         Ptr.CallVoid(d_vt(self.list,36),self.list,0,20,constants,0);
         Ptr.CallVoid(d_vt(self.list,44),self.list,0,1,vb);
         if(indexed){
             Ptr.CallPtr(copy,Ptr.Add(dst,indexStart),indices,indexSize);
-            let ib=Ptr.Add(self.scratch,112);
+            const ib=Ptr.Add(self.scratch,112);
             Ptr.StoreI64(ib,address+indexStart);Ptr.StoreI32(Ptr.Add(ib,8),indexSize);
             var format:int64=57;
             if(indexBytes==4){format=42;}
@@ -1627,18 +1627,18 @@ pub class Dx12Scene {
     fn read_scene(x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
         if(!scene_valid(self) || !self.submitted || self.active || self.waiting || Ptr.IsNull(out) ||
            w<1 || h<1 || x<0 || y<0 || x>self.width-w || y>self.height-h){return false;}
-        let pitch=(w*4+255)/256*256;
-        let required=pitch*h;
+        const pitch=(w*4+255)/256*256;
+        const required=pitch*h;
         if(Ptr.IsNull(self.readback) || self.readCap<required){
-            let next=d_scene_buffer(self.device,required,3,1024);
+            const next=d_scene_buffer(self.device,required,3,1024);
             if(Ptr.IsNull(next)){return false;}
             d_rel(self.readback);self.readback=next;self.readCap=required;
         }
         if(!self.reset(self.pipeline)){return false;}
         d_barrier(self.list,self.color,128,2048);
-        let dst=self.scratch;
-        let src=Ptr.Add(dst,48);
-        let box=Ptr.Add(dst,96);
+        const dst=self.scratch;
+        const src=Ptr.Add(dst,48);
+        const box=Ptr.Add(dst,96);
         Ptr.StorePtr(dst,self.readback);Ptr.StoreI32(Ptr.Add(dst,8),1);Ptr.StoreI64(Ptr.Add(dst,16),0);
         Ptr.StoreI32(Ptr.Add(dst,24),87);Ptr.StoreI32(Ptr.Add(dst,28),w);Ptr.StoreI32(Ptr.Add(dst,32),h);
         Ptr.StoreI32(Ptr.Add(dst,36),1);Ptr.StoreI32(Ptr.Add(dst,40),pitch);
@@ -1648,12 +1648,12 @@ pub class Dx12Scene {
         Ptr.CallVoid(d_vt(self.list,16),self.list,dst,0,0,0,src,box);
         d_barrier(self.list,self.color,2048,128);
         if(!self.queued()){return false;}
-        let slot=Ptr.Add(self.scratch,240);
+        const slot=Ptr.Add(self.scratch,240);
         Ptr.StorePtr(slot,Ptr.Null());
         if(Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),slot)!=0){return false;}
-        let bytes=Ptr.LoadPtr(slot);
+        const bytes=Ptr.LoadPtr(slot);
         if(Ptr.IsNull(bytes)){Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());return false;}
-        let copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        const copy=Ptr.Resolve("msvcrt.dll","memcpy");
         var row:int64=0;
         while(row<h){Ptr.CallPtr(copy,Ptr.Add(out,row*w*4),Ptr.Add(bytes,row*pitch),w*4);row+=1;}
         Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());
@@ -1662,8 +1662,8 @@ pub class Dx12Scene {
 }
 
 pub fn new_scene(win:Dx12Host,w:int64,h:int64)->Dx12Scene{
-    let nil=Ptr.Null();
-    let scene=new Dx12Scene{width:w,height:h,device:nil,queue:nil,alloc:nil,list:nil,fence:nil,event:nil,value:0,
+    const nil=Ptr.Null();
+    const scene=new Dx12Scene{width:w,height:h,device:nil,queue:nil,alloc:nil,list:nil,fence:nil,event:nil,value:0,
         color:nil,depth:nil,colorHeap:nil,depthHeap:nil,rtv:0,dsv:0,colorState:4,root:nil,pipeline:nil,clearPipe:nil,scratch:nil,
         stream:nil,mapped:nil,streamCap:0,streamUsed:0,frameBytes:0,retired:List.New(),readback:nil,readCap:0,
         active:false,submitted:false,waiting:false,lost:false};
@@ -1688,7 +1688,7 @@ pub fn end_scene(s:Dx12Scene)->bool{return s.end_scene();}
 pub fn scene_read(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{return s.read_scene(x,y,w,h,out);}
 pub fn scene_rgb(s:Dx12Scene,x:int64,y:int64)->int64{
     if(!scene_valid(s)){return -1;}
-    let pixel=Ptr.Alloc(4);
+    const pixel=Ptr.Alloc(4);
     var rgb:int64=-1;
     if(s.read_scene(x,y,1,1,pixel)){
         rgb=Ptr.LoadU8(pixel)+256*Ptr.LoadU8(Ptr.Add(pixel,1))+65536*Ptr.LoadU8(Ptr.Add(pixel,2));
@@ -1709,9 +1709,9 @@ pub fn open(title:string,w:int64,h:int64)->Dx12Host{
     var win=d_empty_host(w,h);
     if(os.platform()!="windows" || w<=0 || h<=0){return win;}
     Ptr.CallI32(d_u("SetProcessDPIAware"));
-    let inst=Ptr.CallPtr(d_k("GetModuleHandleW"),0);
-    let name=d_wide("WangDx12HostWindow");
-    let wc=Ptr.Alloc(72);
+    const inst=Ptr.CallPtr(d_k("GetModuleHandleW"),0);
+    const name=d_wide("WangDx12HostWindow");
+    const wc=Ptr.Alloc(72);
     if(Ptr.CallI32(d_u("GetClassInfoW"),inst,name,wc)==0){
         Ptr.StoreI32(wc,3);
         Ptr.StorePtr(Ptr.Add(wc,8),d_u("DefWindowProcW"));
@@ -1724,15 +1724,15 @@ pub fn open(title:string,w:int64,h:int64)->Dx12Host{
             return win;
         }
     }
-    let caption=d_wide(title);
-    let rect=Ptr.Alloc(16);
+    const caption=d_wide(title);
+    const rect=Ptr.Alloc(16);
     Ptr.StoreI32(rect,0);Ptr.StoreI32(Ptr.Add(rect,4),0);
     Ptr.StoreI32(Ptr.Add(rect,8),win.width);Ptr.StoreI32(Ptr.Add(rect,12),win.height);
     Ptr.CallI32(d_u("AdjustWindowRect"),rect,114229248,0);
-    let ww=Ptr.LoadI32(Ptr.Add(rect,8))-Ptr.LoadI32(rect);
-    let wh=Ptr.LoadI32(Ptr.Add(rect,12))-Ptr.LoadI32(Ptr.Add(rect,4));
+    const ww=Ptr.LoadI32(Ptr.Add(rect,8))-Ptr.LoadI32(rect);
+    const wh=Ptr.LoadI32(Ptr.Add(rect,12))-Ptr.LoadI32(Ptr.Add(rect,4));
     Ptr.Free(rect);
-    let hwnd=Ptr.CallPtr(d_u("CreateWindowExW"),0,name,caption,114229248,80,80,ww,wh,Ptr.Null(),Ptr.Null(),inst,Ptr.Null());
+    const hwnd=Ptr.CallPtr(d_u("CreateWindowExW"),0,name,caption,114229248,80,80,ww,wh,Ptr.Null(),Ptr.Null(),inst,Ptr.Null());
     Ptr.Free(caption);Ptr.Free(wc);Ptr.Free(name);
     if(Ptr.IsNull(hwnd)){win.closed=true;return win;}
     win.win=hwnd; Ptr.CallVoid(d_u("ShowWindow"),hwnd,5);
@@ -1751,7 +1751,7 @@ fn d_mkdraw(kind:int64)->Dx12Draw{
 }
 
 fn d_set_scissor(list:ptr,d:Dx12Draw,fullW:int64,fullH:int64){
-    let scr=Ptr.Alloc(16);
+    const scr=Ptr.Alloc(16);
     var x=d.cx;var y=d.cy;var w=d.cw;var h=d.ch;
     if(!d.clip){x=0;y=0;w=fullW;h=fullH;}
     if(x<0){w+=x;x=0;}

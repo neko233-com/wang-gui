@@ -1,9 +1,9 @@
 import "../src/virtual_list.wang" as rows;
-@version("1")
+@Version("1")
 
 @Test
 fn uniform_million_visible_and_prefetch(){
-    let r=rows.uniform(1000000,20);
+    const r=rows.uniform(1000000,20);
     Assert(r.ok);AssertEq(r.total,20000000);
     rows.view(r,12000000,100,40);
     AssertEq(r.first,600000);AssertEq(r.end,600005);
@@ -19,7 +19,7 @@ fn uniform_million_visible_and_prefetch(){
 
 @Test
 fn variable_measurements_retain_the_partial_anchor(){
-    let r=rows.variable(12,10);
+    const r=rows.variable(12,10);
     rows.view(r,45,25,6);
     Assert(rows.measure(r,1,18));
     AssertEq(r.offset,53);AssertEq(r.first,4);AssertEq(r.end,7);
@@ -36,7 +36,7 @@ fn variable_measurements_retain_the_partial_anchor(){
 
 @Test
 fn sparse_measurements_and_recycled_nodes(){
-    let r=rows.variable(1000000000,20);
+    const r=rows.variable(1000000000,20);
     AssertEq(r.nodes.Len(),0);
     Assert(rows.measure(r,999999998,24));Assert(rows.measure(r,999999999,16));
     AssertEq(r.total,20000000000);
@@ -44,7 +44,7 @@ fn sparse_measurements_and_recycled_nodes(){
     AssertEq(rows.at(r,19999999983),999999998);
     AssertEq(rows.at(r,19999999984),999999999);
     Assert(r.nodes.Len()<40);
-    let peak=r.nodes.Len();
+    const peak=r.nodes.Len();
     Assert(rows.measure(r,999999998,20));Assert(rows.measure(r,999999999,20));
     AssertEq(r.root,-1);
     Assert(rows.measure(r,0,3));Assert(rows.measure(r,1,38));
@@ -55,7 +55,7 @@ fn sparse_measurements_and_recycled_nodes(){
 
 @Test
 fn follow_tail_and_user_scroll(){
-    let r=rows.variable(0,10);
+    const r=rows.variable(0,10);
     rows.view(r,0,25,0);rows.follow(r,true);
     Assert(rows.resize(r,6));AssertEq(r.offset,35);
     Assert(rows.measure(r,5,20));AssertEq(r.offset,45);
@@ -68,7 +68,7 @@ fn follow_tail_and_user_scroll(){
 
 @Test
 fn reveal_nearest_preserves_fully_visible_or_covering_rows(){
-    let r=rows.variable(10,10);
+    const r=rows.variable(10,10);
     rows.view(r,25,40,0);
     Assert(rows.reveal(r,3,"nearest"));AssertEq(r.offset,25);
     Assert(rows.reveal(r,7,"nearest"));AssertEq(r.offset,40);
@@ -88,7 +88,7 @@ fn reveal_nearest_preserves_fully_visible_or_covering_rows(){
 fn empty_invalid_and_clipped_views(){
     Assert(!rows.uniform(-1,12).ok);Assert(!rows.variable(1,0).ok);
     Assert(!rows.uniform(1073741825,1).ok);Assert(!rows.variable(1,1073741825).ok);
-    let r=rows.variable(0,11);
+    const r=rows.variable(0,11);
     rows.view(r,999,20,500);
     AssertEq(r.offset,0);AssertEq(r.first,r.end);AssertEq(r.start,r.stop);
     Assert(!rows.measure(r,0,4));Assert(!rows.resize(r,-1));

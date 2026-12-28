@@ -1,8 +1,8 @@
 import "../src/dock.wang" as d;
-@version("1")
+@Version("1")
 
 fn pair()->d.Tree{
-    let t=d.create();
+    const t=d.create();
     Assert(d.add(t,10,1));
     Assert(d.add(t,10,2));
     return t;
@@ -14,9 +14,9 @@ fn rect(n:d.Node,x:int64,y:int64,w:int64,h:int64){
 
 @Test
 fn tabs_and_invalid_edits_preserve_state(){
-    let t=pair();
+    const t=pair();
     Assert(d.add(t,10,3));Assert(d.select(t,2));
-    let n=t.nodes.Get(leaf_index(t,1));
+    const n=t.nodes.Get(leaf_index(t,1));
     Assert(d.reorder(t,1,2));AssertEq(n.active,2);
     AssertEq(n.tabs.Get(0),2);AssertEq(n.tabs.Get(2),1);
     Assert(d.reorder(t,3,0));
@@ -36,7 +36,7 @@ fn tabs_and_invalid_edits_preserve_state(){
 
 @Test
 fn nested_splits_promote_the_surviving_sibling(){
-    let t=pair();
+    const t=pair();
     Assert(d.add(t,10,3));Assert(d.add(t,10,4));Assert(d.add(t,10,5));
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"right",false));
     Assert(d.move(t,4,1,"top",false));Assert(d.move(t,5,2,"bottom",false));
@@ -46,8 +46,8 @@ fn nested_splits_promote_the_surviving_sibling(){
     rect(t.nodes.Get(leaf_index(t,2)),412,0,200,200);
     rect(t.nodes.Get(leaf_index(t,5)),412,206,200,200);
     rect(t.nodes.Get(leaf_index(t,3)),618,0,200,406);
-    let old=t.nodes.Get(leaf_index(t,3)).parent;
-    let stable=t.nodes.Get(leaf_index(t,5)).parent;
+    const old=t.nodes.Get(leaf_index(t,3)).parent;
+    const stable=t.nodes.Get(leaf_index(t,5)).parent;
     Assert(d.remove(t,3));Assert(!d.valid(t,old));
     AssertEq(t.nodes.Get(leaf_index(t,5)).parent,stable);AssertEq(t.nodes.Get(d.index(t,stable)).parent,d.root(t,10));
     AssertEq(d.hit(t,10,30,10),0);
@@ -59,13 +59,13 @@ fn nested_splits_promote_the_surviving_sibling(){
 
 @Test
 fn detached_groups_preserve_generation_when_slots_are_reused(){
-    let t=pair();
+    const t=pair();
     Assert(d.detach(t,2,20,false));
-    let retired=d.group(t,2);
+    const retired=d.group(t,2);
     Assert(d.remove(t,2));
     Assert(d.add(t,10,3));
     Assert(d.detach(t,3,30,false));
-    let fresh=d.group(t,3);
+    const fresh=d.group(t,3);
     Assert(!d.valid(t,retired));
     Assert(d.valid(t,fresh));
     AssertEq(d.index(t,retired),-1);AssertEq(d.index(t,0),-1);
@@ -85,7 +85,7 @@ fn detached_groups_preserve_generation_when_slots_are_reused(){
 
 @Test
 fn cross_window_tear_off_merge_and_return(){
-    let t=pair();Assert(d.add(t,10,3));Assert(d.add(t,20,4));
+    const t=pair();Assert(d.add(t,10,3));Assert(d.add(t,20,4));
     Assert(d.detach(t,3,30,false));
     AssertEq(d.owner(t,3),30);AssertEq(t.nodes.Get(leaf_index(t,1)).active,2);
     Assert(d.select(t,1));
@@ -107,9 +107,9 @@ fn cross_window_tear_off_merge_and_return(){
 
 @Test
 fn divider_minima_and_small_window_recovery(){
-    let t=pair();Assert(d.add(t,10,3));
+    const t=pair();Assert(d.add(t,10,3));
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"right",false));
-    let id=d.root(t,10);let root=t.nodes.Get(d.index(t,id));
+    const id=d.root(t,10);const root=t.nodes.Get(d.index(t,id));
     Assert(d.layout(t,10,606,300));
     AssertEq(root.minW,252);AssertEq(root.minH,60);
     AssertEq(d.splitter(t,10,300,0),id);AssertEq(d.splitter(t,10,305,299),id);
@@ -128,7 +128,7 @@ fn divider_minima_and_small_window_recovery(){
 }
 
 fn preview(zone:string,x:int64,y:int64){
-    let t=pair();
+    const t=pair();
     Assert(d.layout(t,10,307,205));
     Assert(d.probe(t,10,x,y));AssertEq(t.target,2);AssertEq(t.zone,zone);
     Assert(d.move(t,1,t.target,t.zone,false));Assert(d.layout(t,10,307,205));
@@ -144,7 +144,7 @@ fn preview_matches_odd_pixel_halves(){
 
 @Test
 fn deep_layout_uses_iterative_storage_and_recycles(){
-    let t=d.create();
+    const t=d.create();
     Assert(d.add(t,1,1));
     var i:int64=2;
     while(i<=40){
@@ -155,35 +155,35 @@ fn deep_layout_uses_iterative_storage_and_recycles(){
     Assert(d.layout(t,1,4000,300));
     AssertEq(t.nodes.Get(d.index(t,d.root(t,1))).minW,3434);
     AssertEq(d.hit(t,1,0,0),d.group(t,1));
-    let snapshot=d.save(t);
+    const snapshot=d.save(t);
     Assert(d.restore(t,snapshot));AssertEq(d.save(t),snapshot);
     Assert(d.layout(t,1,4000,300));AssertEq(d.hit(t,1,0,0),d.group(t,1));
-    let peak=t.nodes.Len();AssertEq(peak,79);
+    const peak=t.nodes.Len();AssertEq(peak,79);
     i=40;
     while(i>1){Assert(d.move(t,i,1,"center",false));i-=1;}
     AssertEq(d.root(t,1),d.group(t,1));
     Assert(d.move(t,1,1,"top",false));Assert(d.layout(t,1,300,206));
-    let split=d.splitter(t,1,4,102);Assert(split!=0);
+    const split=d.splitter(t,1,4,102);Assert(split!=0);
     Assert(d.resize(t,split,6,83));AssertEq(t.nodes.Get(leaf_index(t,1)).h,80);
     AssertEq(t.nodes.Len(),peak);
 }
 
 @Test
 fn snapshot_roundtrip_cross_window_and_undo(){
-    let t=pair();
+    const t=pair();
     t.minW=100;t.minH=45;t.gap=4;
     Assert(d.add(t,10,3));Assert(d.add(t,10,4));
     Assert(d.move(t,1,2,"left",false));Assert(d.move(t,3,2,"bottom",false));
     Assert(d.select(t,2));Assert(d.reorder(t,4,0));
     Assert(d.add(t,9223372036854775807,9007199254740993));
-    let split=d.root(t,10);
+    const split=d.root(t,10);
     t.nodes.Get(d.index(t,split)).ratio=2500;
     Assert(d.layout(t,10,804,400));
-    let before=d.save(t);
+    const before=d.save(t);
     Assert(before.Contains("x 2500\nL 1 1\ny 5000\nL 2 4 2\nL 3 3"));
     Assert(before.Contains("W 9223372036854775807\nL 9007199254740993 9007199254740993"));
     Assert(d.move(t,2,9007199254740993,"center",true));
-    let after=d.save(t);
+    const after=d.save(t);
     Assert(before!=after);
     t.minW=5;t.gap=3;
     Assert(d.restore(t,before));
@@ -192,7 +192,7 @@ fn snapshot_roundtrip_cross_window_and_undo(){
     AssertEq(d.save(t),before);AssertEq(d.owner(t,9007199254740993),9223372036854775807);
     AssertEq(t.nodes.Get(leaf_index(t,2)).active,2);AssertEq(t.nodes.Get(leaf_index(t,2)).tabs.Get(0),4);
     Assert(d.layout(t,10,804,400));rect(t.nodes.Get(leaf_index(t,1)),0,0,200,400);
-    let old=d.group(t,2);
+    const old=d.group(t,2);
     Assert(d.restore(t,after.Replace("\n","\r\n")+"\r\n"));
     Assert(!d.valid(t,old));AssertEq(d.save(t),after);
     AssertEq(d.owner(t,4),9223372036854775807);
@@ -201,8 +201,8 @@ fn snapshot_roundtrip_cross_window_and_undo(){
 }
 
 fn reject(t:d.Tree,body:string){
-    let before=d.save(t);
-    let id=d.root(t,10);
+    const before=d.save(t);
+    const id=d.root(t,10);
     Assert(!d.restore(t,"WGD1 1 2 3\n"+body));
     AssertEq(d.save(t),before);AssertEq(d.root(t,10),id);
     AssertEq(d.hit(t,10,1,1),id);AssertEq(t.target,2);AssertEq(t.zone,"center");
@@ -210,7 +210,7 @@ fn reject(t:d.Tree,body:string){
 
 @Test
 fn malformed_snapshot_cannot_damage_geometry_selection_or_preview(){
-    let t=pair();
+    const t=pair();
     Assert(d.layout(t,10,800,600));Assert(d.probe(t,10,400,300));
     Assert(!d.restore(t,""));Assert(!d.restore(t,"WGD2 80 60 6"));
     Assert(!d.restore(t,"WGD1 -1 60 6"));Assert(!d.restore(t,"WGD1 0 0 1000000001"));

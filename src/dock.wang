@@ -1,6 +1,6 @@
 // A forest of binary splits. Windows and panels have application-owned IDs.
 // Nodes have generational handles. There are no back-references to the host.
-@version("1")
+@Version("1")
 
 pub class Node {
     id:int64; window:int64; parent:int64;
@@ -22,15 +22,15 @@ pub class Tree {
         var i=self.free;
         if(i<0){
             i=self.nodes.Len();
-            let index=i as int64;
+            const index=i as int64;
             self.nodes.Push(new Node{id:self.base+index+1,window:0,parent:0,axis:"",first:0,second:0,ratio:5000,
                 tabs:List.New(),active:0,x:0,y:0,w:0,h:0,sx:0,sy:0,sw:0,sh:0,
                 minW:0,minH:0,ready:false,next:-1});
         }else{
-            let old=self.nodes.Get(i);
+            const old=self.nodes.Get(i);
             self.free=old.next;old.id+=STRIDE;
         }
-        let n=self.nodes.Get(i);
+        const n=self.nodes.Get(i);
         n.window=window;n.parent=0;n.axis="";n.first=0;n.second=0;n.ratio=5000;
         n.active=0;n.x=0;n.y=0;n.w=0;n.h=0;n.sx=0;n.sy=0;n.sw=0;n.sh=0;
         n.minW=0;n.minH=0;n.ready=false;n.next=-1;
@@ -38,10 +38,10 @@ pub class Tree {
     }
 
     fn Replace(before:Node,afterId:int64){
-        let after=self.nodes.Get(slot(afterId));
+        const after=self.nodes.Get(slot(afterId));
         after.parent=before.parent;
         if(before.parent==0){after.ready=false;return;}
-        let parent=self.nodes.Get(slot(before.parent));
+        const parent=self.nodes.Get(slot(before.parent));
         if(parent.first==before.id){parent.first=after.id;}else{parent.second=after.id;}
         // During a same-window transfer a detached leaf may temporarily also
         // have parent zero. Follow the destination chain to its actual root.
@@ -52,9 +52,9 @@ pub class Tree {
 
     fn ExtractId(n:Node,panel:int64,whole:bool)->int64{
         if(whole || n.tabs.Len()==1){unlink(self,n);return n.id;}
-        let id=self.AcquireId(n.window);
+        const id=self.AcquireId(n.window);
         take(n,panel);
-        let leaf=self.nodes.Get(slot(id));
+        const leaf=self.nodes.Get(slot(id));
         leaf.tabs.Push(panel);leaf.active=panel;
         return id;
     }
@@ -64,25 +64,25 @@ pub class Tree {
         var id=root(self,window);
         if(id==0){id=self.AcquireId(window);}
         while(self.nodes.Get(slot(id)).axis!=""){id=self.nodes.Get(slot(id)).first;}
-        let n=self.nodes.Get(slot(id));
+        const n=self.nodes.Get(slot(id));
         n.tabs.Push(panel);n.active=panel;
         return true;
     }
 
     fn Select(panel:int64)->bool{
-        let id=group(self,panel);
+        const id=group(self,panel);
         if(id==0){return false;}
         self.nodes.Get(slot(id)).active=panel;
         return true;
     }
 
     fn Reorder(panel:int64,index:int64)->bool{
-        let id=group(self,panel);
+        const id=group(self,panel);
         if(id==0 || index<0){return false;}
-        let n=self.nodes.Get(slot(id));
+        const n=self.nodes.Get(slot(id));
         if(index>=n.tabs.Len()){return false;}
         var i=position(n,panel);
-        let dest=index as int32;
+        const dest=index as int32;
         while(i<dest){n.tabs.Set(i,n.tabs.Get(i+1));i+=1;}
         while(i>dest){n.tabs.Set(i,n.tabs.Get(i-1));i-=1;}
         n.tabs.Set(dest,panel);
@@ -90,31 +90,31 @@ pub class Tree {
     }
 
     fn Detach(panel:int64,newWindow:int64,whole:bool)->bool{
-        let id=group(self,panel);
+        const id=group(self,panel);
         if(id==0 || newWindow<=0 || root(self,newWindow)!=0){return false;}
-        let leafId=self.ExtractId(self.nodes.Get(slot(id)),panel,whole);
+        const leafId=self.ExtractId(self.nodes.Get(slot(id)),panel,whole);
         self.nodes.Get(slot(leafId)).window=newWindow;
         return true;
     }
 
     fn Move(panel:int64,targetPanel:int64,zone:string,whole:bool)->bool{
-        let from=group(self,panel);
-        let to=group(self,targetPanel);
+        const from=group(self,panel);
+        const to=group(self,targetPanel);
         if(from==0 || to==0){return false;}
-        let horizontal=zone=="left" || zone=="right";
+        const horizontal=zone=="left" || zone=="right";
         if(!horizontal && zone!="top" && zone!="bottom" && zone!="center"){return false;}
-        let dest=self.nodes.Get(slot(to));
+        const dest=self.nodes.Get(slot(to));
         if(from==to){
             if(whole || dest.tabs.Len()<2){return false;}
             if(zone=="center"){
-                let end=dest.tabs.Len()-1;
+                const end=dest.tabs.Len()-1;
                 reorder(self,panel,end as int64);
                 dest.active=panel;
                 return true;
             }
         }
-        let leafId=self.ExtractId(self.nodes.Get(slot(from)),panel,whole);
-        let leaf=self.nodes.Get(slot(leafId));
+        const leafId=self.ExtractId(self.nodes.Get(slot(from)),panel,whole);
+        const leaf=self.nodes.Get(slot(leafId));
         if(zone=="center"){
             var i:int32=0;
             while(i<leaf.tabs.Len()){dest.tabs.Push(leaf.tabs.Get(i));i+=1;}
@@ -122,8 +122,8 @@ pub class Tree {
             recycle(self,leaf);
             return true;
         }
-        let splitId=self.AcquireId(dest.window);
-        let split=self.nodes.Get(slot(splitId));
+        const splitId=self.AcquireId(dest.window);
+        const split=self.nodes.Get(slot(splitId));
         self.Replace(dest,split.id);
         dest.parent=split.id;leaf.parent=split.id;leaf.window=dest.window;
         if(horizontal){split.axis="x";}else{split.axis="y";}
@@ -133,14 +133,14 @@ pub class Tree {
     }
 
     fn Layout(window:int64,w:int64,h:int64)->bool{
-        let id=root(self,window);
+        const id=root(self,window);
         if(id==0 || !length(w) || !length(h) || !length(self.minW) ||
             !length(self.minH) || !length(self.gap)){return false;}
         // An iterative traversal avoids imposing a depth limit on nested splits.
         self.order.Clear();self.order.Push(id);
         var i:int32=0;
         while(i<self.order.Len()){
-            let n=self.nodes.Get(slot(self.order.Get(i)));
+            const n=self.nodes.Get(slot(self.order.Get(i)));
             if(n.axis!=""){
                 if(n.ratio<1 || n.ratio>9999){return false;}
                 self.order.Push(n.first);self.order.Push(n.second);
@@ -148,7 +148,7 @@ pub class Tree {
             i+=1;
         }
         while(i>0){i-=1;measure(self,self.nodes.Get(slot(self.order.Get(i))));}
-        let base=self.nodes.Get(slot(id));
+        const base=self.nodes.Get(slot(id));
         place(base,0,0,w,h);
         while(i<self.order.Len()){arrange(self,self.nodes.Get(slot(self.order.Get(i))));i+=1;}
         base.ready=true;
@@ -157,10 +157,10 @@ pub class Tree {
 
     fn Resize(splitId:int64,x:int64,y:int64)->bool{
         if(!valid(self,splitId)){return false;}
-        let n=self.nodes.Get(slot(splitId));
-        let base=self.nodes.Get(slot(root(self,n.window)));
+        const n=self.nodes.Get(slot(splitId));
+        const base=self.nodes.Get(slot(root(self,n.window)));
         if(!base.ready || n.axis==""){return false;}
-        let a=self.nodes.Get(slot(n.first));let b=self.nodes.Get(slot(n.second));
+        const a=self.nodes.Get(slot(n.first));const b=self.nodes.Get(slot(n.second));
         var room=n.w-n.sw;var low=a.minW;var high=room-b.minW;
         var pos=Math.Imax(n.x,Math.Imin(n.x+n.w,x))-n.x-n.sw/2;
         if(n.axis=="y"){
@@ -168,35 +168,35 @@ pub class Tree {
             pos=Math.Imax(n.y,Math.Imin(n.y+n.h,y))-n.y-n.sh/2;
         }
         if(room==0 || low>=high){return false;}
-        let old=n.ratio;
-        let desired=Math.Imax(low,Math.Imin(high,pos));
+        const old=n.ratio;
+        const desired=Math.Imax(low,Math.Imin(high,pos));
         n.ratio=Math.Imax(1,Math.Imin(9999,(desired*10000+room/2)/room));
         if(!layout(self,n.window,base.w,base.h)){n.ratio=old;return false;}
         return true;
     }
 
     fn Decode(text:string)->bool{
-        let lines=text.Replace("\r\n","\n").Split("\n");
+        const lines=text.Replace("\r\n","\n").Split("\n");
         if(lines.Len()==0){return false;}
-        let header=lines.Get(0).Split(" ");
+        const header=lines.Get(0).Split(" ");
         if(header.Len()!=4 || header.Get(0)!="WGD1"){return false;}
         self.minW=number(header.Get(1));self.minH=number(header.Get(2));self.gap=number(header.Get(3));
         if(!length(self.minW) || !length(self.minH) || !length(self.gap)){return false;}
-        let windows:Map<string,int64> =Map.New();
-        let panels:Map<string,int64> =Map.New();
+        const windows:Map<string,int64> =Map.New();
+        const panels:Map<string,int64> =Map.New();
         // Every open slot is consumed exactly once. Splits introduce two new
         // slots, so missing/extra children and multiple roots cannot be accepted.
-        let slots:List<int64> =List.New();
+        const slots:List<int64> =List.New();
         var window:int64=0;
         var i:int32=1;
         while(i<lines.Len()){
-            let line=lines.Get(i);
+            const line=lines.Get(i);
             i+=1;
             if(i==lines.Len() && line==""){break;}
-            let fields=line.Split(" ");
+            const fields=line.Split(" ");
             if(fields.Len()<2){return false;}
-            let tag=fields.Get(0);
-            let value=number(fields.Get(1));
+            const tag=fields.Get(0);
+            const value=number(fields.Get(1));
             if(value<=0){return false;}
             if(tag=="W"){
                 if(fields.Len()!=2 || slots.Len()!=0 || windows.Has(fields.Get(1))){return false;}
@@ -205,11 +205,11 @@ pub class Tree {
                 slots.Push(0);
             }else{
                 if(slots.Len()==0){return false;}
-                let nodeId=self.AcquireId(window);
-                let n=self.nodes.Get(slot(nodeId));
+                const nodeId=self.AcquireId(window);
+                const n=self.nodes.Get(slot(nodeId));
                 n.parent=slots.Pop();
                 if(n.parent!=0){
-                    let parent=self.nodes.Get(slot(n.parent));
+                    const parent=self.nodes.Get(slot(n.parent));
                     if(parent.first==0){parent.first=n.id;}else{parent.second=n.id;}
                 }
                 if(tag=="x" || tag=="y"){
@@ -219,8 +219,8 @@ pub class Tree {
                 }else if(tag=="L"){
                     var j:int32=2;
                     while(j<fields.Len()){
-                        let key=fields.Get(j);
-                        let panel=number(key);
+                        const key=fields.Get(j);
+                        const panel=number(key);
                         if(panel<=0 || panels.Has(key)){return false;}
                         panels.Set(key,window);n.tabs.Push(panel);
                         if(value==panel){n.active=panel;}
@@ -239,14 +239,14 @@ pub fn create()->Tree{
         minW:80,minH:60,gap:6,target:0,zone:"",x:0,y:0,w:0,h:0};
 }
 
-let STRIDE:int64=2147483648;
+const STRIDE:int64=2147483648;
 fn slot(id:int64)->int32{
-    let i=(id-1)%STRIDE;
+    const i=(id-1)%STRIDE;
     return i as int32;
 }
 pub fn valid(t:Tree,id:int64)->bool{
     if(id<=0 || slot(id)>=t.nodes.Len()){return false;}
-    let n=t.nodes.Get(slot(id));
+    const n=t.nodes.Get(slot(id));
     return n.id==id && n.window>0;
 }
 // Only the handle survives a tree edit. Resolve a fresh slot before borrowing
@@ -266,7 +266,7 @@ pub fn root(t:Tree,window:int64)->int64{
     if(window<=0){return 0;}
     var i:int32=0;
     while(i<t.nodes.Len()){
-        let n=t.nodes.Get(i);
+        const n=t.nodes.Get(i);
         if(n.window==window && n.parent==0){return n.id;}
         i+=1;
     }
@@ -284,14 +284,14 @@ pub fn group(t:Tree,panel:int64)->int64{
     if(panel<=0){return 0;}
     var i:int32=0;
     while(i<t.nodes.Len()){
-        let n=t.nodes.Get(i);
+        const n=t.nodes.Get(i);
         if(position(n,panel)>=0){return n.id;}
         i+=1;
     }
     return 0;
 }
 pub fn owner(t:Tree,panel:int64)->int64{
-    let id=group(t,panel);
+    const id=group(t,panel);
     if(id==0){return 0;}
     return t.nodes.Get(slot(id)).window;
 }
@@ -307,7 +307,7 @@ pub fn reorder(t:Tree,panel:int64,index:int64)->bool{
 
 // Remove one tab from a group that will remain non-empty.
 fn take(n:Node,panel:int64){
-    let old=position(n,panel);
+    const old=position(n,panel);
     var i=old;
     while(i+1<n.tabs.Len()){n.tabs.Set(i,n.tabs.Get(i+1));i+=1;}
     n.tabs.Pop();
@@ -319,7 +319,7 @@ fn take(n:Node,panel:int64){
 // Promote the sibling, preserving its full subtree and the grandparent ratio.
 fn unlink(t:Tree,n:Node){
     if(n.parent!=0){
-        let branch=t.nodes.Get(slot(n.parent));
+        const branch=t.nodes.Get(slot(n.parent));
         var sibling=branch.first;
         if(sibling==n.id){sibling=branch.second;}
         t.Replace(branch,sibling);
@@ -328,9 +328,9 @@ fn unlink(t:Tree,n:Node){
     n.parent=0;n.ready=false;
 }
 pub fn remove(t:Tree,panel:int64)->bool{
-    let id=group(t,panel);
+    const id=group(t,panel);
     if(id==0){return false;}
-    let n=t.nodes.Get(slot(id));
+    const n=t.nodes.Get(slot(id));
     if(n.tabs.Len()==1){unlink(t,n);recycle(t,n);}else{take(n,panel);}
     return true;
 }
@@ -355,7 +355,7 @@ fn place(n:Node,x:int64,y:int64,w:int64,h:int64){
 }
 fn measure(t:Tree,n:Node){
     if(n.axis==""){n.minW=t.minW;n.minH=t.minH;return;}
-    let a=t.nodes.Get(slot(n.first));let b=t.nodes.Get(slot(n.second));
+    const a=t.nodes.Get(slot(n.first));const b=t.nodes.Get(slot(n.second));
     // Saturate once even the largest legal client area cannot fit.
     if(n.axis=="x"){
         n.minW=Math.Imin(2000000000,a.minW+t.gap+b.minW);
@@ -367,16 +367,16 @@ fn measure(t:Tree,n:Node){
 }
 fn arrange(t:Tree,n:Node){
     if(n.axis==""){return;}
-    let a=t.nodes.Get(slot(n.first));let b=t.nodes.Get(slot(n.second));
+    const a=t.nodes.Get(slot(n.first));const b=t.nodes.Get(slot(n.second));
     if(n.axis=="x"){
-        let room=Math.Imax(0,n.w-t.gap);
-        let cut=portion(room,n.ratio,a.minW,b.minW);
+        const room=Math.Imax(0,n.w-t.gap);
+        const cut=portion(room,n.ratio,a.minW,b.minW);
         n.sx=n.x+cut;n.sy=n.y;n.sw=n.w-room;n.sh=n.h;
         place(a,n.x,n.y,cut,n.h);
         place(b,n.sx+n.sw,n.y,room-cut,n.h);
     }else{
-        let room=Math.Imax(0,n.h-t.gap);
-        let cut=portion(room,n.ratio,a.minH,b.minH);
+        const room=Math.Imax(0,n.h-t.gap);
+        const cut=portion(room,n.ratio,a.minH,b.minH);
         n.sx=n.x;n.sy=n.y+cut;n.sw=n.w;n.sh=n.h-room;
         place(a,n.x,n.y,n.w,cut);
         place(b,n.x,n.sy+n.sh,n.w,room-cut);
@@ -394,10 +394,10 @@ fn inside(n:Node,x:int64,y:int64)->bool{
 pub fn hit(t:Tree,window:int64,x:int64,y:int64)->int64{
     var id=root(t,window);
     if(id==0){return 0;}
-    let base=t.nodes.Get(slot(id));
+    const base=t.nodes.Get(slot(id));
     if(!base.ready || !inside(base,x,y)){return 0;}
     while(t.nodes.Get(slot(id)).axis!=""){
-        let n=t.nodes.Get(slot(id));
+        const n=t.nodes.Get(slot(id));
         if(inside(t.nodes.Get(slot(n.first)),x,y)){id=n.first;}
         else if(inside(t.nodes.Get(slot(n.second)),x,y)){id=n.second;}
         else{return id;}
@@ -405,7 +405,7 @@ pub fn hit(t:Tree,window:int64,x:int64,y:int64)->int64{
     return id;
 }
 pub fn splitter(t:Tree,window:int64,x:int64,y:int64)->int64{
-    let id=hit(t,window,x,y);
+    const id=hit(t,window,x,y);
     if(id==0 || t.nodes.Get(slot(id)).axis==""){return 0;}
     return id;
 }
@@ -417,22 +417,22 @@ pub fn resize(t:Tree,splitId:int64,x:int64,y:int64)->bool{
 // wins in normalized coordinates, with horizontal splits winning ties.
 pub fn probe(t:Tree,window:int64,x:int64,y:int64)->bool{
     t.target=0;t.zone="";t.x=0;t.y=0;t.w=0;t.h=0;
-    let id=hit(t,window,x,y);
+    const id=hit(t,window,x,y);
     if(id==0){return false;}
-    let n=t.nodes.Get(slot(id));
+    const n=t.nodes.Get(slot(id));
     if(n.axis!=""){return false;}
     t.target=n.active;t.zone="center";t.x=n.x;t.y=n.y;t.w=n.w;t.h=n.h;
-    let dx=x-n.x;let dy=y-n.y;
-    let ex=Math.Imin(dx,n.w-1-dx);let ey=Math.Imin(dy,n.h-1-dy);
+    const dx=x-n.x;const dy=y-n.y;
+    const ex=Math.Imin(dx,n.w-1-dx);const ey=Math.Imin(dy,n.h-1-dy);
     if(ex*4>=n.w && ey*4>=n.h){return true;}
     if(ex*n.h<=ey*n.w){
-        let room=Math.Imax(0,n.w-t.gap);
-        let first=portion(room,5000,t.minW,t.minW);
+        const room=Math.Imax(0,n.w-t.gap);
+        const first=portion(room,5000,t.minW,t.minW);
         if(dx*2<n.w){t.zone="left";t.w=first;}
         else{t.zone="right";t.w=room-first;t.x=n.x+n.w-t.w;}
     }else{
-        let room=Math.Imax(0,n.h-t.gap);
-        let first=portion(room,5000,t.minH,t.minH);
+        const room=Math.Imax(0,n.h-t.gap);
+        const first=portion(room,5000,t.minH,t.minH);
         if(dy*2<n.h){t.zone="top";t.h=first;}
         else{t.zone="bottom";t.h=room-first;t.y=n.y+n.h-t.h;}
     }
@@ -443,19 +443,19 @@ pub fn probe(t:Tree,window:int64,x:int64,y:int64)->bool{
 // constraints are persisted. No host handles, scratch geometry or pointer state.
 pub fn save(t:Tree)->string{
     if(!length(t.minW) || !length(t.minH) || !length(t.gap)){return "";}
-    let lines:List<string> =List.New();
-    let leaf:List<string> =List.New();
-    let stack:List<int64> =List.New();
+    const lines:List<string> =List.New();
+    const leaf:List<string> =List.New();
+    const stack:List<int64> =List.New();
     lines.Push("WGD1 "+ToString(t.minW)+" "+ToString(t.minH)+" "+ToString(t.gap));
     var i:int32=0;
     while(i<t.nodes.Len()){
-        let base=t.nodes.Get(i);
+        const base=t.nodes.Get(i);
         i+=1;
         if(base.window>0 && base.parent==0){
             lines.Push("W "+ToString(base.window));
             stack.Push(base.id);
             while(stack.Len()>0){
-                let n=t.nodes.Get(slot(stack.Pop()));
+                const n=t.nodes.Get(slot(stack.Pop()));
                 if(n.axis==""){
                     leaf.Clear();leaf.Push("L");leaf.Push(ToString(n.active));
                     var j:int32=0;
@@ -478,7 +478,7 @@ fn number(s:string)->int64{
     var value:int64=0;
     var i:int32=0;
     while(i<s.Len()){
-        let digit="0123456789".IndexOf(s.Substr(i,1));
+        const digit="0123456789".IndexOf(s.Substr(i,1));
         if(digit<0 || value>922337203685477580 || (value==922337203685477580 && digit>7)){return -1;}
         value=value*10+digit;
         i+=1;
@@ -488,7 +488,7 @@ fn number(s:string)->int64{
 
 
 pub fn restore(t:Tree,text:string)->bool{
-    let candidate=create();
+    const candidate=create();
     // Invalidate every older handle, including ones in the recycled pool.
     var newest=t.base;
     var i:int32=0;

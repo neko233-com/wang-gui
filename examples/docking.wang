@@ -1,18 +1,18 @@
 // Independent native windows share a dock tree and data, never a GL texture.
 import "../src/gui.wang" as gui;
 import "../src/dock.wang" as dk;
-@version("1")
+@Version("1")
 
-let BASE:int64=0x10141e;
-let BODY:int64=0x1a202e;
-let BAR:int64=0x222b3b;
-let EDGE:int64=0x333d50;
-let TEXT:int64=0xf0f4fa;
-let FAINT:int64=0x9dacbf;
-let BLUE:int64=0x86c7fc;
-let PEACH:int64=0xffbc91;
-let HEADER:int64=38;
-let FOOT:int64=34;
+const BASE:int64=0x10141e;
+const BODY:int64=0x1a202e;
+const BAR:int64=0x222b3b;
+const EDGE:int64=0x333d50;
+const TEXT:int64=0xf0f4fa;
+const FAINT:int64=0x9dacbf;
+const BLUE:int64=0x86c7fc;
+const PEACH:int64=0xffbc91;
+const HEADER:int64=38;
+const FOOT:int64=34;
 
 pub class Frame { id:int64; v:gui.Ui; }
 pub class Studio {
@@ -21,7 +21,7 @@ pub class Studio {
     region:int64; cursor:int64;
 
     fn RestoreRatio(){
-        let slot=dk.index(self.tree,self.split);
+        const slot=dk.index(self.tree,self.split);
         if(slot>=0){self.tree.nodes.Get(slot).ratio=self.ratio;}
     }
 }
@@ -44,7 +44,7 @@ fn region_name(i:int64)->string{
     return "Echo Range";
 }
 pub fn workspace()->Studio{
-    let t=dk.create();
+    const t=dk.create();
     t.minW=160;t.minH=112;t.gap=7;
     var i:int64=1;
     while(i<=5){Assert(dk.add(t,1,i));i+=1;}
@@ -53,11 +53,11 @@ pub fn workspace()->Studio{
     Assert(dk.move(t,4,2,"bottom",false));
     Assert(dk.move(t,5,4,"center",false));
     Assert(dk.select(t,4));
-    let outer=t.nodes.Get(dk.index(t,dk.root(t,1)));
-    let inner=t.nodes.Get(dk.index(t,outer.second));
+    const outer=t.nodes.Get(dk.index(t,dk.root(t,1)));
+    const inner=t.nodes.Get(dk.index(t,outer.second));
     outer.ratio=2000;inner.ratio=7350;
     t.nodes.Get(dk.index(t,inner.first)).ratio=6850;
-    let s=new Studio{tree:t,windows:List.New(),drag:gui.dock_drag(),
+    const s=new Studio{tree:t,windows:List.New(),drag:gui.dock_drag(),
         source:0,split:0,ratio:0,dx:0,dy:0,region:2,cursor:143};
     s.windows.Push(new Frame{id:1,v:gui.window("Terrain Studio - Wang GUI",1360,840)});
     return s;
@@ -65,38 +65,38 @@ pub fn workspace()->Studio{
 
 // 241 deterministic samples. Landscape, profile and table share one cursor.
 fn wave(x:int64,period:int64)->int64{
-    let n=x%period;
+    const n=x%period;
     return Math.Imin(n,period-n);
 }
 fn altitude(region:int64,k:int64)->int64{
-    let x=k+region*89;
+    const x=k+region*89;
     return 580+wave(x,137)*23+wave(x*3,119)*9+wave(x*5,73)*7+wave(x*17,51)*6;
 }
 fn mix(a:int64,b:int64,t:int64)->int64{
-    let u=100-t;
-    let r=(a/65536*u+b/65536*t)/100;
-    let g=(a/256%256*u+b/256%256*t)/100;
-    let blue=(a%256*u+b%256*t)/100;
+    const u=100-t;
+    const r=(a/65536*u+b/65536*t)/100;
+    const g=(a/256%256*u+b/256%256*t)/100;
+    const blue=(a%256*u+b%256*t)/100;
     return r*65536+g*256+blue;
 }
 fn ridge(v:gui.Ui,region:int64,w:int64,h:int64,base:int64,scale:int64,ink:int64){
     var i:int64=0;
     var y=h*base/100-altitude(region,0)*h/scale;
     while(i<240){
-        let x=w*i/240;let next=w*(i+1)/240;
-        let top=h*base/100-altitude(region,i+1)*h/scale;
+        const x=w*i/240;const next=w*(i+1)/240;
+        const top=h*base/100-altitude(region,i+1)*h/scale;
         gui.tri(v,x,y,next,top,x,h,ink);
         gui.tri(v,x,h,next,top,next,h,ink);
         y=top;i+=1;
     }
 }
 fn landscape(v:gui.Ui,s:Studio,w:int64,h:int64){
-    let high=0x212c56;
-    let mid=mix(0xbe7e99,0x689ece,s.region*12);
-    let low=mix(0xffb38a,0xffddb8,s.region*9);
+    const high=0x212c56;
+    const mid=mix(0xbe7e99,0x689ece,s.region*12);
+    const low=mix(0xffb38a,0xffddb8,s.region*9);
     var i:int64=0;
     while(i<100){
-        let y=h*i/100;
+        const y=h*i/100;
         var ink=mix(high,mid,Math.Imin(100,i*2));
         if(i>=50){ink=mix(mid,low,Math.Imin(100,(i-50)*5));}
         gui.box(v,0,y,w,h*(i+1)/100-y,ink);
@@ -104,13 +104,13 @@ fn landscape(v:gui.Ui,s:Studio,w:int64,h:int64){
     }
     i=1;
     while(i<58){
-        let x=i*3571%997*w/997;
-        let y=i*i*383%887*h/3000;
+        const x=i*3571%997*w/997;
+        const y=i*i*383%887*h/3000;
         gui.box(v,x,y,1+i%2,1+i%2,0xe8e6fc);
         i+=1;
     }
-    let radius=Math.Imin(h,w)/11;
-    let cx=w*(18+s.region*6)/100;let cy=h*30/100;
+    const radius=Math.Imin(h,w)/11;
+    const cx=w*(18+s.region*6)/100;const cy=h*30/100;
     i=0;
     var half=radius;
     while(i<=radius){
@@ -123,8 +123,8 @@ fn landscape(v:gui.Ui,s:Studio,w:int64,h:int64){
     ridge(v,s.region+3,w,h,82,7200,0x525783);
     ridge(v,s.region,w,h,96,5600,0x313f63);
     ridge(v,s.region+8,w,h,115,7100,0x202b47);
-    let x=s.cursor*w/240;
-    let y=h*96/100-altitude(s.region,s.cursor)*h/5600;
+    const x=s.cursor*w/240;
+    const y=h*96/100-altitude(s.region,s.cursor)*h/5600;
     gui.box(v,x,y,1,h-y,PEACH);
     gui.box(v,x-5,y-5,11,11,PEACH);
     gui.box(v,x-2,y-2,5,5,BASE);
@@ -137,7 +137,7 @@ fn library(v:gui.Ui,s:Studio,w:int64,h:int64){
     gui.label(v,16,12,w-30,"TERRAIN SETS",FAINT,BODY);
     var i:int64=0;
     while(i<8){
-        let y=48+i*48;
+        const y=48+i*48;
         var bg=BODY;var fg=FAINT;
         if(s.region==i){
             bg=0x273950;fg=TEXT;
@@ -160,11 +160,11 @@ fn value(v:gui.Ui,w:int64,y:int64,name:string,reading:string){
     gui.box(v,16,y+59,w-32,1,EDGE);
 }
 fn inspector(v:gui.Ui,s:Studio,w:int64,h:int64){
-    let level=altitude(s.region,s.cursor);
+    const level=altitude(s.region,s.cursor);
     var low=level;var high=level;
     var k:int64=0;
     while(k<=240){
-        let a=altitude(s.region,k);
+        const a=altitude(s.region,k);
         high=Math.Imax(high,a);low=Math.Imin(low,a);
         k+=1;
     }
@@ -181,7 +181,7 @@ fn inspector(v:gui.Ui,s:Studio,w:int64,h:int64){
     }
 }
 fn profile(v:gui.Ui,s:Studio,w:int64,h:int64){
-    let span=Math.Imax(1,h-32);
+    const span=Math.Imax(1,h-32);
     var i:int64=1;
     while(i<6){
         gui.box(v,0,i*span/6,w,1,EDGE);
@@ -191,12 +191,12 @@ fn profile(v:gui.Ui,s:Studio,w:int64,h:int64){
     ridge(v,s.region,w,span,100,3800,0x284866);
     i=0;
     while(i<240){
-        let y=span-altitude(s.region,i)*span/3800;
-        let next=span-altitude(s.region,i+1)*span/3800;
+        const y=span-altitude(s.region,i)*span/3800;
+        const next=span-altitude(s.region,i+1)*span/3800;
         gui.line(v,i*w/240,y,(i+1)*w/240,next,BLUE);
         i+=1;
     }
-    let x=w*s.cursor/240;
+    const x=w*s.cursor/240;
     gui.box(v,x,0,2,span,PEACH);
     gui.box(v,0,span,w,32,BODY);
     i=0;
@@ -206,7 +206,7 @@ fn profile(v:gui.Ui,s:Studio,w:int64,h:int64){
     }
 }
 fn first_sample(s:Studio,h:int64)->int64{
-    let count=Math.Imax(1,(h-34)/32);
+    const count=Math.Imax(1,(h-34)/32);
     return Math.Imax(0,Math.Imin(s.cursor-count/2,241-count));
 }
 fn samples(v:gui.Ui,s:Studio,w:int64,h:int64){
@@ -232,11 +232,11 @@ fn paint_leaf(v:gui.Ui,s:Studio,n:dk.Node){
     gui.clip(v,n.x,n.y,n.w,n.h);
     gui.origin(v,n.x,n.y);
     gui.box(v,0,0,n.w,HEADER,BAR);
-    let width=tab_width(n);
+    const width=tab_width(n);
     var i:int32=0;
     while(i<n.tabs.Len()){
-        let panel=n.tabs.Get(i);
-        let x=width*i;
+        const panel=n.tabs.Get(i);
+        const x=width*i;
         var fg=FAINT;var bg=BAR;
         if(panel==n.active){
             fg=TEXT;bg=BODY;
@@ -249,7 +249,7 @@ fn paint_leaf(v:gui.Ui,s:Studio,n:dk.Node){
         }else{gui.label(v,x+3,7,width-5,ToString(panel),fg,bg);}
         i+=1;
     }
-    let h=n.h-HEADER;
+    const h=n.h-HEADER;
     if(h>0){
         gui.origin(v,n.x,n.y+HEADER);
         gui.clip(v,0,0,n.w,h);
@@ -273,21 +273,21 @@ fn paint_split(v:gui.Ui,s:Studio,n:dk.Node){
     }
 }
 fn reorder_slot(s:Studio)->int64{
-    let d=s.drag;
+    const d=s.drag;
     if(d.window!=s.source || d.whole){return -1;}
-    let n=s.tree.nodes.Get(dk.index(s.tree,dk.group(s.tree,d.panel)));
+    const n=s.tree.nodes.Get(dk.index(s.tree,dk.group(s.tree,d.panel)));
     if(d.x<n.x || d.x>=n.x+n.w || d.y<n.y || d.y>=n.y+Math.Imin(n.h,HEADER)){return -1;}
     return Math.Imin((d.x-n.x)/tab_width(n),n.tabs.Len()-1);
 }
 fn preview(v:gui.Ui,s:Studio){
-    let t=s.tree;
-    let slot=reorder_slot(s);
+    const t=s.tree;
+    const slot=reorder_slot(s);
     if(slot>=0){
-        let n=t.nodes.Get(dk.index(t,dk.group(t,s.drag.panel)));
+        const n=t.nodes.Get(dk.index(t,dk.group(t,s.drag.panel)));
         gui.box(v,n.x+slot*tab_width(n),n.y+HEADER-3,tab_width(n),3,PEACH);
         return;
     }
-    let x=t.x;let y=t.y;let w=t.w;let h=t.h;
+    const x=t.x;const y=t.y;const w=t.w;const h=t.h;
     gui.box(v,x,y,w,3,PEACH);gui.box(v,x,y+h-3,w,3,PEACH);
     gui.box(v,x,y,3,h,PEACH);gui.box(v,x+w-3,y,3,h,PEACH);
     if(w>=110 && h>=36){
@@ -296,12 +296,12 @@ fn preview(v:gui.Ui,s:Studio){
     }
 }
 fn paint(f:Frame,s:Studio){
-    let v=f.v;
+    const v=f.v;
     gui.begin(v);
     gui.box(v,0,0,v.width,v.height,BASE);
     var i:int32=0;
     while(i<s.tree.nodes.Len()){
-        let n=s.tree.nodes.Get(i);
+        const n=s.tree.nodes.Get(i);
         if(n.window==f.id){
             if(n.axis==""){paint_leaf(v,s,n);}else{paint_split(v,s,n);}
         }
@@ -331,7 +331,7 @@ fn invalidate(s:Studio){
     }
 }
 fn arrange(s:Studio,f:Frame){
-    let v=f.v;
+    const v=f.v;
     if(dk.root(s.tree,f.id)!=0){
         Assert(dk.layout(s.tree,f.id,v.width,Math.Imax(0,v.height-FOOT)));
     }
@@ -346,12 +346,12 @@ fn inspect(s:Studio,n:dk.Node,x:int64,y:int64){
     }
 }
 fn press(s:Studio,f:Frame){
-    let v=f.v;let t=s.tree;
-    let x=v.host.x;let y=v.host.y;
-    let split=dk.splitter(t,f.id,x,y);
+    const v=f.v;const t=s.tree;
+    const x=v.host.x;const y=v.host.y;
+    const split=dk.splitter(t,f.id,x,y);
     if(split!=0){
         if(gui.capture_pointer(v)){
-            let n=t.nodes.Get(dk.index(t,split));
+            const n=t.nodes.Get(dk.index(t,split));
             s.split=split;s.source=f.id;s.ratio=n.ratio;
             s.dx=n.sx+n.sw/2-x;s.dy=n.sy+n.sh/2-y;
         }
@@ -359,12 +359,12 @@ fn press(s:Studio,f:Frame){
     }
     var i:int32=0;
     while(i<t.nodes.Len()){
-        let n=t.nodes.Get(i);
+        const n=t.nodes.Get(i);
         if(n.window==f.id && n.axis=="" && x>=n.x && x<n.x+n.w && y>=n.y && y<n.y+n.h){
             if(y>=n.y+HEADER){inspect(s,n,x-n.x,y-n.y-HEADER);return;}
-            let slot=(x-n.x)/tab_width(n);
+            const slot=(x-n.x)/tab_width(n);
             if(slot<n.tabs.Len()){
-                let panel=n.tabs.Get(slot as int32);
+                const panel=n.tabs.Get(slot as int32);
                 dk.select(t,panel);
                 if(gui.drag_start(s.drag,v,panel,v.ctrl)){s.source=f.id;}
             }
@@ -379,7 +379,7 @@ fn press(s:Studio,f:Frame){
 fn cancel(s:Studio){
     var i:int32=0;
     while(i<s.windows.Len()){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         if(s.source==f.id){
             if(s.split!=0){
                 s.RestoreRatio();
@@ -415,14 +415,14 @@ fn next_id(s:Studio)->int64{
     return id;
 }
 fn drop(s:Studio,f:Frame){
-    let d=s.drag;
-    let index=reorder_slot(s);
-    let id=next_id(s);
+    const d=s.drag;
+    const index=reorder_slot(s);
+    const id=next_id(s);
     if(index>=0){
         dk.reorder(s.tree,d.panel,index);
         gui.drag_cancel(d,f.v);
     }else if(gui.drag_drop(d,s.tree,id) && d.window==0){
-        let v=gui.window("Terrain Studio - Floating panels",680,480);
+        const v=gui.window("Terrain Studio - Floating panels",680,480);
         if(!gui.move_window(v,d.screenX-70,d.screenY-35,680,480)){
             recover(s,id);gui.shutdown(v);
         }else{s.windows.Push(new Frame{id:id,v:v});}
@@ -430,7 +430,7 @@ fn drop(s:Studio,f:Frame){
     s.source=0;
 }
 fn update(s:Studio,f:Frame){
-    let v=f.v;
+    const v=f.v;
     if(v.key==27 && s.source!=0){cancel(s);return;}
     if(s.source==0){
         if(v.key==513){press(s,f);invalidate(s);}
@@ -451,11 +451,11 @@ fn update(s:Studio,f:Frame){
         }
         return;
     }
-    let d=s.drag;
+    const d=s.drag;
     if(gui.drag_update(d,v)){
         var i:int32=0;
         while(i<s.windows.Len()){
-            let target=s.windows.Get(i);
+            const target=s.windows.Get(i);
             if(gui.drag_over(d,s.tree,target.v,target.id)){break;}
             i+=1;
         }
@@ -466,10 +466,10 @@ fn update(s:Studio,f:Frame){
 fn retire_empty(s:Studio){
     var i=s.windows.Len()-1;
     while(i>0){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         if(dk.root(s.tree,f.id)==0){
             gui.shutdown(f.v);
-            let last=s.windows.Len()-1;
+            const last=s.windows.Len()-1;
             if(i!=last){s.windows.Swap(i,last);}
             s.windows.Pop();
         }
@@ -479,10 +479,10 @@ fn retire_empty(s:Studio){
 pub fn frame(s:Studio)->bool{
     // Freeze the input set. A release can open a new window, which receives
     // its first client size and input sample in the following iteration.
-    let count=s.windows.Len();
+    const count=s.windows.Len();
     var i:int32=0;
     while(i<count){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         gui.poll(f.v);
         if(f.v.close){
             cancel(s);
@@ -493,20 +493,20 @@ pub fn frame(s:Studio)->bool{
     }
     i=0;
     while(i<count){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         if(!f.v.close){arrange(s,f);}
         i+=1;
     }
     i=0;
     while(i<count){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         if(!f.v.close){update(s,f);}
         i+=1;
     }
     retire_empty(s);
     i=0;
     while(i<s.windows.Len()){
-        let f=s.windows.Get(i);
+        const f=s.windows.Get(i);
         if(f.v.dirty && f.v.width>0 && f.v.height>0){
             arrange(s,f);paint(f,s);
         }
@@ -515,9 +515,9 @@ pub fn frame(s:Studio)->bool{
     return true;
 }
 fn main(){
-    let s=workspace();
-    let args=Os.Args();
-    let mainView=s.windows.Get(0).v;
+    const s=workspace();
+    const args=Os.Args();
+    const mainView=s.windows.Get(0).v;
     if(args.Len()==1){mainView.capture_path=args.Get(0);}
     while(frame(s)){
         if(args.Len()==1 && mainView.capture_path==""){break;}

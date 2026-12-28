@@ -1,17 +1,17 @@
 // Repository regression checks, not a sandbox or a general-purpose Wang parser.
-@version("1")
+@Version("1")
 
 fn contents(path: string) -> string {
-    let result = Sys.FsReadText(path);
+    const result = Sys.FsReadText(path);
     Assert(Json.AsBool(Json.Get(result, "ok")));
     return Json.AsString(Json.Get(result, "value"));
 }
 
 fn package_only(text: string) -> bool {
-    let lines = text.Split("\n");
+    const lines = text.Split("\n");
     var i: int32 = 0;
     while (i < lines.Len()) {
-        let line = lines.Get(i).Trim();
+        const line = lines.Get(i).Trim();
         if (line.StartsWith("[") && line != "[package]") {
             return false;
         }
@@ -49,10 +49,10 @@ fn wang_source(path: string, text: string) -> bool {
     if (!path.EndsWith(".wang")) {
         return false;
     }
-    let lines = text.Split("\n");
+    const lines = text.Split("\n");
     var i: int32 = 0;
     while (i < lines.Len()) {
-        let line = lines.Get(i).Trim();
+        const line = lines.Get(i).Trim();
         if (line.StartsWith("import ")) {
             if ((path == "windows.wang" || native_gpu_host(path)) && line == "import os;") {
                 i += 1;
@@ -85,10 +85,10 @@ fn wang_source(path: string, text: string) -> bool {
             if (path != "windows.wang" && !native_gpu_host(path)) {
                 return false;
             }
-            let parts = line.Split("Ptr.Resolve");
+            const parts = line.Split("Ptr.Resolve");
             var j: int32 = 1;
             while (j < parts.Len()) {
-                let expr = parts.Get(j).Trim();
+                const expr = parts.Get(j).Trim();
                 if (!expr.StartsWith("(") || !system_library(expr.Substr(1, expr.Len() - 1).Trim())) {
                     return false;
                 }
@@ -103,14 +103,14 @@ fn wang_source(path: string, text: string) -> bool {
 @Test
 fn library_is_wang_only() {
     Assert(package_only(contents("wang.toml")));
-    let result = Sys.FsWalk("src");
+    const result = Sys.FsWalk("src");
     Assert(Json.AsBool(Json.Get(result, "ok")));
-    let files = Json.Get(result, "value");
-    let count = Json.Len(files);
+    const files = Json.Get(result, "value");
+    const count = Json.Len(files);
     Assert(count >= 2);
     var i: int64 = 0;
     while (i < count) {
-        let path = Json.AsString(Json.Get(files, "[" + ToString(i) + "]"));
+        const path = Json.AsString(Json.Get(files, "[" + ToString(i) + "]"));
         Assert(path.EndsWith(".wang"));
         if (!wang_source(path, contents("src/" + path))) {
             Panic("Unreviewed import or native boundary in src/" + path);
