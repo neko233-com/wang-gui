@@ -6,13 +6,13 @@
 
 ## 使用
 
-**Current main / 当前 main:** canonical `const` / `var`, PascalCase annotations required. The legacy immutable `let` syntax and `@version` annotations were migrated without changing APIs. Consumers using the current compiler must use `branch = "main"` and commit the generated `wang.lock` (exact commit); the historical v0.6.0 tag remains unchanged and needs the legacy compiler. Focused package/source checks each passed VM 4/4 and native 4/4 combined on macOS arm64; original hello window rendered a 760×500 GPU BMP. Inherited strict ownership diagnostics remain (563 observed); no strict or full-regression claim.
+当前 `main` 使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。用 PowerShell 7 在仓库根目录执行下文命令。[`scripts/resolve-wang.ps1`](scripts/resolve-wang.ps1) 默认从 PATH 选择用户全局安装的最新 Wang，并通过 `wang refactor migrate-syntax --help` 检查语法支持。可通过 `-WangExe` 参数或 `WANG_EXE` 环境变量指定编译器文件路径，参数优先，指定无效时终止。
 
-在应用的 `wang.toml` 中固定发布标签。首次安装运行 `wang get --update .`，核对 `wang.lock` 内的标签和提交后，将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。升级时改用新标签，显式更新并复验。已发布标签保持不变。
+使用当前 Wang 的应用在 `wang.toml` 中声明 `main`，通过 `wang.lock` 固定审核过的提交。首次安装或升级时运行 `wang get --update .`，核对并验证后将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。历史标签 `v0.6.0` 保持不变，需配套旧版编译器。
 
 ```toml
 [dependencies]
-gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.6.0" }
+gui = { git = "https://github.com/neko233-com/wang-gui", branch = "main" }
 ```
 
 ### Sampled GPU glass / GPU 采样玻璃（main）
@@ -45,7 +45,7 @@ Metal 宿主支持带深度的离屏场景。渲染到独立目标后，可在�
 - `tracks_append(axis,mode,value)` 代替创建再添加，返回的非负下标用于访问 `axis.items`。`tracks_append_detached` 复制解绑轨道的约束，失败返回 -1。缓存重放改为 `replay(window,cache,id)`。见 [布局和缓存](docs/components.md)。
 - 直接导入 viewport 的调用方可在当前作用域内读取 `stack.frames.Get(stack.depth)`。不要在出栈或复用后保存旧引用。
 
-macOS arm64 验证了 dock、retained、tracks、viewport、text_flow、package 和 source 的 VM 与 native 用例。此次修复了 8 个借用逃逸。单独执行 `wang check src/gui.wang` 仍会报告只读借用写入，当前工具链为 565 条，升级前同一工具链为 631 条。Windows 和 Linux 本次未复验。升级失败时将依赖声明与锁文件一起恢复至原版本。
+该迁移阶段在 macOS arm64 验证了 dock、retained、tracks、viewport、text_flow、package 和 source 的 VM 与 native 用例，修复了 8 个借用逃逸。当时的只读借用写入问题已在后续阶段修复，见 [验收记录](PLAN.md)。升级失败时将依赖声明与锁文件一起恢复至原版本。
 
 应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。每个窗口使用独立的 HWND、DC、WGL 上下文、命中区、字体纹理缓存和绘制队列。坐标统一使用物理像素。
 
@@ -60,7 +60,7 @@ macOS arm64 验证了 dock、retained、tracks、viewport、text_flow、package 
 - 自行构造后端替身时参照 [headless.wang](tests/headless.wang) 初始化 Host 的 stream 和 current。直接构造 Image 或 Program 时需记录 owner。
 
 ```powershell
-$w = (Get-Command wang -CommandType Application).Source
+$w = & ./scripts/resolve-wang.ps1
 & $w build-bin examples/docking.wang --backend native --no-plugins -o build/docking
 & ./build/docking/wang-gui.exe
 foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
@@ -102,7 +102,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 以下命令在仓库根目录运行。Wavebank 展示百万条合成信号，支持滚轮、点击、Tab、方向键、Home、End 和翻页。去掉 BMP 参数可交互操作。Windows x64 在 RTX 2080 SUPER 上通过解释器与 native 各 53 项测试、真实窗口裁剪和弹层点击、两帧缓存重放与示例首帧回读。2026-12-19 macOS 15.6 arm64（Apple M4）通过解释器与 native 各 53 项测试，并实测 hello / workbench / docking / batch / mesh 的独立窗口与 BMP 回读；同日 Linux x86_64 在 Xvfb + llvmpipe 下通过解释器与 native 各 53 项测试，探针覆盖输入、指针抓取、缩放移动、字体切换、剪贴板、光标、PNG/BMP 回读，真实 GPU 与 arm64 尚未实测。
 
 ```powershell
-$w = (Get-Command wang -CommandType Application).Source
+$w = & ./scripts/resolve-wang.ps1
 & $w test tests
 & $w test tests --native
 & $w build-bin tests/overflow_hwnd.wang --backend native --no-plugins -o build/overflow
@@ -118,14 +118,14 @@ Windows 可用 `gui.poll_shift_alt(v,65)` 代替本次 `gui.poll(v)`，仅为本
 独立探针仅向自己的窗口投递按键，要求客户区至少 1920×1080；若进入模态循环，独立任务约 12 秒后以退出码 124 结束探针。
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w run tests/context_hwnd.wang
 & $w build-bin tests/context_hwnd.wang --backend native --no-plugins -o build/context
 & ./build/context/wang-gui.exe
 ```
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w check src/gui.wang
 & $w test tests
 & $w test tests --native
@@ -145,7 +145,7 @@ openspec validate --all --strict --no-interactive
 这是底层借用指针 API，**调用者须保证生命周期、地址、长度、索引、步长及浮点合法**，不可直接传入文件内容。消费方 Editor 在提交前校验 GLB。实测独立示例先绘制绿色近三角，再用红色远三角覆盖，最后叠加紫色 UI；RTX 5070 Ti 回读像素 (121,121) 为 FF50D698，(99,85) 为 FF9676FF。
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w build-bin examples/mesh.wang --backend native --no-plugins -o build/mesh
 & ./build/mesh/wang-gui.exe "$pwd/build/mesh.bmp"
 ```
@@ -158,7 +158,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 相邻、同图元类型的矩形、三角形或线共享一次 OpenGL begin/end，最多 4096 顶点；不按颜色排序、不拆图元。切换裁剪、贴图（含字形生成和销毁）、网格、回读或交换缓冲前结束当前批次。使用 gui.begin / gui.present 配对调用，期间不要插入原生 GL 命令。v.host.batches 是当前帧已结束的纯色批次数，不含纹理/3D，不等同于驱动实际绘制次数。
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w check examples/batch.wang
 & $w build-bin examples/batch.wang --backend native --no-plugins -o build/batch
 & ./build/batch/wang-gui.exe "$pwd/build/batch.bmp"
@@ -200,7 +200,7 @@ gui.origin(v,0,0);
 独立探针创建自己的 4×4 测试纹理，要求窗口客户区至少 1920×1080，直接回读 GPU，逐点比对透视采样、镜像、平移、裁剪、叠色、透明度、线性过滤与无效提交，并检查 GL 状态：
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w run tests/projective_hwnd.wang
 & $w build-bin tests/projective_hwnd.wang --backend native --no-plugins -o build/projective
 & ./build/projective/wang-gui.exe
@@ -229,7 +229,7 @@ gui.regions_end(v);
 独立探针使用 8×4 自建纹理，在至少 1920×1080 的客户区回读 GPU 像素。使用整数重心权重核对非仿射采样，逐点检查 438 组共享边及其左右邻点，并检查裁剪、半透明叠色、无效提交、普通矩形及线性采样。
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w run tests/projective_triangle_hwnd.wang
 & $w build-bin tests/projective_triangle_hwnd.wang --backend native --no-plugins -o build/projective-triangle
 & ./build/projective-triangle/wang-gui.exe
@@ -247,7 +247,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 Windows x64 独立验证（只向测试窗口和它的隐藏子窗口投递消息，不移动系统鼠标）：
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w build-bin tests/drag_samples.wang --backend native --no-plugins -o build/drag-samples
 & ./build/drag-samples/wang-gui.exe
 ```
@@ -274,7 +274,7 @@ gui.resize_zone(v,0,bottom-1,right,6,true);
 独立验证仅向探针自身的窗口发消息，不移动鼠标：
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w build-bin tests/resize_hwnd.wang --backend native --no-plugins -o build/resize-probe
 & ./build/resize-probe/wang-gui.exe
 ```
@@ -301,7 +301,7 @@ gui.end_mesh();
 独立探针在自己的窗口创建测试纹理，检查上下文缺失、编译与链接失败、位置缓存、GL 状态、多次绑定、着色与普通网格深度、裁剪和 UI 回读：
 
 ```powershell
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w run tests/mesh_shader_hwnd.wang
 & $w build-bin tests/mesh_shader_hwnd.wang --backend native --no-plugins -o build/mesh-shader
 & ./build/mesh-shader/wang-gui.exe

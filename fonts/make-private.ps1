@@ -1,9 +1,15 @@
 #requires -Version 7.5
 # Produce two named, editor-only OFL derivatives. Input files are pinned and
 # never rewritten. No toolchain extensions, system installs or rasterization.
-param([switch]$Verify,[string]$Wang="$PSScriptRoot/../../wang/target/release/wang.exe")
+param([switch]$Verify,[Alias('WangExe')][string]$Wang)
 $ErrorActionPreference='Stop'
 Set-StrictMode -Version Latest
+if ($Verify) {
+    $options=@{}
+    if ($PSBoundParameters.ContainsKey('Wang')) { $options.WangExe=$Wang }
+    $Wang=& "$PSScriptRoot/../scripts/resolve-wang.ps1" @options
+    if (!$IsWindows) { throw 'The private font GDI probe requires Windows.' }
+}
 function Read-U16([byte[]]$Buf,[int]$At) {$Buf[$At]*256+$Buf[$At+1]}
 function Read-U32([byte[]]$Buf,[int]$At) {(Read-U16 $Buf $At)*65536L+(Read-U16 $Buf ($At+2))}
 function Set-U16([byte[]]$Buf,[int]$At,[int]$Value) {
@@ -126,7 +132,6 @@ $fonts=@(
 $fonts | ConvertTo-Json | Set-Content -LiteralPath "$dest/manifest.json" -Encoding utf8NoBOM
 $fonts | ConvertTo-Json
 if ($Verify) {
-    $Wang=(Get-Item -LiteralPath $Wang).FullName
     $build=[IO.Directory]::CreateDirectory("$PSScriptRoot/../build/private-$([guid]::NewGuid().ToString('N'))").FullName
     Push-Location -LiteralPath (Split-Path $PSScriptRoot)
     try {

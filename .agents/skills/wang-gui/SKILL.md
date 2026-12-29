@@ -20,13 +20,14 @@ Use the public package entry (`import gui;`). Pin an exact reviewed Git commit i
 
 ## Verify narrowly
 
-With the adjacent compatible Wang CLI (`WANG` below), run the affected test file in VM and native:
+Run the affected test file in VM and native from the repository root with PowerShell 7. The resolver requires current syntax support and uses the user-wide Wang on PATH by default. An explicit `-WangExe` takes precedence over `WANG_EXE`. Invalid pins stop the check.
 
-```sh
-"$WANG" test tests/TreeRows.test.wang -j 1 --strict
-"$WANG" test tests/TreeRows.test.wang --native -j 1 --strict
-"$WANG" test tests/source.test.wang -j 1 --strict
-"$WANG" test tests/source.test.wang --native -j 1 --strict
+```powershell
+$w = & ./scripts/resolve-wang.ps1
+& $w test tests/TreeRows.test.wang -j 1 --strict
+& $w test tests/TreeRows.test.wang --native -j 1 --strict
+& $w test tests/source.test.wang -j 1 --strict
+& $w test tests/source.test.wang --native -j 1 --strict
 ```
 
 Use `wang check` on the actual named package consumer with ownership enabled. The standalone whole GUI ownership remediation and platform sign-off are separate from a clean pure module or focused test. For rendering changes, build the corresponding `*Gpu.wang` probe with `build-bin --backend native --no-plugins`, run Metal/CGL (Mac) or an available real host, and assert actual pixel readback. Use an owned temporary working directory and relative capture file for native FS scope; clean only your artifacts. Unfocused runners can validate geometry/refusal, not physical focus/drag. No full regression or external push unless the user-specified stage requires it.

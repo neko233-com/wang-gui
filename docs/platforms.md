@@ -8,7 +8,7 @@
 
 ```powershell
 . ../BlackEngine/scripts/guard.ps1
-$w = Get-Wang
+$w = & ./scripts/resolve-wang.ps1
 Invoke-BeProcess $w @('build-bin','tests/ProjectiveTint.wang','--backend','native','--no-plugins','-o','build/tint') 100
 $name = if ($IsWindows) { 'wang-gui.exe' } else { 'wang-gui' }
 Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30

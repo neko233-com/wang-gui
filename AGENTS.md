@@ -4,7 +4,7 @@
 
 纯 Wang 库，唯一实现目录 src/。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；平台 ABI 边界：src/windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/metal_host.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
 
-PowerShell 7；用相邻 Wang release CLI 执行 README 检查，含解释器和 --native；渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
+PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全局安装的最新 Wang，显式 `-WangExe` 优先于 `WANG_EXE`，指定无效时终止。使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。执行 README 的解释器和 --native 检查。渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
 
 - tests/source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
 

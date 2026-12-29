@@ -64,10 +64,11 @@ The `dev` command prints one readiness JSON and stays in the foreground until `s
 - Each Dev generation creates a new 0700 run directory, private 0600 random 256-bit token, private data/cache/temp subdirectories and explicit `WANG_SANDBOX`. App arguments contain only session root, instance, literal loopback address, not token. A separate authenticated supervisor also binds only literal loopback and uses a separate private capability. Its request line is 4 KiB with an absolute bounded read deadline. App stdout/stderr are drained into a 64 KiB memory-only tail; capability-bearing output is refused/redacted. App-owned temporary run/capture/token files are deleted on successful restart/stop. Do not put user documents there. The final package generation is retained; only the exact previous owned generation is cleaned.
 - Current supervisor/private-directory/pipe/process-group proof is POSIX, actual **macOS arm64**. Windows DACL and process supervision require a separate verified implementation; this tool refuses unsupported hosts rather than treating chmod as a Windows ACL. No Linux GUI/physical-input, install/sign/notarize or cross-platform supervisor claim.
 
-Actual consumer acceptance (from Wang GUI root):
+Actual consumer acceptance from the Wang GUI root using the selected compiler
 
-```sh
-python3 dev/tests/VerifyDevTool.py --project ../OpenSpine --compiler ../wang/target/debug/wang
+```powershell
+$w = & ./scripts/resolve-wang.ps1
+python3 dev/tests/VerifyDevTool.py --project ../OpenSpine --compiler "$w"
 ```
 
 The verifier snapshots only explicit source/profile files into an owned temporary project and copies the selected compiler; it builds native Dev and Release, checks real GPU BMP capture, intentionally breaks only the copied Dev entry, verifies old generation remains running, restores complete source batch and verifies fresh generation/token/run, rejects stale generation, closes/reaps its own app and verifies temporary cleanup. Release is independently packaged and rejects a Dev argument. The original project is never changed. No GitHub Actions or large test assets.

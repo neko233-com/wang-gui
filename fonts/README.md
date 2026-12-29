@@ -25,11 +25,11 @@ F7933A8D153874EB029B1B74EB9BAA002543CABFD4E3388BE5F9158055468D71  OFL-NotoSerifS
 
 ## Windows 复验
 
-在 wang-gui 根目录执行：
+在 wang-gui 根目录用 PowerShell 7 执行。解析脚本默认使用 PATH 中的用户全局 Wang。`fonts/make-private.ps1 -Verify` 也使用该脚本，可用原有的 `-Wang` 参数（别名 `-WangExe`）或 `WANG_EXE` 环境变量指定编译器文件路径。参数优先，指定无效时在写入字体前终止。省略 `-Verify` 时生成字体无需编译器。
 
 ```powershell
 Get-FileHash fonts/*.ttf,fonts/OFL-*.txt -Algorithm SHA256
-$w = (Resolve-Path ../wang/target/release/wang.exe).Path
+$w = & ./scripts/resolve-wang.ps1
 & $w test fonts/verify.test.wang -j 1
 & $w test fonts/verify.test.wang --native -j 1
 ```
