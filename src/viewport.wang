@@ -6,6 +6,43 @@ pub class Scroll {
     w:int64; h:int64; modeX:string; modeY:string;
     restX:int64; restY:int64;
     barX:bool; barY:bool; thumbX:int64; thumbY:int64; thumbW:int64; thumbH:int64;
+
+    fn Seek(x:int64,y:int64){
+        self.x=clamp(x,self.maxX);self.y=clamp(y,self.maxY);
+        self.thumbX=scale(self.w-self.thumbW,self.x,self.maxX);
+        self.thumbY=scale(self.h-self.thumbH,self.y,self.maxY);
+        self.restX=0;self.restY=0;
+    }
+
+    fn Configure(w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
+        if(!mode(mx) || !mode(my) || w<0 || h<0 || w>1000000000 || h>1000000000 ||
+            cw<0 || ch<0 || cw>1152921504606846976 || ch>1152921504606846976){return false;}
+        self.w=w;self.h=h;self.modeX=mx;self.modeY=my;
+        self.maxX=limit(mx,w,cw);self.maxY=limit(my,h,ch);
+        self.barX=mx=="scroll" || self.maxX>0;self.barY=my=="scroll" || self.maxY>0;
+        self.thumbW=thumb(w,self.maxX);self.thumbH=thumb(h,self.maxY);
+        self.Seek(self.x,self.y);
+        return true;
+    }
+
+    fn Advance(dx:int64,dy:int64){
+        const x=self.x;const y=self.y;
+        self.Seek(x+Math.Imin(dx,self.maxX-x),y+Math.Imin(dy,self.maxY-y));
+        self.restX=dx-(self.x-x);self.restY=dy-(self.y-y);
+    }
+
+    fn Drag(vertical:bool,start:int64){
+        if(vertical){
+            if(self.h>self.thumbH){self.Seek(self.x,scale(self.maxY,start,self.h-self.thumbH));}
+        }else{
+            if(self.w>self.thumbW){self.Seek(scale(self.maxX,start,self.w-self.thumbW),self.y);}
+        }
+    }
+
+    fn Reveal(x:int64,y:int64,w:int64,h:int64){
+        if(w<=0 || h<=0){return;}
+        self.Seek(nearest(self.x,self.w,x,w),nearest(self.y,self.h,y,h));
+    }
 }
 pub fn scroll()->Scroll{
     return new Scroll{x:0,y:0,maxX:0,maxY:0,w:0,h:0,modeX:"auto",modeY:"auto",
@@ -35,42 +72,15 @@ fn scale(size:int64,n:int64,d:int64)->int64{
 fn thumb(size:int64,extent:int64)->int64{
     return Math.Imin(size,Math.Imax(16,scale(size,size,size+extent)));
 }
-pub fn seek(s:Scroll,x:int64,y:int64){
-    s.x=clamp(x,s.maxX);s.y=clamp(y,s.maxY);
-    s.thumbX=scale(s.w-s.thumbW,s.x,s.maxX);
-    s.thumbY=scale(s.h-s.thumbH,s.y,s.maxY);
-    s.restX=0;s.restY=0;
-}
-pub fn configure(s:Scroll,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
-    if(!mode(mx) || !mode(my) || w<0 || h<0 || w>1000000000 || h>1000000000 ||
-        cw<0 || ch<0 || cw>1152921504606846976 || ch>1152921504606846976){return false;}
-    s.w=w;s.h=h;s.modeX=mx;s.modeY=my;
-    s.maxX=limit(mx,w,cw);s.maxY=limit(my,h,ch);
-    s.barX=mx=="scroll" || s.maxX>0;s.barY=my=="scroll" || s.maxY>0;
-    s.thumbW=thumb(w,s.maxX);s.thumbH=thumb(h,s.maxY);
-    seek(s,s.x,s.y);
-    return true;
-}
-pub fn advance(s:Scroll,dx:int64,dy:int64){
-    const x=s.x;const y=s.y;
-    seek(s,x+Math.Imin(dx,s.maxX-x),y+Math.Imin(dy,s.maxY-y));
-    s.restX=dx-(s.x-x);s.restY=dy-(s.y-y);
-}
-pub fn drag(s:Scroll,vertical:bool,start:int64){
-    if(vertical){
-        if(s.h>s.thumbH){seek(s,s.x,scale(s.maxY,start,s.h-s.thumbH));}
-    }else{
-        if(s.w>s.thumbW){seek(s,scale(s.maxX,start,s.w-s.thumbW),s.y);}
-    }
-}
+pub fn seek(s:Scroll,x:int64,y:int64){s.Seek(x,y);}
+pub fn configure(s:Scroll,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{return s.Configure(w,h,cw,ch,mx,my);}
+pub fn advance(s:Scroll,dx:int64,dy:int64){s.Advance(dx,dy);}
+pub fn drag(s:Scroll,vertical:bool,start:int64){s.Drag(vertical,start);}
 fn nearest(p:int64,size:int64,x:int64,w:int64)->int64{
     if(w>=size){return Math.Imax(x,Math.Imin(p,x+w-size));}
     return Math.Imin(x,Math.Imax(p,x+w-size));
 }
-pub fn reveal(s:Scroll,x:int64,y:int64,w:int64,h:int64){
-    if(w<=0 || h<=0){return;}
-    seek(s,nearest(s.x,s.w,x,w),nearest(s.y,s.h,y,h));
-}
+pub fn reveal(s:Scroll,x:int64,y:int64,w:int64,h:int64){s.Reveal(x,y,w,h);}
 
 pub class Scope {
     x:int64;y:int64;saveX:int64;saveY:int64;
@@ -118,6 +128,11 @@ pub class Stack {
         crop(self,0,0,0,0);
     }
 
+    fn Pop()->bool{
+        if(self.depth==0){return false;}
+        self.depth-=1;return true;
+    }
+
     fn Popup(ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
         if(w<=0 || h<=0 || anchorH<0){return false;}
         const root=self.frames.Get(0);
@@ -153,7 +168,4 @@ pub fn push(s:Stack,a:Scroll,ox:int64,oy:int64,x:int64,y:int64){
 pub fn popup(s:Stack,ox:int64,oy:int64,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
     return s.Popup(ox,oy,x,y,anchorH,w,h);
 }
-pub fn pop(s:Stack)->bool{
-    if(s.depth==0){return false;}
-    s.depth-=1;return true;
-}
+pub fn pop(s:Stack)->bool{return s.Pop();}

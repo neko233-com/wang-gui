@@ -32,6 +32,131 @@ pub class Axis {
         }
         return i;
     }
+
+    fn Fail(message:string)->bool{self.error=message;return false;}
+
+    fn Clear(){
+        var i:int32=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            t.attached=false;t.size=0;t.pos=0;
+            i+=1;
+        }
+        self.items.Clear();self.used=0;self.overflow=0;self.error="";
+    }
+
+    // Split a pool by integer weight, constraining each share to [low,high].
+    // An excess after clamping means lower bounds must bind. A shortfall means
+    // upper bounds must bind. Freeze only that side, then divide the rest again.
+    fn Distribute(amount:int64,weights:int64){
+        var pool=amount;
+        var total=weights;
+        while(total>0){
+            var carry:int64=0;
+            var paid:int64=0;
+            var i:int32=0;
+            while(i<self.items.Len()){
+                const t=self.items.Get(i);
+                if(t.weight>0){
+                    const numerator=pool*t.weight+carry;
+                    carry=numerator%total;
+                    t.request=numerator/total;
+                    t.share=Math.Imax(t.low,Math.Imin(t.high,t.request));
+                    paid+=t.share;
+                }
+                i+=1;
+            }
+            if(paid==pool){return;}
+            const excess=paid>pool;
+            i=0;
+            while(i<self.items.Len()){
+                const t=self.items.Get(i);
+                if(t.weight>0 && ((excess && t.share>t.request) || (!excess && t.share<t.request))){
+                    pool-=t.share;total-=t.weight;t.weight=0;
+                }
+                i+=1;
+            }
+        }
+    }
+
+    fn Solve(room:int64){
+        var basis:int64=0;
+        var i:int32=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            if(!t.hidden){
+                var desired=t.value;
+                if(t.mode=="percent"){desired=Math.Imax(0,room)*t.value/10000;}
+                if(t.mode=="fr"){desired=t.min;}
+                t.base=Math.Imax(t.min,Math.Imin(t.max,desired));
+                basis+=t.base;
+            }
+            i+=1;
+        }
+        const growing=room>=basis;
+        var pool=Math.Imax(room-basis,basis-room);
+        var weights:int64=0;
+        i=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            t.weight=0;t.share=0;t.low=0;
+            if(!t.hidden){
+                if(!growing){
+                    t.weight=t.shrink;t.high=t.base-t.min;
+                }else if(t.mode=="fr"){
+                    // The minimum constrains the fraction itself, not a bonus.
+                    pool+=t.min;t.base=0;t.low=t.min;t.high=t.max;t.weight=t.value;
+                }else{
+                    t.weight=t.grow;t.high=t.max-t.base;
+                }
+                weights+=t.weight;
+            }
+            i+=1;
+        }
+        self.Distribute(pool,weights);
+        i=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            t.pos=0;t.size=0;
+            if(!t.hidden){
+                if(growing){t.size=t.base+t.share;}else{t.size=t.base-t.share;}
+                self.used+=t.size;
+            }
+            i+=1;
+        }
+    }
+
+    fn Layout(origin:int64,size:int64)->bool{
+        if(origin< -1000000000 || origin>1000000000 || size<0 || size>1000000000 ||
+            self.gap<0 || self.gap>1000000000 || self.items.Len()>4096){return self.Fail("Invalid axis bounds");}
+        if(!alignment(self.align)){return self.Fail("Unknown alignment");}
+        var n:int64=0;
+        var i:int32=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            if(!valid(t)){return self.Fail("Invalid track size or weight");}
+            if(!t.hidden){n+=1;}
+            i+=1;
+        }
+        self.error="";
+        self.used=Math.Imax(0,n-1)*self.gap;
+        self.Solve(size-self.used);
+        self.overflow=Math.Imax(0,self.used-size);
+        const remaining=Math.Imax(0,size-self.used);
+        var index:int64=0;
+        var cursor:int64=0;
+        i=0;
+        while(i<self.items.Len()){
+            const t=self.items.Get(i);
+            if(!t.hidden){
+                const x=cursor+spacing(self.align,remaining,index,n);
+                if(self.reverse){t.pos=origin+size-x-t.size;}else{t.pos=origin+x;}
+                cursor+=t.size+self.gap;index+=1;
+            }
+            i+=1;
+        }
+        return true;
+    }
 }
 
 pub fn axis(gap:int64)->Axis{
@@ -47,8 +172,6 @@ fn track(mode:string,value:int64)->Track{
         base:0,weight:0,low:0,high:0,share:0,request:0};
 }
 
-fn fail(a:Axis,message:string)->bool{a.error=message;return false;}
-
 // The axis owns every track. Borrow a.items.Get(i) locally for constraints
 // and live layout results. Indices are stable until clear. Failure returns -1.
 pub fn append(a:Axis,mode:string,value:int64)->int32{
@@ -61,15 +184,7 @@ pub fn append_detached(a:Axis,t:Track)->int32{
     return a.AppendDetached(t);
 }
 
-pub fn clear(a:Axis){
-    var i:int32=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        t.attached=false;t.size=0;t.pos=0;
-        i+=1;
-    }
-    a.items.Clear();a.used=0;a.overflow=0;a.error="";
-}
+pub fn clear(a:Axis){a.Clear();}
 
 fn valid(t:Track)->bool{
     if(t.min<0 || t.max<t.min || t.max>1000000000 || t.value<0 ||
@@ -84,87 +199,6 @@ fn alignment(s:string)->bool{
         s=="space-between" || s=="space-around" || s=="space-evenly";
 }
 
-// Split a pool by integer weight, constraining each share to [low,high].
-// An excess after clamping means lower bounds must bind. A shortfall means
-// upper bounds must bind. Freeze only that side, then divide the rest again.
-fn distribute(a:Axis,amount:int64,weights:int64){
-    var pool=amount;
-    var total=weights;
-    while(total>0){
-        var carry:int64=0;
-        var paid:int64=0;
-        var i:int32=0;
-        while(i<a.items.Len()){
-            const t=a.items.Get(i);
-            if(t.weight>0){
-                const numerator=pool*t.weight+carry;
-                carry=numerator%total;
-                t.request=numerator/total;
-                t.share=Math.Imax(t.low,Math.Imin(t.high,t.request));
-                paid+=t.share;
-            }
-            i+=1;
-        }
-        if(paid==pool){return;}
-        const excess=paid>pool;
-        i=0;
-        while(i<a.items.Len()){
-            const t=a.items.Get(i);
-            if(t.weight>0 && ((excess && t.share>t.request) || (!excess && t.share<t.request))){
-                pool-=t.share;total-=t.weight;t.weight=0;
-            }
-            i+=1;
-        }
-    }
-}
-
-fn solve(a:Axis,room:int64){
-    var basis:int64=0;
-    var i:int32=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        if(!t.hidden){
-            var desired=t.value;
-            if(t.mode=="percent"){desired=Math.Imax(0,room)*t.value/10000;}
-            if(t.mode=="fr"){desired=t.min;}
-            t.base=Math.Imax(t.min,Math.Imin(t.max,desired));
-            basis+=t.base;
-        }
-        i+=1;
-    }
-    const growing=room>=basis;
-    var pool=Math.Imax(room-basis,basis-room);
-    var weights:int64=0;
-    i=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        t.weight=0;t.share=0;t.low=0;
-        if(!t.hidden){
-            if(!growing){
-                t.weight=t.shrink;t.high=t.base-t.min;
-            }else if(t.mode=="fr"){
-                // The minimum constrains the fraction itself, not a bonus.
-                pool+=t.min;t.base=0;t.low=t.min;t.high=t.max;t.weight=t.value;
-            }else{
-                t.weight=t.grow;t.high=t.max-t.base;
-            }
-            weights+=t.weight;
-        }
-        i+=1;
-    }
-    distribute(a,pool,weights);
-    i=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        t.pos=0;t.size=0;
-        if(!t.hidden){
-            if(growing){t.size=t.base+t.share;}else{t.size=t.base-t.share;}
-            a.used+=t.size;
-        }
-        i+=1;
-    }
-}
-
 fn spacing(align:string,remaining:int64,index:int64,count:int64)->int64{
     if(align=="center"){return remaining/2;}
     if(align=="end"){return remaining;}
@@ -176,34 +210,4 @@ fn spacing(align:string,remaining:int64,index:int64,count:int64)->int64{
 
 // Validate before modifying any output. Bounds keep all products within int64
 // even when every track and gap reaches the maximum size.
-pub fn layout(a:Axis,origin:int64,size:int64)->bool{
-    if(origin< -1000000000 || origin>1000000000 || size<0 || size>1000000000 ||
-        a.gap<0 || a.gap>1000000000 || a.items.Len()>4096){return fail(a,"Invalid axis bounds");}
-    if(!alignment(a.align)){return fail(a,"Unknown alignment");}
-    var n:int64=0;
-    var i:int32=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        if(!valid(t)){return fail(a,"Invalid track size or weight");}
-        if(!t.hidden){n+=1;}
-        i+=1;
-    }
-    a.error="";
-    a.used=Math.Imax(0,n-1)*a.gap;
-    solve(a,size-a.used);
-    a.overflow=Math.Imax(0,a.used-size);
-    const remaining=Math.Imax(0,size-a.used);
-    var index:int64=0;
-    var cursor:int64=0;
-    i=0;
-    while(i<a.items.Len()){
-        const t=a.items.Get(i);
-        if(!t.hidden){
-            const x=cursor+spacing(a.align,remaining,index,n);
-            if(a.reverse){t.pos=origin+size-x-t.size;}else{t.pos=origin+x;}
-            cursor+=t.size+a.gap;index+=1;
-        }
-        i+=1;
-    }
-    return true;
-}
+pub fn layout(a:Axis,origin:int64,size:int64)->bool{return a.Layout(origin,size);}

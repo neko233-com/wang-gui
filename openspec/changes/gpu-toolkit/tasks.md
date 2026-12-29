@@ -18,3 +18,5 @@
 - [x] 1.10 Implement stable-ID parent-first tree projection, preserved expansion/selection, filtered ancestor paths, keyboard navigation math and bounded virtual row painting; pure ownership check, Mac VM/native, actual Metal/CGL (1001 projected / 4 rendered / 5 hits) passed.
 
 - [x] 1.11 Route pure timeline/splitter mutations through owners; strict standalone checks zero, affected VM/native 9/9 each; complete GUI ownership remediation remains open.
+
+- [x] 1.12 Route viewport/tracks/virtual-list mutations through owners; 86 diagnostics removed, standalone modules clean, affected VM/native 19/19 per lane and real native tree viewport proof retained; full GUI diagnostic count 484 remains open.

@@ -15,6 +15,8 @@ import "../src/retained.wang" as rt;
 
 `TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/gui.wang` still reports **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
 
+Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** (still open). Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
+
 ## 工具栏与网格
 
 用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
