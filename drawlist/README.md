@@ -105,3 +105,10 @@ explicit backend/mode, ≤2,097,152 pixels/8MiB RGBA, independent pure owned
 frame admission and exact readback shape. No GPU provider yet; these checks
 are not a native handle or a render receipt. Includes exact tiny packet and
 expected actual GPU pixel/ownership/negative acceptance fixture.
+
+Explicit [WGDL/v2 texture protocol](TextureProviderV2.md): immutable bounded
+straight RGBA8 upload shape, opaque resource handles, mixed ordered v1 layers
+and textured triangle/rect Q8 XY/Q16 UV, exact 96B records, nearest or
+premultiplied-linear reconstruction, tint/opacity and independent semantic
+hits. Pure canonical parser/admission3/3 VM/native stock0 and existing v1
+VM5/5 unchanged; native v2 provider pending and v1 rejects v2.

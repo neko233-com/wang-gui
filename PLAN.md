@@ -224,3 +224,11 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   source7/7. Actual compiler0e5cca78, native6b027916. This resolves only
   typed offscreen primitive/text path; visible window/input/IME, full texture
   atlas/material/Glass, Windows/Linux, Dev/Release OpenSpine migration open.
+
+- [x] Independent pure WGDL/v2 canonical textured triangle/rect protocol and
+  bounded owned RGBA upload shape, mixed ordered v1 layers with stable hit
+  semantics, Q8 XY/Q16 normalized UV, nearest/premultiplied-linear intent,
+  strict independent 96B record parser and version boundary. Actual stock0
+  VM/native3/3, v1 unchanged existing VM5/5; exact tiny packet and future
+  GPU/ownership gate [TextureProviderV2](drawlist/TextureProviderV2.md).
+  Native texture lifetime/actual GPU provider still open (no fake v2 output).

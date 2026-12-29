@@ -205,3 +205,90 @@ pub fn InspectOpaqueReadback(request:SurfaceRequest,maxBytes:int64,raw:bytes)->b
     if(!SurfaceReadbackAllowed(request,maxBytes)||raw.Len() as int64!=request.ReadbackBytes){return false;}
     for i in 0..(raw.Len()/4){if(raw[i*4+3]!=255){return false;}}return true;
 }
+
+// WGDL/v2 explicit textured frame. v1 builder/parser remain byte-identical.
+// Texture coordinates are normalized Q16 [0,65536]; textured XY are signed
+// Q8 screen pixels. Texture ownership/lifetime is checked by native provider,
+// not inferred from this advisory packet or numeric handle.
+pub class TextureUpload { Ok:bool;Code:string;Width:int32;Height:int32;Data:bytes; }
+fn BadTextureUpload(code:string)->TextureUpload{return new TextureUpload{Ok:false,Code:code,Width:0,Height:0,Data:Bytes.New(0)};}
+pub fn PrepareTextureUpload(width:int32,height:int32,rgba:bytes)->TextureUpload{
+    if(width<1||height<1||width>4096||height>4096||(width as int64)*(height as int64)>2097152){return BadTextureUpload("texture_pixel_limit");}
+    if(rgba.Len() as int64!=(width as int64)*(height as int64)*4){return BadTextureUpload("texture_rgba_length");}
+    return new TextureUpload{Ok:true,Code:"",Width:width,Height:height,Data:rgba.Slice(0,rgba.Len())};
+}
+class TextureRecord { Base:PaintCommand;Handle:int64;Sampler:int32;U0:int64;V0:int64;U1:int64;V1:int64;U2:int64;V2:int64; }
+fn ValidUV(n:int64)->bool{return n>=0&&n<=65536;}
+fn Q8(n:int64)->bool{return n>= -256000000&&n<=256000000;}
+fn ValidTexturedGeometry(c:PaintCommand,w:int64,h:int64)->bool{
+    if(!ValidColor(c.RGB,c.Opacity)||c.Opacity==0||!FrameRect(c.ClipX,c.ClipY,c.ClipW,c.ClipH,w,h)||!Q8(c.AX)||!Q8(c.AY)||!Q8(c.BX)||!Q8(c.BY)||!Q8(c.CX)||!Q8(c.CY)){return false;}
+    if((c.BX-c.AX)*(c.CY-c.AY)==(c.BY-c.AY)*(c.CX-c.AX)){return false;}
+    return Math.Imax(c.AX,Math.Imax(c.BX,c.CX))>c.ClipX*256&&Math.Imax(c.AY,Math.Imax(c.BY,c.CY))>c.ClipY*256&&Math.Imin(c.AX,Math.Imin(c.BX,c.CX))<(c.ClipX+c.ClipW)*256&&Math.Imin(c.AY,Math.Imin(c.BY,c.CY))<(c.ClipY+c.ClipH)*256;
+}
+fn ValidTextureRecord(c:TextureRecord,w:int64,h:int64)->bool{
+    if(c.Base.Kind==3){return c.Handle>0&&(c.Sampler==0||c.Sampler==1)&&ValidUV(c.U0)&&ValidUV(c.V0)&&ValidUV(c.U1)&&ValidUV(c.V1)&&ValidUV(c.U2)&&ValidUV(c.V2)&&ValidTexturedGeometry(c.Base,w,h);}
+    return c.Handle==0&&c.Sampler==0&&c.U0==0&&c.V0==0&&c.U1==0&&c.V1==0&&c.U2==0&&c.V2==0&&ValidCommand(c.Base,w,h);
+}
+fn PureTextureRecord(base:PaintCommand)->TextureRecord{return new TextureRecord{Base:CopyCommand(base),Handle:0,Sampler:0,U0:0,V0:0,U1:0,V1:0,U2:0,V2:0};}
+fn WriteTextureRecord(raw:bytes,at:int32,c:TextureRecord){
+    WriteRecord(raw,at,c.Base);if(c.Base.Kind==3){binary.write_le(raw,at+2,1,c.Sampler as int64);binary.write_le(raw,at+48,8,c.Handle);
+        binary.write_le(raw,at+56,4,c.U0);binary.write_le(raw,at+60,4,c.V0);binary.write_le(raw,at+64,4,c.U1);binary.write_le(raw,at+68,4,c.V1);binary.write_le(raw,at+72,4,c.U2);binary.write_le(raw,at+76,4,c.V2);}
+}
+pub class TextureFrame {
+    Width:int64;Height:int64;ClearRGB:int64;Budget:int32;Ok:bool;Semantic:DrawList;Records:List<TextureRecord>;
+    pub fn Count()->int32{return self.Records.Len();}
+    pub fn HitCount()->int32{return self.Semantic.HitCount();}
+    pub fn TopHit(x:int64,y:int64)->PaintHit{return self.Semantic.TopHit(x,y);}
+    pub fn Hit(id:string,x:int64,y:int64,w:int64,h:int64)->bool{return self.Ok&&self.Semantic.Hit(id,x,y,w,h);}
+    pub fn PushClip(x:int64,y:int64,w:int64,h:int64)->bool{return self.Ok&&self.Semantic.PushClip(x,y,w,h);}
+    pub fn PopClip()->bool{return self.Ok&&self.Semantic.PopClip();}
+    // A balanced v1 layer with matching client extent/clear at root clip.
+    // Append ordered copied paint + semantic hits; clear is emitted once.
+    pub fn AppendPaint(layer:DrawList)->bool{
+        if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Semantic.ClipDepth()!=0||layer.Width!=self.Width||layer.Height!=self.Height||layer.ClearRGB!=self.ClearRGB||self.Records.Len()+layer.Count()>self.Budget||self.Semantic.HitCount()+layer.HitCount()>self.Semantic.HitBudget){return false;}
+        const packet=layer.Packet();const current=self.Semantic.Packet();if(!packet.Ok||!current.Ok){return false;}
+        for i in 0..layer.Count(){self.Records.Push(PureTextureRecord(layer.CommandAt(i)));}
+        for i in 0..layer.HitCount(){const hit=layer.HitAt(i);if(!self.Semantic.Hit(hit.Id,hit.X,hit.Y,hit.Width,hit.Height)){return false;}}
+        return true;
+    }
+    // Explicit normalized Q16 UVs, signed Q8 positions. Sampler0 nearest;
+    // sampler1 premultiplied-linear reconstruction (no transparent RGB bleed).
+    pub fn TextureTriangle(handle:int64,sampler:int32,ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,u0:int64,v0:int64,u1:int64,v1:int64,u2:int64,v2:int64,rgb:int64,opacity:int64)->bool{
+        if(!self.Ok||handle<=0||(sampler!=0&&sampler!=1)||!ValidColor(rgb,opacity)||!Q8(ax)||!Q8(ay)||!Q8(bx)||!Q8(by)||!Q8(cx)||!Q8(cy)||!ValidUV(u0)||!ValidUV(v0)||!ValidUV(u1)||!ValidUV(v1)||!ValidUV(u2)||!ValidUV(v2)){return false;}
+        if(opacity==0||(bx-ax)*(cy-ay)==(by-ay)*(cx-ax)){return true;}
+        const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];const base=new PaintCommand{Kind:3,RGB:rgb,Opacity:opacity,AX:ax,AY:ay,BX:bx,BY:by,CX:cx,CY:cy,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height};
+        if(!ValidTexturedGeometry(base,self.Width,self.Height)){return true;}if(self.Records.Len()>=self.Budget){return false;}
+        self.Records.Push(new TextureRecord{Base:base,Handle:handle,Sampler:sampler,U0:u0,V0:v0,U1:u1,V1:v1,U2:u2,V2:v2});return true;
+    }
+    // Integer pixel rectangle, explicit UV endpoints; two triangles with a
+    // shared diagonal, conservative budget preflight (no partial quad).
+    pub fn TextureRectangle(handle:int64,sampler:int32,x:int64,y:int64,w:int64,h:int64,u0:int64,v0:int64,u1:int64,v1:int64,rgb:int64,opacity:int64)->bool{
+        if(!self.Ok||!ValidRect(x,y,w,h)||w<1||h<1||handle<=0||(sampler!=0&&sampler!=1)||!ValidUV(u0)||!ValidUV(v0)||!ValidUV(u1)||!ValidUV(v1)||!ValidColor(rgb,opacity)){return false;}
+        if(opacity==0){return true;}if(self.Records.Len()+2>self.Budget){return false;}
+        const a=x*256;const b=y*256;const c=(x+w)*256;const d=(y+h)*256;
+        return self.TextureTriangle(handle,sampler,a,b,c,b,a,d,u0,v0,u1,v0,u0,v1,rgb,opacity)&&self.TextureTriangle(handle,sampler,a,d,c,b,c,d,u0,v1,u1,v0,u1,v1,rgb,opacity);
+    }
+    pub fn PacketV2()->DrawPacket{
+        if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Records.Len()>self.Budget||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget)){return PacketError("invalid v2 frame");}
+        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,2);binary.write_le(raw,6,2,32);binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);binary.write_le(raw,24,4,96);
+        for i in 0..count{const record=self.Records[i];if(!ValidTextureRecord(record,self.Width,self.Height)){return PacketError("invalid v2 record");}WriteTextureRecord(raw,32+i*96,record);}
+        return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw)),HitSha256:semantic.HitSha256,Commands:count,Hits:semantic.Hits};
+    }
+}
+pub fn CreateTextureFrame(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->TextureFrame{
+    return new TextureFrame{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,Ok:ValidFrame(width,height,clearRGB,budget,hitBudget),Semantic:Create(width,height,clearRGB,1,hitBudget),Records:List.New()};
+}
+pub fn InspectPacketV2(raw:bytes)->PacketInfo{
+    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=2||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=96||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v2 header");}
+    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*96){return BadInfo("invalid WGDL/v2 dimensions/count/length");}
+    for i in 0..count{const at=32+(i as int32)*96;if(raw[at+3]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}for j in 80..96{if(raw[at+j]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}}
+        const base=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+        const r=new TextureRecord{Base:base,Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};if(!ValidTextureRecord(r,w,h)){return BadInfo("invalid WGDL/v2 texture/paint command");}
+    }return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
+// Separate v2 admission. Current v1-only native provider explicitly rejects v2.
+pub fn PrepareSurfaceFrameV2(request:SurfaceRequest,raw:bytes)->SurfaceFrame{
+    if(!ValidSurface(request)){return BadSurfaceFrame("invalid_surface_request");}if(raw.Len()<32||raw.Len()>393248){return BadSurfaceFrame("invalid_packet_length");}
+    const owned=raw.Slice(0,raw.Len());const info=InspectPacketV2(owned);if(!info.Ok){return BadSurfaceFrame(info.Error);}if(info.Width!=request.Width||info.Height!=request.Height){return BadSurfaceFrame("surface_dimension_mismatch");}return new SurfaceFrame{Ok:true,Code:"",Data:owned,Sha256:info.Sha256,Count:info.Count};
+}

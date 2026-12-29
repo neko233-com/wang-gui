@@ -1,0 +1,24 @@
+import "../drawlist/src/DrawList.wang" as paint;
+import binary;
+@Version("1")
+@Test
+fn TextureUploadExactOwnedBytesAndCaps(){
+    const data=Bytes.New(16);for i in 0..16{data[i]=i;}const upload=paint.PrepareTextureUpload(2,2,data);Assert(upload.Ok);AssertEq(upload.Data.Len(),16);data[0]=255;AssertEq(upload.Data[0],0);
+    Assert(!paint.PrepareTextureUpload(2,2,data.Slice(0,15)).Ok);Assert(!paint.PrepareTextureUpload(4096,513,data).Ok);Assert(!paint.PrepareTextureUpload(-1,1,data).Ok);
+}
+@Test
+fn TextureFrameMixedLayerExactCanonicalAndVersionBoundary(){
+    var layer=paint.Create(24,16,0x102030,8,4);Assert(layer.Rectangle(0,0,10,10,0xff0000,255));Assert(layer.Hit("row",0,0,10,10));var frame=paint.CreateTextureFrame(24,16,0x102030,8,4);
+    Assert(frame.AppendPaint(layer));Assert(frame.TextureRectangle(12345,0,2,2,8,8,0,0,65536,65536,0xffffff,255));Assert(frame.PushClip(12,2,8,8));Assert(frame.TextureTriangle(23456,1,12*256+128,2*256,20*256,2*256,12*256,10*256,0,0,65536,0,0,65536,0x80ffff,128));Assert(frame.Hit("row",12,2,8,8));Assert(frame.PopClip());
+    var overlay=paint.Create(24,16,0x102030,4,1);Assert(overlay.Rectangle(5,5,2,2,0x0000ff,255));Assert(frame.AppendPaint(overlay));const packet=frame.PacketV2();Assert(packet.Ok);AssertEq(packet.Commands,5);AssertEq(packet.Hits,2);AssertEq(frame.TopHit(13,3).Ordinal,1);
+    AssertEq(packet.Data.Len(),32+5*96);AssertEq(binary.read_le(packet.Data,4,2),2);AssertEq(binary.read_le(packet.Data,24,4),96);AssertEq(packet.Data[32],1);AssertEq(packet.Data[128],3);AssertEq(binary.read_signed_le(packet.Data,128+48,8),12345);AssertEq(binary.read_le(packet.Data,128+64,4),65536);
+    Assert(!paint.InspectPacket(packet.Data).Ok);const info=paint.InspectPacketV2(packet.Data);Assert(info.Ok);AssertEq(info.Sha256,packet.Sha256);Assert(!paint.InspectPacketV2(layer.Packet().Data).Ok);
+    const surface=paint.PlanOffscreenSurface(24,16,1,0);Assert(!paint.PrepareSurfaceFrame(surface,packet.Data).Ok);const prepared=paint.PrepareSurfaceFrameV2(surface,packet.Data);Assert(prepared.Ok);AssertEq(prepared.Sha256,packet.Sha256);
+    var invalid=packet.Data.Slice(0,packet.Data.Len());invalid[128+2]=2;Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());invalid[128+3]=1;Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());binary.write_le(invalid,128+48,8,0);Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());binary.write_signed_le(invalid,128+48,8,-1);Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());binary.write_le(invalid,128+64,4,65537);Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());invalid[32+48]=1;Assert(!paint.InspectPacketV2(invalid).Ok);invalid=packet.Data.Slice(0,packet.Data.Len());invalid[128+95]=1;Assert(!paint.InspectPacketV2(invalid).Ok);Assert(!paint.InspectPacketV2(packet.Data.Slice(0,packet.Data.Len()-1)).Ok);
+}
+@Test
+fn TextureFrameBoundsAtomicNoPartialQuad(){
+    var frame=paint.CreateTextureFrame(24,16,0,1,1);Assert(!frame.TextureRectangle(1,0,0,0,8,8,0,0,65536,65536,0xffffff,255));AssertEq(frame.Count(),0);Assert(!frame.TextureTriangle(0,0,0,0,256,0,0,256,0,0,65536,0,0,65536,0xffffff,255));Assert(!frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65537,0,0,65536,0xffffff,255));AssertEq(frame.Count(),0);
+    Assert(frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65536,0,0,65536,0xffffff,255));AssertEq(frame.Count(),1);const before=frame.PacketV2();Assert(before.Ok);Assert(!frame.TextureTriangle(2,0,256,0,512,0,256,256,0,0,65536,0,0,65536,0xffffff,255));AssertEq(frame.PacketV2().Sha256,before.Sha256);
+    var layer=paint.Create(25,16,0,4,1);Assert(layer.Rectangle(1,1,4,4,0xffffff,255));Assert(!frame.AppendPaint(layer));AssertEq(frame.Count(),1);Assert(frame.PushClip(0,0,1,1));Assert(!frame.PacketV2().Ok);Assert(frame.PopClip());AssertEq(frame.PacketV2().Sha256,before.Sha256);
+}

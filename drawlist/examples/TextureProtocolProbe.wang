@@ -1,0 +1,12 @@
+import "../src/DrawList.wang" as paint;
+@Version("1")
+fn main(){
+    var frame=paint.CreateTextureFrame(32,16,0x102030,12,1);
+    Assert(frame.TextureRectangle(1,0,0,0,8,8,0,0,65536,65536,0xffffff,255));
+    Assert(frame.TextureRectangle(1,1,8,0,8,8,0,0,65536,65536,0xffffff,255));
+    Assert(frame.TextureRectangle(1,0,16,0,8,8,0,0,65536,65536,0x80ffff,128));
+    Assert(frame.PushClip(24,0,4,8));Assert(frame.TextureRectangle(1,0,24,0,8,8,65536,0,0,65536,0xffffff,255));Assert(frame.PopClip());
+    var overlay=paint.Create(32,16,0x102030,1,1);Assert(overlay.Rectangle(3,3,2,2,0x0000ff,255));Assert(overlay.Hit("atlas",0,0,32,8));Assert(frame.AppendPaint(overlay));
+    const packet=frame.PacketV2();Assert(packet.Ok&&paint.InspectPacketV2(packet.Data).Ok);AssertEq(packet.Commands,9);AssertEq(packet.Hits,1);
+    Io.Println(packet.Sha256+" "+packet.HitSha256+" "+Crypto.HexEncode(packet.Data));
+}
