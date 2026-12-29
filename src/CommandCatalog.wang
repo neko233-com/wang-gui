@@ -1,0 +1,126 @@
+// Bounded local editor command catalog. Stable domain command IDs; no
+// executable callback, OS input, reflection, eval or implicit dispatch.
+@Version("1")
+const MaxCommands:int32=4096;
+const MaxScopes:int32=16;
+const TextBudget:int64=1048576;
+pub class Spec { Id:string; Label:string; Category:string; Scope:string; Chord:string; Enabled:bool; }
+pub class Chord { readonly Ok:bool; readonly Code:string; readonly Text:string; }
+pub class Entry {
+    readonly Id:string; readonly SemanticId:string; readonly Label:string; readonly Category:string; readonly Scope:string; readonly Chord:string; readonly Enabled:bool; readonly SearchText:string;
+}
+pub class Catalog {
+    readonly Ok:bool; readonly Code:string; readonly At:int32; readonly Other:int32; readonly Context:string; readonly Revision:int64; readonly ContextRevision:int64; readonly Platform:string;
+    readonly Scopes:ReadOnlyList<string>; readonly Entries:ReadOnlyList<Entry>; readonly ById:Map<string,int32>; readonly ByChord:Map<string,int32>;
+}
+pub class Match { readonly Ok:bool; readonly Code:string; readonly Item:Entry; }
+pub class Page { readonly Ok:bool; readonly Code:string; readonly Total:int64; readonly NextOffset:int64; readonly Rows:ReadOnlyList<Entry>; }
+pub class Receipt {
+    readonly Ok:bool; readonly Code:string; readonly Session:int64; readonly Context:string; readonly Revision:int64; readonly ContextRevision:int64;
+    readonly CommandId:string; readonly Scope:string; readonly Trigger:string; readonly Chord:string;
+}
+pub class Control {
+    Phase:string; LastSession:int64; Context:string; Revision:int64; ContextRevision:int64; Platform:string; ScopeOrder:ReadOnlyList<string>; Item:Entry; Trigger:string; Chord:string;
+    fn Reset(){self.Phase="idle";self.Context="";self.Revision=-1;self.ContextRevision=-1;self.Platform="";const scopes:List<string> = List.New();self.ScopeOrder=scopes;self.Item=Blank();self.Trigger="";self.Chord="";}
+    fn Cancel(session:int64)->bool{if(self.Phase!="pending"||session!=self.LastSession){return false;}self.Reset();return true;}
+    fn Prepare(c:Catalog,m:Match,session:int64,trigger:string,chord:string,admitted:bool)->bool{
+        if(self.Phase!="idle"||session<=0||session<=self.LastSession||!admitted||!m.Ok){return false;}
+        const scopes:List<string> = List.New();for i in 0..c.Scopes.Len(){scopes.Push(c.Scopes.Get(i));}
+        self.LastSession=session;self.Phase="pending";self.Context=c.Context;self.Revision=c.Revision;self.ContextRevision=c.ContextRevision;self.Platform=c.Platform;self.ScopeOrder=scopes;self.Item=Copy(m.Item);self.Trigger=trigger;self.Chord=chord;return true;
+    }
+    fn Palette(c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,id:string,admitted:bool)->bool{
+        const found=lookup(c,context,revision,contextRevision,id);return self.Prepare(c,found,session,"palette","",admitted);
+    }
+    fn Shortcut(c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,raw:string,admitted:bool)->bool{
+        const normalized=normalize_chord(raw,c.Platform);if(!normalized.Ok){return false;}const found=shortcut(c,context,revision,contextRevision,normalized.Text);return self.Prepare(c,found,session,"shortcut",normalized.Text,admitted);
+    }
+    fn Consume(c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,admitted:bool)->Receipt{
+        if(self.Phase!="pending"||session!=self.LastSession){return Refused("no_pending_session");}
+        if(!admitted||!Current(c,context,revision,contextRevision)||context!=self.Context||revision!=self.Revision||contextRevision!=self.ContextRevision||c.Platform!=self.Platform||!SameScopes(self.ScopeOrder,c.Scopes)){self.Reset();return Refused("stale_or_denied_command");}
+        var found=lookup(c,context,revision,contextRevision,self.Item.Id);if(self.Trigger=="shortcut"){found=shortcut(c,context,revision,contextRevision,self.Chord);}
+        if(!found.Ok||!SameEntry(self.Item,found.Item)){self.Reset();return Refused("stale_or_denied_command");}
+        const receipt=new Receipt{Ok:true,Code:"",Session:self.LastSession,Context:self.Context,Revision:self.Revision,ContextRevision:self.ContextRevision,CommandId:self.Item.Id,Scope:self.Item.Scope,Trigger:self.Trigger,Chord:self.Chord};self.Reset();return receipt;
+    }
+}
+fn ValidText(s:string,maximum:int64,allowEmpty:bool)->bool{
+    if(s.Len()>maximum){return false;}const b=s.AsBytes();if(b.Len()>maximum||(!allowEmpty&&s.Trim()=="")){return false;}for i in 0..b.Len(){if(b[i]<32||b[i]==127){return false;}}return true;
+}
+fn Platform(p:string)->bool{return p=="macos"||p=="windows"||p=="linux";}
+fn ChordError(code:string)->Chord{return new Chord{Ok:false,Code:code,Text:""};}
+fn Key(raw:string)->string{
+    const token=raw.ToLower();const bytes=token.AsBytes();if(bytes.Len()==1){const c=bytes[0];if((c>=97&&c<=122)||(c>=48&&c<=57)){return token.ToUpper();}}
+    for i in 1..25{if(token=="f"+ToString(i)){return "F"+ToString(i);}}
+    if(token=="escape"||token=="esc"){return "Escape";}if(token=="return"||token=="enter"){return "Enter";}if(token=="tab"){return "Tab";}if(token=="space"){return "Space";}if(token=="backspace"){return "Backspace";}if(token=="delete"||token=="del"){return "Delete";}
+    if(token=="home"){return "Home";}if(token=="end"){return "End";}if(token=="pageup"||token=="pgup"){return "PageUp";}if(token=="pagedown"||token=="pgdn"){return "PageDown";}
+    if(token=="left"||token=="arrowleft"){return "ArrowLeft";}if(token=="right"||token=="arrowright"){return "ArrowRight";}if(token=="up"||token=="arrowup"){return "ArrowUp";}if(token=="down"||token=="arrowdown"){return "ArrowDown";}
+    const punctuation:[string]=["Comma","Period","Slash","Backslash","Minus","Equal","Plus","Semicolon","Quote","BracketLeft","BracketRight","Backtick"];
+    for i in 0..punctuation.Len(){if(token==punctuation[i].ToLower()){return punctuation[i];}}return "";
+}
+pub fn normalize_chord(raw:string,platform:string)->Chord{
+    if(!Platform(platform)||!ValidText(raw,64,false)){return ChordError("invalid_chord");}const bytes=raw.AsBytes();for i in 0..bytes.Len(){if(bytes[i]>126){return ChordError("invalid_chord");}}
+    const parts=raw.Split("+");if(parts.Len()<1||parts.Len()>5){return ChordError("invalid_chord");}
+    var ctrl=false;var alt=false;var shift=false;var meta=false;var key="";
+    for i in 0..parts.Len(){var token=parts.Get(i).Trim().ToLower();if(token=="primary"){token="ctrl";if(platform=="macos"){token="meta";}}
+        if(token=="ctrl"||token=="control"){if(ctrl){return ChordError("duplicate_modifier");}ctrl=true;}
+        else if(token=="alt"||token=="option"){if(alt){return ChordError("duplicate_modifier");}alt=true;}
+        else if(token=="shift"){if(shift){return ChordError("duplicate_modifier");}shift=true;}
+        else if(token=="meta"||token=="cmd"||token=="command"||token=="super"){if(meta){return ChordError("duplicate_modifier");}meta=true;}
+        else{const value=Key(token);if(value==""||key!=""){return ChordError("invalid_key");}key=value;}
+    }
+    if(key==""){return ChordError("missing_key");}var out="";if(ctrl){out+="Ctrl+";}if(alt){out+="Alt+";}if(shift){out+="Shift+";}if(meta){out+="Meta+";}return new Chord{Ok:true,Code:"",Text:out+key};
+}
+fn Blank()->Entry{return new Entry{Id:"",SemanticId:"",Label:"",Category:"",Scope:"",Chord:"",Enabled:false,SearchText:""};}
+fn Copy(e:Entry)->Entry{return new Entry{Id:e.Id,SemanticId:e.SemanticId,Label:e.Label,Category:e.Category,Scope:e.Scope,Chord:e.Chord,Enabled:e.Enabled,SearchText:e.SearchText};}
+fn Invalid(code:string,at:int32,other:int32)->Catalog{const scopes:List<string> = List.New();const rows:List<Entry> = List.New();const byId:Map<string,int32> = Map.New();const byChord:Map<string,int32> = Map.New();return new Catalog{Ok:false,Code:code,At:at,Other:other,Context:"",Revision:-1,ContextRevision:-1,Platform:"",Scopes:scopes,Entries:rows,ById:byId,ByChord:byChord};}
+fn ChordKey(scope:string,chord:string)->string{return scope+"\n"+chord;}
+pub fn catalog(context:string,revision:int64,contextRevision:int64,platform:string,scopes:ReadOnlyList<string>,specs:ReadOnlyList<Spec>)->Catalog{
+    if(!ValidText(context,128,false)||revision<0||contextRevision<0||!Platform(platform)||scopes.Len()>MaxScopes||specs.Len()>MaxCommands){return Invalid("invalid_catalog",-1,-1);}
+    const ordered:List<string> = List.New();const seen:Map<string,bool> = Map.New();for i in 0..scopes.Len(){const name=scopes.Get(i);if(!ValidText(name,64,false)||seen.Has(name)){return Invalid("invalid_scope",i,-1);}seen.Set(name,true);ordered.Push(name);}
+    const rows:List<Entry> = List.New();const byId:Map<string,int32> = Map.New();const byChord:Map<string,int32> = Map.New();var total:int64=0;
+    for i in 0..specs.Len(){const s=specs.Get(i);
+        if(!ValidText(s.Id,128,false)||!ValidText(s.Label,256,false)||!ValidText(s.Category,128,false)||!ValidText(s.Scope,64,false)||!ValidText(s.Chord,64,true)){return Invalid("invalid_command",i,-1);}
+        total+=s.Id.AsBytes().Len()+s.Label.AsBytes().Len()+s.Category.AsBytes().Len()+s.Scope.AsBytes().Len()+s.Chord.AsBytes().Len();if(total>TextBudget){return Invalid("text_budget",i,-1);}
+        if(byId.Has(s.Id)){return Invalid("duplicate_command",i,byId.Get(s.Id));}byId.Set(s.Id,i);var chord="";
+        if(s.Chord!=""){const normalized=normalize_chord(s.Chord,platform);if(!normalized.Ok){return Invalid(normalized.Code,i,-1);}chord=normalized.Text;const key=ChordKey(s.Scope,chord);if(byChord.Has(key)){return Invalid("shortcut_conflict",i,byChord.Get(key));}byChord.Set(key,i);}
+        rows.Push(new Entry{Id:s.Id,SemanticId:"command:"+s.Id,Label:s.Label,Category:s.Category,Scope:s.Scope,Chord:chord,Enabled:s.Enabled,SearchText:(s.Id+" "+s.Label+" "+s.Category+" "+chord).ToLower()});
+    }
+    return new Catalog{Ok:true,Code:"",At:-1,Other:-1,Context:context,Revision:revision,ContextRevision:contextRevision,Platform:platform,Scopes:ordered,Entries:rows,ById:byId,ByChord:byChord};
+}
+fn Current(c:Catalog,context:string,revision:int64,contextRevision:int64)->bool{return c.Ok&&context==c.Context&&revision==c.Revision&&contextRevision==c.ContextRevision;}
+fn Active(c:Catalog,scope:string)->bool{for i in 0..c.Scopes.Len(){if(c.Scopes.Get(i)==scope){return true;}}return false;}
+fn Missing(code:string)->Match{return new Match{Ok:false,Code:code,Item:Blank()};}
+fn MatchEntry(e:Entry)->Match{var code="";if(!e.Enabled){code="disabled";}return new Match{Ok:e.Enabled,Code:code,Item:Copy(e)};}
+pub fn lookup(c:Catalog,context:string,revision:int64,contextRevision:int64,id:string)->Match{
+    if(!Current(c,context,revision,contextRevision)){return Missing("stale_context_or_catalog");}if(!ValidText(id,128,false)||!c.ById.Has(id)){return Missing("not_found");}
+    const index=c.ById.Get(id);if(index<0||index>=c.Entries.Len()){return Missing("invalid_catalog");}const e=c.Entries.Get(index);if(!Active(c,e.Scope)){return Missing("inactive_scope");}return MatchEntry(e);
+}
+pub fn shortcut(c:Catalog,context:string,revision:int64,contextRevision:int64,raw:string)->Match{
+    if(!Current(c,context,revision,contextRevision)){return Missing("stale_context_or_catalog");}const chord=normalize_chord(raw,c.Platform);if(!chord.Ok){return Missing(chord.Code);}
+    // First explicit active scope wins, even when disabled. No accidental
+    // fallthrough to a global command with different behavior.
+    for i in 0..c.Scopes.Len(){const key=ChordKey(c.Scopes.Get(i),chord.Text);if(c.ByChord.Has(key)){const index=c.ByChord.Get(key);if(index<0||index>=c.Entries.Len()){return Missing("invalid_catalog");}return MatchEntry(c.Entries.Get(index));}}return Missing("not_found");
+}
+fn EmptyPage(code:string)->Page{const rows:List<Entry> = List.New();return new Page{Ok:false,Code:code,Total:0,NextOffset:-1,Rows:rows};}
+fn Rank(e:Entry,terms:ReadOnlyList<string>,query:string)->int32{
+    if(query==""){return 2;}for i in 0..terms.Len(){if(!e.SearchText.Contains(terms.Get(i))){return -1;}}
+    if(e.Id.ToLower()==query||e.Label.ToLower()==query){return 0;}if(e.Label.ToLower().StartsWith(query)){return 1;}return 2;
+}
+pub fn search(c:Catalog,context:string,revision:int64,contextRevision:int64,query:string,offset:int64,limit:int32,includeDisabled:bool)->Page{
+    if(!Current(c,context,revision,contextRevision)){return EmptyPage("stale_context_or_catalog");}if(!ValidText(query,128,true)||offset<0||limit<1||limit>64){return EmptyPage("invalid_query");}
+    const normalized=query.Trim().ToLower();const terms:List<string> = List.New();const parts=normalized.Split(" ");for i in 0..parts.Len(){const term=parts.Get(i);if(term!=""){if(terms.Len()>=8){return EmptyPage("too_many_terms");}terms.Push(term);}}
+    const first:List<int32> = List.New();const second:List<int32> = List.New();const rest:List<int32> = List.New();
+    for i in 0..c.Entries.Len(){const e=c.Entries.Get(i);if(Active(c,e.Scope)&&(e.Enabled||includeDisabled)){const rank=Rank(e,terms,normalized);if(rank==0){first.Push(i);}else if(rank==1){second.Push(i);}else if(rank==2){rest.Push(i);}}}
+    const total=(first.Len() as int64)+second.Len()+rest.Len();const rows:List<Entry> = List.New();var pos:int64=0;
+    for i in 0..first.Len(){if(pos>=offset&&rows.Len()<limit){rows.Push(Copy(c.Entries.Get(first.Get(i))));}pos+=1;}
+    for i in 0..second.Len(){if(pos>=offset&&rows.Len()<limit){rows.Push(Copy(c.Entries.Get(second.Get(i))));}pos+=1;}
+    for i in 0..rest.Len(){if(pos>=offset&&rows.Len()<limit){rows.Push(Copy(c.Entries.Get(rest.Get(i))));}pos+=1;}
+    var next:int64=-1;if(offset<total&&rows.Len()<total-offset){next=offset+rows.Len();}return new Page{Ok:true,Code:"",Total:total,NextOffset:next,Rows:rows};
+}
+fn SameEntry(a:Entry,b:Entry)->bool{return a.Id==b.Id&&a.Label==b.Label&&a.Category==b.Category&&a.Scope==b.Scope&&a.Chord==b.Chord&&a.Enabled==b.Enabled;}
+fn SameScopes(a:ReadOnlyList<string>,b:ReadOnlyList<string>)->bool{if(a.Len()!=b.Len()){return false;}for i in 0..a.Len(){if(a.Get(i)!=b.Get(i)){return false;}}return true;}
+fn Refused(code:string)->Receipt{return new Receipt{Ok:false,Code:code,Session:0,Context:"",Revision:-1,ContextRevision:-1,CommandId:"",Scope:"",Trigger:"",Chord:""};}
+pub fn create()->Control{const scopes:List<string> = List.New();return new Control{Phase:"idle",LastSession:0,Context:"",Revision:-1,ContextRevision:-1,Platform:"",ScopeOrder:scopes,Item:Blank(),Trigger:"",Chord:""};}
+pub fn prepare_palette(d:Control,c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,id:string,admitted:bool)->bool{return d.Palette(c,session,context,revision,contextRevision,id,admitted);}
+pub fn prepare_shortcut(d:Control,c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,raw:string,admitted:bool)->bool{return d.Shortcut(c,session,context,revision,contextRevision,raw,admitted);}
+pub fn consume(d:Control,c:Catalog,session:int64,context:string,revision:int64,contextRevision:int64,admitted:bool)->Receipt{return d.Consume(c,session,context,revision,contextRevision,admitted);}
+pub fn cancel(d:Control,session:int64)->bool{return d.Cancel(session);}

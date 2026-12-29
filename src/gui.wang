@@ -12,6 +12,7 @@ import "AssetSelection.wang" as selection;
 import "AssetBrowser.wang" as assets;
 import "AssetDrag.wang" as assetDrag;
 import "NumericProperty.wang" as property;
+import "CommandCatalog.wang" as command;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -1118,4 +1119,32 @@ pub fn numeric_property_row(v:Ui,d:NumericPropertyControl,s:NumericPropertySnaps
     const info=property.preview(d.Model,s.Model);if(!info.Ok){return false;}var caption=ToString(info.Value);var fill=bg;
     if(info.Mixed){caption="Mixed";fill=mixedBg;}if(d.Model.Phase!="idle"&&d.Model.PreviewReady){fill=previewBg;}
     return button_sized(v,s.Model.PropertyId,x,y,w,h,caption,fg,fill);
+}
+
+// Stable command catalog and one-shot local invocation receipt. Explicit
+// active scope precedence, no OS shortcut injection or executable callbacks.
+pub class CommandSpec { Id:string; Label:string; Category:string; Scope:string; Chord:string; Enabled:bool; }
+pub class CommandCatalogSnapshot { readonly Model:command.Catalog; }
+pub class CommandControl { Model:command.Control; }
+pub fn command_spec(id:string,label:string,category:string,scope:string,chord:string,enabled:bool)->CommandSpec{return new CommandSpec{Id:id,Label:label,Category:category,Scope:scope,Chord:chord,Enabled:enabled};}
+pub fn command_catalog_snapshot(context:string,revision:int64,contextRevision:int64,platform:string,scopes:ReadOnlyList<string>,specs:ReadOnlyList<CommandSpec>)->CommandCatalogSnapshot{
+    const rows:List<command.Spec> = List.New();var n=specs.Len();if(n>4097){n=4097;}for i in 0..n{const item=specs.Get(i);rows.Push(new command.Spec{Id:item.Id,Label:item.Label,Category:item.Category,Scope:item.Scope,Chord:item.Chord,Enabled:item.Enabled});}
+    return new CommandCatalogSnapshot{Model:command.catalog(context,revision,contextRevision,platform,scopes,rows)};
+}
+pub fn command_normalize_chord(raw:string,platform:string)->command.Chord{return command.normalize_chord(raw,platform);}
+pub fn command_lookup(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,id:string)->command.Match{return command.lookup(c.Model,context,revision,contextRevision,id);}
+pub fn command_shortcut(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,chord:string)->command.Match{return command.shortcut(c.Model,context,revision,contextRevision,chord);}
+pub fn command_search(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,query:string,offset:int64,limit:int32,includeDisabled:bool)->command.Page{return command.search(c.Model,context,revision,contextRevision,query,offset,limit,includeDisabled);}
+pub fn command_control()->CommandControl{return new CommandControl{Model:command.create()};}
+pub fn command_prepare_palette(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,id:string,admitted:bool)->bool{return command.prepare_palette(d.Model,c.Model,session,context,revision,contextRevision,id,admitted);}
+pub fn command_prepare_shortcut(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,chord:string,admitted:bool)->bool{return command.prepare_shortcut(d.Model,c.Model,session,context,revision,contextRevision,chord,admitted);}
+pub fn command_consume(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,admitted:bool)->command.Receipt{return command.consume(d.Model,c.Model,session,context,revision,contextRevision,admitted);}
+pub fn command_cancel(d:CommandControl,session:int64)->bool{return command.cancel(d.Model,session);}
+// Theme-neutral palette row; disabled entries remain visually discoverable
+// but register no interactive hit. App semantic metadata can expose them read-only.
+pub fn command_palette_row(v:Ui,row:command.Entry,selectedId:string,x:int64,y:int64,w:int64,h:int64,fg:int64,bg:int64,selectedBg:int64,disabledFg:int64,disabledBg:int64)->bool{
+    if(row.Id==""||w<24||w>4096||h<16||h>40||x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||v.origin_x< -1000000000||v.origin_x>1000000000||v.origin_y< -1000000000||v.origin_y>1000000000||fg<0||fg>0xffffff||bg<0||bg>0xffffff||selectedBg<0||selectedBg>0xffffff||disabledFg<0||disabledFg>0xffffff||disabledBg<0||disabledBg>0xffffff){return false;}
+    var caption=row.Label;if(row.Chord!=""){caption+="  ["+row.Chord+"]";}var fill=bg;if(selectedId==row.Id){fill=selectedBg;}
+    if(row.Enabled){return button_sized(v,row.SemanticId,x,y,w,h,caption,fg,fill);}
+    box(v,x,y,w,h,disabledBg);const labelH=Math.Imin(24,h-4);return label_sized(v,x+6,y+(h-labelH)/2,w-12,labelH,caption,disabledFg,disabledBg);
 }
