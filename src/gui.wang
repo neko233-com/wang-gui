@@ -1195,6 +1195,7 @@ pub fn open_pinned_noto_sans_sc(path:string)->OwnFontControl{return new OwnFontC
 pub fn own_font_close(c:OwnFontControl)->bool{return c.Model.Close();}
 pub fn own_font_metrics(c:OwnFontControl,scalar:int32)->ownfont.Metrics{return c.Model.Metrics(scalar);}
 pub fn own_font_measure(c:OwnFontControl,text:string)->ownfont.Measure{return c.Model.MeasureScalars(text);}
+pub fn own_font_layout(c:OwnFontControl,text:string,maxWidthUnits:int64,kerning:bool)->ownfont.Layout{return c.Model.LayoutScalars(text,maxWidthUnits,kerning);}
 pub fn paint_alpha_mask(c:PaintControl,x:int64,y:int64,w:int32,h:int32,alpha:bytes,rgb:int64,opacity:int64)->bool{return c.Model.AlphaMask(x,y,w,h,alpha,rgb,opacity);}
 pub fn paint_own_glyph(c:PaintControl,font:OwnFontControl,scalar:int32,ppem:int64,baselineX:int64,baselineY:int64,rgb:int64,opacity:int64)->bool{
     if(rgb<0||rgb>0xffffff||opacity<0||opacity>255||baselineX< -1000000||baselineX>1000000||baselineY< -1000000||baselineY>1000000){return false;}
