@@ -68,3 +68,17 @@ arm64 stock0 fixture. This verifies paint/semantic packet equivalence,
 not actual GPU pixels, physical input, window system, system fonts or old
 raw FFI hosts in stock0. Those need the separately bundled checked typed
 GUI provider.
+
+Actual independent installed consumer at public commit
+be081ad1ece7bcd2bac7c2ed12a6fa6355420965 used
+wang get PROJECT --install paint --commit <exact SHA>, ordinary v3
+subdir drawlist package, strict 4 modules/120 functions/15 structs.
+Explicit CWANG=0 compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18,
+actual Apple arm64 Mach-O SHA
+436c7513c52b42a4f1369fbb48cd2765606b7a95d5c5d083e51e8f56aad91d8e,
+VM/native both emitted paint
+d7d88bb83d1947c31f39fe915bcddfaf1f2d04ad5ff1d89bb743d1d77525c343
+and hit 08f2c00a82170c238cb148165b184492c88616755b316f16178443e789c903eb
+(182 commands, 3 hits). The sample wrapper is tests/DrawListStockProbe.wang;
+for the installed consumer replace its relative import with import paint
+and use paint.Create/InspectPacket.
