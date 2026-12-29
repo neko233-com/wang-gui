@@ -435,3 +435,17 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   old refs close after commit. Native0375ace8, strict ownership0, no GPU,
   visible or same-executable Metal+font claim.
   [Exact receipt](drawlist/README.md#actual-hinted-custom-font-cpu-atlas-generation-switching).
+
+- [x] Actual native immutable CPU tile backing candidate, 1440p60 pages
+  accepted14,745,600B + one dirty262,144B (peak15,007,744B), 59 shared
+  page refs, optimized one-shot validation/copy/commit70µs (not render/
+  visible FPS). Sanitized cap/cancel, actual Mac own-view all pixels
+  exact dirty/resize, deferred OS image pages reclaimed on bounded close.
+  [Receipt](input/CpuWindowPresentation.md#actual-immutable-native-page-backing-no-whole-dirty-frame-copy).
+- [x] Actual isolated internal Mac CPU native window host ABI draft two
+  nonkey generational windows, main-thread/capacity/foreign/stale/partial/
+  small poll failclosed, WGCP exact native tiles, WGW1 info + WGIE actual
+  lifecycle decoded identical stock0 VM/native; focused5/5 each. No app
+  GPU import, physical input/present, actual compiler-bundled host or
+  Windows/Linux mixed window claim.
+  [Receipt](input/WindowProvider.md#actual-internal-cpu-window-host-abi-draft-isolated-no-core-builtin-ids-yet).

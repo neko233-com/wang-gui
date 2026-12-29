@@ -89,3 +89,25 @@ pub class EventCursor {
     }
 }
 pub fn CreateCursor(surface:int64)->EventCursor{return new EventCursor{SurfaceHandle:surface,LastSequence:0,LastTimeMicros:0,ResetPending:false};}
+
+// WGW1/1: owned native CPU window metrics/cursor, not a physical
+// presentation receipt. PaintedRevision means at least one own native
+// draw callback completed for that revision, not whole-window scanout.
+pub class WindowInfo {
+    Ok:bool;Code:string;Handle:int64;Backend:int32;Visible:bool;Focused:bool;MetricsValid:bool;FrameReady:bool;
+    Epoch:int64;ActiveRevision:int64;LastIssued:int64;Width:int32;Height:int32;LogicalWidthQ8:int32;LogicalHeightQ8:int32;TileExtent:int32;PaintedRevision:int64;
+}
+fn BadWindowInfo(code:string)->WindowInfo{return new WindowInfo{Ok:false,Code:code,Handle:0,Backend:0,Visible:false,Focused:false,MetricsValid:false,FrameReady:false,Epoch:0,ActiveRevision:0,LastIssued:0,Width:0,Height:0,LogicalWidthQ8:0,LogicalHeightQ8:0,TileExtent:0,PaintedRevision:0};}
+pub fn DecodeWindowInfo(raw:bytes,expectedHandle:int64)->WindowInfo{
+    if(expectedHandle<=0){return BadWindowInfo("invalid_handle");}
+    if(raw.Len()!=80||raw[0]!=87||raw[1]!=71||raw[2]!=87||raw[3]!=49||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=80||binary.read_le(raw,8,4)!=5||binary.read_le(raw,68,4)!=0){return BadWindowInfo("invalid_window_header");}
+    const flags=binary.read_le(raw,12,4);const handle=binary.read_signed_le(raw,16,8);const epoch=binary.read_signed_le(raw,24,8);const active=binary.read_signed_le(raw,32,8);const issued=binary.read_signed_le(raw,40,8);const painted=binary.read_signed_le(raw,72,8);
+    if(handle!=expectedHandle){return BadWindowInfo("foreign_surface");}
+    if(flags>15||epoch<=0||active<0||issued<active||painted<0||painted>active){return BadWindowInfo("invalid_window_cursor");}
+    const valid=(flags/4)%2==1;const ready=(flags/8)%2==1;const w=binary.read_le(raw,48,4);const h=binary.read_le(raw,52,4);const lw=binary.read_le(raw,56,4);const lh=binary.read_le(raw,60,4);const extent=binary.read_le(raw,64,4);
+    if(extent!=128&&extent!=256){return BadWindowInfo("invalid_tile_extent");}
+    if(valid){if(w<1||h<1||w>4096||h>4096||w*h>8388608||lw<1||lh<1||lw>1048576||lh>1048576||((w+extent-1)/extent)*((h+extent-1)/extent)>256){return BadWindowInfo("invalid_window_extent");}}
+    else{if(w!=0||h!=0||lw!=0||lh!=0||ready){return BadWindowInfo("invalid_window_extent");}}
+    if((ready&&active==0)||(!ready&&painted!=0)){return BadWindowInfo("invalid_window_cursor");}
+    return new WindowInfo{Ok:true,Code:"",Handle:handle,Backend:5,Visible:flags%2==1,Focused:(flags/2)%2==1,MetricsValid:valid,FrameReady:ready,Epoch:epoch,ActiveRevision:active,LastIssued:issued,Width:w as int32,Height:h as int32,LogicalWidthQ8:lw as int32,LogicalHeightQ8:lh as int32,TileExtent:extent as int32,PaintedRevision:painted};
+}

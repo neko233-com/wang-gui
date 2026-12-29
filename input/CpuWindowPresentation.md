@@ -180,3 +180,41 @@ imports, focus change or desktop capture. Readback is the own view
 memory bitmap, not a physical presentation or compositor claim. Windows
 legacy isolated DIB feasibility above remains separate; Windows use of
 shared validator and actual typed stock0 native provider are pending.
+
+## Actual immutable native page backing (no whole dirty-frame copy)
+
+A separate portable native backing candidate uses immutable refcounted
+per-tile RGBA pages, sharing every unchanged page between accepted and
+pending arrays. Begin preflights all requested dirty bytes against one
+process-wide ≤64MiB unique page budget (two maximum backing equivalents).
+Each successful tile write copies only that page; commit swaps the complete
+ordered page array, then releases the old array. Cancel frees candidate
+references only. New-size epoch requires a full new page set; old-size
+pages never stretch. Deferred OS image-provider page releases use atomic
+refcounts and live counters, with all allocation/staging owner-thread only.
+
+Actual ASan/UBSan and optimized native C bounded synthetic 2560×1440:
+60 active pages, 14,745,600B accepted; one 256×256 dirty tile262,144B,
+peak15,007,744B unique page bytes, 59 unchanged identical page pointers.
+Optimized one-shot WGCP alpha validation/copy+commit70µs (sanitized73µs);
+not frame render, draw, compositor or application FPS. Cancel restores
+prior array, second process-budget admission fails without issuing a
+revision, all native pages released. Exact native candidate source SHA256
+`c75697fe8c7a57dedc8fb51f00fb6651e3489571933901aa0f6d4ff1081bb2f7`,
+header `8670422021a796ae55352eed757d2e2cb59cd18e45c302b8c1ece389019e971d`,
+test `b9302ebe2f10dd330cea2c9d541ce97ef5ee10696c005b15bea6ff150750d96a`.
+
+The same native pages then drove the actual tiny own AppKit view, using
+the three exact Wang manifest/tile sets above. Draw each intersecting
+tile at actual backing scale with CoreGraphics interpolation disabled;
+no full-image native dirty copy. Initial15360 and resized17600 RGBA max0,
+dirty old unchanged then exact, resize old clear/no stretch; all nonkey
+own view draw callbacks10. OS image providers may defer release (observed),
+so dropping own window content, draining scoped autorelease pools and
+bounded ≤250ms runloop wait reclaimed all page bytes and counts to zero.
+Exact native adapter SHA256
+`4dc3b36d7ae4bfead4eebc763e9c153ed06a62175f93361edde5c010044f7156`,
+executable `2f7291820500d95f5f36d4d8d6f1094fe1e5c74581e7bf3b7853ae328fd8f7de`.
+No app GPU API, desktop capture, OS-compositor hardware claim or physical
+screen-present proof. Shared native source remains a compiler maintainer
+candidate pending bundled provider integration.
