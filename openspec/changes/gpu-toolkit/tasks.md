@@ -22,3 +22,5 @@
 - [x] 1.12 Route viewport/tracks/virtual-list mutations through owners; 86 diagnostics removed, standalone modules clean, affected VM/native 19/19 per lane and real native tree viewport proof retained; full GUI diagnostic count 484 remains open.
 
 - [x] 1.13 Route text-flow/retained cache writes through owners; 56 diagnostics removed, standalone modules clean, affected VM/native 15/15 per lane and strict named consumer; full GUI diagnostic count 428 remains open.
+
+- [x] 1.14 Route event router mutations through owners; 83 diagnostics removed, standalone module clean, VM/native 7/7 per lane and strict named package consumer; full GUI diagnostic count 345 remains open.

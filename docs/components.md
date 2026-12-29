@@ -19,6 +19,8 @@ Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route exi
 
 Text flow and retained drawing cache now use their owning `Flow`/`Cache` methods for cluster/line storage, scheduling, recording, and cached text reclamation. Line updates resolve an owned index rather than mutating a borrowed line argument. Public signatures and clipping/ellipsis/caret/replay behavior remain unchanged. Standalone diagnostics **40 → 0** (text flow) and **16 → 0** (retained); full GUI **484 → 428**. Affected text flow 7, retained 5 and package 3 tests passed **15/15 per VM/native lane**. A separate named package consumer checked with ownership enabled (17 modules/959 functions/56 structs) and ran `text-cache-consumer-ok`. Native host drawing code was not changed.
 
+The event router now owns registrations, modal focus, shortcut bindings, propagation cursor and captured drag state through `Router` methods. Public `events_*` operations, event order and IDs stay unchanged. `events.wang` standalone **83 → 0** borrow-write diagnostics; full GUI **428 → 345**. Existing event 4 plus package 3 tests passed **7/7 per VM/native lane**, and a separate named package consumer checked with ownership enabled (17 modules/975 functions/56 structs) and ran `events-consumer-ok`. Synthetic router dispatch is not a physical OS input proof.
+
 ## 工具栏与网格
 
 用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。

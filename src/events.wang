@@ -17,6 +17,236 @@ pub class Router {
     target:int64; current:int64; phase:string; prevented:bool;
     captured:int64; downX:int64; downY:int64; hovered:int64;
     dragging:bool; clicked:int64; dropped:int64;
+
+    fn Link(i:int32){
+        const n=self.nodes.Get(i);
+        const slot=bucket(self,n.id);
+        n.chain=self.buckets.Get(slot);
+        self.buckets.Set(slot,i);
+    }
+
+    fn ClearBuckets(){
+        var i:int32=0;
+        while(i<self.buckets.Len()){self.buckets.Set(i,-1);i+=1;}
+    }
+
+    fn ResetRoute(){
+        self.length=0;self.cursor=0;self.target=0;self.current=0;self.phase="";self.prevented=false;
+    }
+
+    fn Begin(){
+        self.ResetRoute();
+        self.ClearBuckets();
+        self.count=0;self.used=0;self.globalBinding=-1;self.building=true;
+        self.clicked=0;self.dropped=0;self.hovered=0;
+    }
+
+    fn Register(id:int64,parent:int64,focusable:bool,disabled:bool)->bool{
+        if(!self.building || id<=0 || index(self,id)>=0){return false;}
+        const p=index(self,parent);
+        if(parent!=0 && p<0){return false;}
+        if(self.count==self.buckets.Len()){
+            const capacity=self.count*2+17;
+            while(self.buckets.Len()<capacity){self.buckets.Push(-1);}
+            self.ClearBuckets();
+            var i:int32=0;
+            while(i<self.count){self.Link(i);i+=1;}
+        }
+        if(self.count==self.nodes.Len()){
+            self.nodes.Push(new Node{id:0,parent:-1,chain:-1,binding:-1,focusable:false,disabled:false});
+        }
+        const n=self.nodes.Get(self.count);
+        n.id=id;n.parent=p;n.focusable=focusable;n.disabled=disabled;n.binding=-1;
+        if(p>=0 && self.nodes.Get(p).disabled){n.disabled=true;}
+        self.Link(self.count);
+        self.count+=1;
+        return true;
+    }
+
+    fn Focus(id:int64)->bool{
+        const i=index(self,id);
+        if(!active(self,i) || !self.nodes.Get(i).focusable){return false;}
+        self.focused=id;
+        return true;
+    }
+
+    fn Tab(reverse:bool)->int64{
+        if(self.building){return 0;}
+        var i=index(self,self.focused);
+        var remaining=self.count;
+        while(remaining>0){
+            if(reverse){
+                i-=1;
+                if(i<0){i=self.count-1;}
+            }else{
+                i+=1;
+                if(i>=self.count){i=0;}
+            }
+            const n=self.nodes.Get(i);
+            if(n.focusable && active(self,i)){self.focused=n.id;return n.id;}
+            remaining-=1;
+        }
+        self.focused=0;
+        return 0;
+    }
+
+    fn Cancel(){
+        self.captured=0;self.dragging=false;self.hovered=0;self.clicked=0;self.dropped=0;
+    }
+
+    fn RestoreFocus(id:int64){
+        if(!self.Focus(id)){
+            self.focused=0;
+            if(self.depth>0){self.Tab(false);}
+        }
+    }
+
+    fn PushModal(id:int64)->bool{
+        const i=index(self,id);
+        if(self.building || i<0 || self.nodes.Get(i).disabled){return false;}
+        var j:int32=0;
+        while(j<self.depth){
+            if(self.modals.Get(j).root==id){return false;}
+            j+=1;
+        }
+        if(self.depth==self.modals.Len()){self.modals.Push(new Modal{root:0,restore:0});}
+        const m=self.modals.Get(self.depth);
+        m.root=id;m.restore=self.focused;self.depth+=1;
+        self.Cancel();self.length=0;
+        self.RestoreFocus(0);
+        return true;
+    }
+
+    fn PopModal()->bool{
+        if(self.building || self.depth==0){return false;}
+        self.Cancel();self.length=0;
+        self.depth-=1;
+        self.RestoreFocus(self.modals.Get(self.depth).restore);
+        return true;
+    }
+
+    fn Finish(){
+        if(!self.building){return;}
+        self.building=false;
+        // Disappearing scopes unwind from the top. Preserve the restoration target
+        // of a removed lower dialog when a separate upper dialog is still present.
+        var j=self.depth;
+        while(j>0){
+            j-=1;
+            const m=self.modals.Get(j);
+            const i=index(self,m.root);
+            if(i<0 || self.nodes.Get(i).disabled){
+                if(j==self.depth-1){
+                    self.focused=m.restore;
+                    self.Cancel();
+                }else{
+                    self.modals.Get(j+1).restore=m.restore;
+                }
+                self.depth-=1;
+                var k=j;
+                while(k<self.depth){
+                    const dst=self.modals.Get(k);
+                    const src=self.modals.Get(k+1);
+                    dst.root=src.root;dst.restore=src.restore;
+                    k+=1;
+                }
+            }
+        }
+        self.RestoreFocus(self.focused);
+        if(self.captured!=0 && !active(self,index(self,self.captured))){self.Cancel();}
+    }
+
+    fn Bind(id:int64,key:int64,modifiers:int64,action:string)->bool{
+        if(!self.building || key<=0 || modifiers<0 || action==""){return false;}
+        const i=index(self,id);
+        if(i<0 && id!=0){return false;}
+        var head=self.globalBinding;
+        if(i>=0){head=self.nodes.Get(i).binding;}
+        if(lookup(self,head,key,modifiers)!=""){return false;}
+        if(self.used==self.bindings.Len()){
+            self.bindings.Push(new Binding{key:0,modifiers:0,action:"",previous:-1});
+        }
+        const b=self.bindings.Get(self.used);
+        b.key=key;b.modifiers=modifiers;b.action=action;b.previous=head;
+        if(i>=0){self.nodes.Get(i).binding=self.used;}else{self.globalBinding=self.used;}
+        self.used+=1;
+        return true;
+    }
+
+    fn Route(id:int64)->bool{
+        self.ResetRoute();
+        var i=index(self,id);
+        if(!active(self,i)){return false;}
+        self.target=id;
+        const root=modal(self);
+        while(i>=0){
+            const n=self.nodes.Get(i);
+            if(self.path.Len()==self.length){self.path.Push(n.id);}else{self.path.Set(self.length,n.id);}
+            self.length+=1;
+            if(n.id==root){break;}
+            i=n.parent;
+        }
+        self.cursor=1-self.length;
+        return true;
+    }
+
+    fn Next()->bool{
+        if(self.length==0 || self.cursor>=self.length){self.current=0;self.phase="";return false;}
+        var i=self.cursor;
+        if(i<0){i=0-i;self.phase="capture";}
+        else if(i==0){self.phase="target";}
+        else{self.phase="bubble";}
+        self.current=self.path.Get(i);
+        self.cursor+=1;
+        return true;
+    }
+
+    fn Stop(){self.length=0;}
+
+    fn PreventDefault(){self.prevented=true;}
+
+    fn Press(id:int64,x:int64,y:int64)->bool{
+        if(self.building || self.captured!=0){return false;}
+        self.Cancel();
+        var i=index(self,id);
+        if(!active(self,i)){return false;}
+        self.captured=id;self.downX=x;self.downY=y;self.hovered=id;
+        const root=modal(self);
+        while(i>=0){
+            const n=self.nodes.Get(i);
+            if(n.focusable){self.focused=n.id;break;}
+            if(n.id==root){break;}
+            i=n.parent;
+        }
+        return true;
+    }
+
+    fn Move(hit:int64,x:int64,y:int64,threshold:int64)->int64{
+        if(self.building){return 0;}
+        self.hovered=visible_hit(self,hit);
+        if(self.captured==0){return self.hovered;}
+        // Negative disables dragging. Use a per-axis threshold in host pixels.
+        if(!self.dragging && threshold>=0){
+            const dx=Math.Imax(x,self.downX)-Math.Imin(x,self.downX);
+            const dy=Math.Imax(y,self.downY)-Math.Imin(y,self.downY);
+            if(dx>=threshold || dy>=threshold){self.dragging=true;}
+        }
+        return self.captured;
+    }
+
+    fn Release(hit:int64)->int64{
+        if(self.building){return 0;}
+        const owner=self.captured;
+        self.hovered=visible_hit(self,hit);
+        self.clicked=0;self.dropped=0;
+        if(owner!=0){
+            if(self.dragging){
+                if(self.hovered!=owner){self.dropped=self.hovered;}
+            }else if(self.hovered==owner){self.clicked=owner;}
+        }
+        self.captured=0;self.dragging=false;
+        return owner;
+    }
 }
 
 pub fn create()->Router {
@@ -41,48 +271,11 @@ fn index(r:Router,id:int64)->int32 {
     }
     return -1;
 }
-fn link(r:Router,i:int32){
-    const n=r.nodes.Get(i);
-    const slot=bucket(r,n.id);
-    n.chain=r.buckets.Get(slot);
-    r.buckets.Set(slot,i);
-}
-fn clear_buckets(r:Router){
-    var i:int32=0;
-    while(i<r.buckets.Len()){r.buckets.Set(i,-1);i+=1;}
-}
-fn reset_route(r:Router){
-    r.length=0;r.cursor=0;r.target=0;r.current=0;r.phase="";r.prevented=false;
-}
-pub fn begin(r:Router){
-    reset_route(r);
-    clear_buckets(r);
-    r.count=0;r.used=0;r.globalBinding=-1;r.building=true;
-    r.clicked=0;r.dropped=0;r.hovered=0;
-}
+
+pub fn begin(r:Router){r.Begin();}
 
 // Parents precede children, so cycles cannot enter the dispatch graph.
-pub fn register(r:Router,id:int64,parent:int64,focusable:bool,disabled:bool)->bool {
-    if(!r.building || id<=0 || index(r,id)>=0){return false;}
-    const p=index(r,parent);
-    if(parent!=0 && p<0){return false;}
-    if(r.count==r.buckets.Len()){
-        const capacity=r.count*2+17;
-        while(r.buckets.Len()<capacity){r.buckets.Push(-1);}
-        clear_buckets(r);
-        var i:int32=0;
-        while(i<r.count){link(r,i);i+=1;}
-    }
-    if(r.count==r.nodes.Len()){
-        r.nodes.Push(new Node{id:0,parent:-1,chain:-1,binding:-1,focusable:false,disabled:false});
-    }
-    const n=r.nodes.Get(r.count);
-    n.id=id;n.parent=p;n.focusable=focusable;n.disabled=disabled;n.binding=-1;
-    if(p>=0 && r.nodes.Get(p).disabled){n.disabled=true;}
-    link(r,r.count);
-    r.count+=1;
-    return true;
-}
+pub fn register(r:Router,id:int64,parent:int64,focusable:bool,disabled:bool)->bool{return r.Register(id,parent,focusable,disabled);}
 
 pub fn modal(r:Router)->int64 {
     if(r.depth==0){return 0;}
@@ -100,93 +293,14 @@ fn active(r:Router,i:int32)->bool {
     }
     return false;
 }
-pub fn focus(r:Router,id:int64)->bool {
-    const i=index(r,id);
-    if(!active(r,i) || !r.nodes.Get(i).focusable){return false;}
-    r.focused=id;
-    return true;
-}
-pub fn tab(r:Router,reverse:bool)->int64 {
-    if(r.building){return 0;}
-    var i=index(r,r.focused);
-    var remaining=r.count;
-    while(remaining>0){
-        if(reverse){
-            i-=1;
-            if(i<0){i=r.count-1;}
-        }else{
-            i+=1;
-            if(i>=r.count){i=0;}
-        }
-        const n=r.nodes.Get(i);
-        if(n.focusable && active(r,i)){r.focused=n.id;return n.id;}
-        remaining-=1;
-    }
-    r.focused=0;
-    return 0;
-}
-pub fn cancel(r:Router){
-    r.captured=0;r.dragging=false;r.hovered=0;r.clicked=0;r.dropped=0;
-}
-fn restore_focus(r:Router,id:int64){
-    if(!focus(r,id)){
-        r.focused=0;
-        if(r.depth>0){tab(r,false);}
-    }
-}
+pub fn focus(r:Router,id:int64)->bool{return r.Focus(id);}
+pub fn tab(r:Router,reverse:bool)->int64{return r.Tab(reverse);}
+pub fn cancel(r:Router){r.Cancel();}
+
 // Dialogs can live in separate overlay roots. Only the top scope is interactive.
-pub fn push_modal(r:Router,id:int64)->bool {
-    const i=index(r,id);
-    if(r.building || i<0 || r.nodes.Get(i).disabled){return false;}
-    var j:int32=0;
-    while(j<r.depth){
-        if(r.modals.Get(j).root==id){return false;}
-        j+=1;
-    }
-    if(r.depth==r.modals.Len()){r.modals.Push(new Modal{root:0,restore:0});}
-    const m=r.modals.Get(r.depth);
-    m.root=id;m.restore=r.focused;r.depth+=1;
-    cancel(r);r.length=0;
-    restore_focus(r,0);
-    return true;
-}
-pub fn pop_modal(r:Router)->bool {
-    if(r.building || r.depth==0){return false;}
-    cancel(r);r.length=0;
-    r.depth-=1;
-    restore_focus(r,r.modals.Get(r.depth).restore);
-    return true;
-}
-pub fn finish(r:Router){
-    if(!r.building){return;}
-    r.building=false;
-    // Disappearing scopes unwind from the top. Preserve the restoration target
-    // of a removed lower dialog when a separate upper dialog is still present.
-    var j=r.depth;
-    while(j>0){
-        j-=1;
-        const m=r.modals.Get(j);
-        const i=index(r,m.root);
-        if(i<0 || r.nodes.Get(i).disabled){
-            if(j==r.depth-1){
-                r.focused=m.restore;
-                cancel(r);
-            }else{
-                r.modals.Get(j+1).restore=m.restore;
-            }
-            r.depth-=1;
-            var k=j;
-            while(k<r.depth){
-                const dst=r.modals.Get(k);
-                const src=r.modals.Get(k+1);
-                dst.root=src.root;dst.restore=src.restore;
-                k+=1;
-            }
-        }
-    }
-    restore_focus(r,r.focused);
-    if(r.captured!=0 && !active(r,index(r,r.captured))){cancel(r);}
-}
+pub fn push_modal(r:Router,id:int64)->bool{return r.PushModal(id);}
+pub fn pop_modal(r:Router)->bool{return r.PopModal();}
+pub fn finish(r:Router){r.Finish();}
 
 // Bind once per chord per node per frame. Modifier bits are host-defined.
 fn lookup(r:Router,head:int32,key:int64,modifiers:int64)->string {
@@ -198,22 +312,7 @@ fn lookup(r:Router,head:int32,key:int64,modifiers:int64)->string {
     }
     return "";
 }
-pub fn bind(r:Router,id:int64,key:int64,modifiers:int64,action:string)->bool {
-    if(!r.building || key<=0 || modifiers<0 || action==""){return false;}
-    const i=index(r,id);
-    if(i<0 && id!=0){return false;}
-    var head=r.globalBinding;
-    if(i>=0){head=r.nodes.Get(i).binding;}
-    if(lookup(r,head,key,modifiers)!=""){return false;}
-    if(r.used==r.bindings.Len()){
-        r.bindings.Push(new Binding{key:0,modifiers:0,action:"",previous:-1});
-    }
-    const b=r.bindings.Get(r.used);
-    b.key=key;b.modifiers=modifiers;b.action=action;b.previous=head;
-    if(i>=0){r.nodes.Get(i).binding=r.used;}else{r.globalBinding=r.used;}
-    r.used+=1;
-    return true;
-}
+pub fn bind(r:Router,id:int64,key:int64,modifiers:int64,action:string)->bool{return r.Bind(id,key,modifiers,action);}
 pub fn shortcut(r:Router,key:int64,modifiers:int64)->string {
     if(r.building){return "";}
     const root=modal(r);
@@ -229,77 +328,16 @@ pub fn shortcut(r:Router,key:int64,modifiers:int64)->string {
 }
 
 // A new route replaces the previous cursor. The target is delivered once.
-pub fn route(r:Router,id:int64)->bool {
-    reset_route(r);
-    var i=index(r,id);
-    if(!active(r,i)){return false;}
-    r.target=id;
-    const root=modal(r);
-    while(i>=0){
-        const n=r.nodes.Get(i);
-        if(r.path.Len()==r.length){r.path.Push(n.id);}else{r.path.Set(r.length,n.id);}
-        r.length+=1;
-        if(n.id==root){break;}
-        i=n.parent;
-    }
-    r.cursor=1-r.length;
-    return true;
-}
-pub fn next(r:Router)->bool {
-    if(r.length==0 || r.cursor>=r.length){r.current=0;r.phase="";return false;}
-    var i=r.cursor;
-    if(i<0){i=0-i;r.phase="capture";}
-    else if(i==0){r.phase="target";}
-    else{r.phase="bubble";}
-    r.current=r.path.Get(i);
-    r.cursor+=1;
-    return true;
-}
-pub fn stop(r:Router){r.length=0;}
-pub fn prevent_default(r:Router){r.prevented=true;}
+pub fn route(r:Router,id:int64)->bool{return r.Route(id);}
+pub fn next(r:Router)->bool{return r.Next();}
+pub fn stop(r:Router){r.Stop();}
+pub fn prevent_default(r:Router){r.PreventDefault();}
 
 fn visible_hit(r:Router,id:int64)->int64 {
     if(active(r,index(r,id))){return id;}
     return 0;
 }
 // One primary pointer. Call after propagation unless a listener prevented it.
-pub fn press(r:Router,id:int64,x:int64,y:int64)->bool {
-    if(r.building || r.captured!=0){return false;}
-    cancel(r);
-    var i=index(r,id);
-    if(!active(r,i)){return false;}
-    r.captured=id;r.downX=x;r.downY=y;r.hovered=id;
-    const root=modal(r);
-    while(i>=0){
-        const n=r.nodes.Get(i);
-        if(n.focusable){r.focused=n.id;break;}
-        if(n.id==root){break;}
-        i=n.parent;
-    }
-    return true;
-}
-pub fn move(r:Router,hit:int64,x:int64,y:int64,threshold:int64)->int64 {
-    if(r.building){return 0;}
-    r.hovered=visible_hit(r,hit);
-    if(r.captured==0){return r.hovered;}
-    // Negative disables dragging. Use a per-axis threshold in host pixels.
-    if(!r.dragging && threshold>=0){
-        const dx=Math.Imax(x,r.downX)-Math.Imin(x,r.downX);
-        const dy=Math.Imax(y,r.downY)-Math.Imin(y,r.downY);
-        if(dx>=threshold || dy>=threshold){r.dragging=true;}
-    }
-    return r.captured;
-}
-pub fn release(r:Router,hit:int64)->int64 {
-    if(r.building){return 0;}
-    const owner=r.captured;
-    r.hovered=visible_hit(r,hit);
-    r.clicked=0;r.dropped=0;
-    if(owner!=0){
-        if(r.dragging){
-            if(r.hovered!=owner){r.dropped=r.hovered;}
-        }else if(r.hovered==owner){r.clicked=owner;}
-    }
-    r.captured=0;r.dragging=false;
-    return owner;
-}
+pub fn press(r:Router,id:int64,x:int64,y:int64)->bool{return r.Press(id,x,y);}
+pub fn move(r:Router,hit:int64,x:int64,y:int64,threshold:int64)->int64{return r.Move(hit,x,y,threshold);}
+pub fn release(r:Router,hit:int64)->int64{return r.Release(hit);}
