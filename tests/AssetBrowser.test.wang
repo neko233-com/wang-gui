@@ -48,3 +48,14 @@ fn PageLimitsImmutableInputsAndInvalidQueries(){
     Assert(!gui.asset_browser_control("Assets",paths,ids,0,0,4097,128,128).Model.Ok);Assert(!gui.asset_browser_control("Assets",paths,ids,-1,0,1,128,128).Model.Ok);Assert(!gui.asset_browser_control("Assets",paths,ids,0,0,1,2,128).Model.Ok);
     AssertEq(gui.asset_browser_count(b,1,0),-1);AssertEq(gui.asset_browser_row(b,4,0,0).Code,"not_found");
 }
+@Test
+fn RenameDryRunExactBindingsAndCollisionGuard(){
+    const b=Initial();const ids=Items(["region-wing","mesh-body","mesh-tail"]);const guids=Items([Atlas,Mesh,Atlas]);
+    const plan=gui.asset_browser_plan_rename(b,Atlas,10,5,"Assets/Textures/Shared.png","Moved/Shared.png",ids,guids);Assert(plan.Ok);AssertEq(plan.NewKey,"Assets/Moved/Shared.png");AssertEq(plan.Affected.Len(),2);AssertEq(plan.Affected.Get(0),"region-wing");AssertEq(plan.Affected.Get(1),"mesh-tail");
+    AssertEq(gui.asset_browser_validate_rename(b,plan,10,5,ids,guids),"");Assert(gui.asset_browser_filter(b,"mesh",10,20,21));AssertEq(gui.asset_browser_validate_rename(b,plan,10,5,ids,guids),"");
+    AssertEq(gui.asset_browser_validate_rename(b,plan,11,5,ids,guids),"stale_manifest");AssertEq(gui.asset_browser_validate_rename(b,plan,10,6,ids,guids),"stale_bindings");
+    ids.Set(2,"mesh-replacement");AssertEq(gui.asset_browser_validate_rename(b,plan,10,5,ids,guids),"plan_mismatch");AssertEq(plan.Affected.Get(1),"mesh-tail");
+    Assert(!gui.asset_browser_plan_rename(b,Atlas,10,5,plan.OldKey,"Textures/Icon.png",ids,guids).Ok);Assert(!gui.asset_browser_plan_rename(b,Atlas,10,5,plan.OldKey,"Textures/shared.png",ids,guids).Ok);
+    Assert(!gui.asset_browser_plan_rename(b,Atlas,10,5,plan.OldKey,"../Escape.png",ids,guids).Ok);Assert(!gui.asset_browser_plan_rename(b,Atlas,10,5,"Wrong.png","Moved/Shared.png",ids,guids).Ok);
+    ids.Set(2,"region-wing");AssertEq(gui.asset_browser_plan_rename(b,Atlas,10,5,plan.OldKey,"Moved/Shared.png",ids,guids).Code,"invalid_binding_id");AssertEq(gui.asset_browser_resolve(b,Atlas,10).Key,plan.OldKey);
+}

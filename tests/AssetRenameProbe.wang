@@ -1,0 +1,14 @@
+import "../src/gui.wang" as gui;
+import fs;
+@Version("1")
+fn Values(items:[string])->List<string>{const out:List<string> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}
+fn main(){
+    const guid="11111111111111111111111111111111";const ids=Values(["wing","tail"]);const refs=Values([guid,guid]);
+    const b=gui.asset_browser_control(".",Values(["source.png"]),Values([guid]),4,2,8,1024,1024);Assert(b.Model.Ok);
+    const p=gui.asset_browser_plan_rename(b,guid,4,7,"source.png","destination.png",ids,refs);Assert(p.Ok);AssertEq(p.Affected.Len(),2);
+    AssertEq(gui.asset_browser_preflight_rename(b,p,4,7,ids,refs),"");Assert(!fs.exists("destination.png"));AssertEq(fs.read_text("source.png"),"original");
+    fs.write_text("destination.png","occupied");AssertEq(gui.asset_browser_preflight_rename(b,p,4,7,ids,refs),"destination_exists");AssertEq(fs.read_text("destination.png"),"occupied");AssertEq(fs.read_text("source.png"),"original");
+    AssertEq(gui.asset_browser_preflight_rename(b,p,4,8,ids,refs),"stale_bindings");AssertEq(gui.asset_browser_preflight_rename(b,p,5,7,ids,refs),"stale_manifest");
+    const missing=gui.asset_browser_control(".",Values(["missing.png"]),Values([guid]),4,2,8,1024,1024);const noSource=gui.asset_browser_plan_rename(missing,guid,4,7,"missing.png","other.png",ids,refs);Assert(noSource.Ok);AssertEq(gui.asset_browser_preflight_rename(missing,noSource,4,7,ids,refs),"source_unavailable");
+    Io.Println("asset-rename-preflight-ok affected=2 occupied-unchanged=true stale-refused=true");
+}

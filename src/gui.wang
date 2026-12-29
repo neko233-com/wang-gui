@@ -1071,3 +1071,8 @@ pub fn release_shader(shader:MeshShader){shader.Release();}
 pub fn open_native_window(title:string, width:int64, height:int64) -> nat.NativeWindow {
     return nat.open_window(title, width, height);
 }
+
+// Read-only asset rename planning; the application owns any apply transaction.
+pub fn asset_browser_plan_rename(b:AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->assets.RenamePlan{return assets.plan_rename(b.Model,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
+pub fn asset_browser_validate_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.validate_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
+pub fn asset_browser_preflight_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.preflight_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}

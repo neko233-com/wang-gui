@@ -70,3 +70,50 @@ pub fn refactor_guard(b:Browser,raw:string,expectedRevision:int64,expectedKey:st
 pub fn filter(b:Browser,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return b.Filter(query,manifest,projection,nextProjection);}
 pub fn replace(b:Browser,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->Update{return b.Replace(base,members,guids,manifest,projection,nextManifest,nextProjection);}
 pub fn select(b:Browser,raw:string,revision:int64)->bool{return b.Select(raw,revision);}
+
+// A dry run only. The complete caller binding page and its revision are
+// independent of UI projection. Nothing here moves or publishes bytes.
+pub class RenamePlan {
+    readonly Ok:bool; readonly Code:string; readonly ManifestRevision:int64; readonly BindingRevision:int64;
+    readonly Guid:string; readonly OldKey:string; readonly NewMember:string; readonly NewKey:string;
+    readonly Affected:ReadOnlyList<string>;
+}
+fn RejectedRename(code:string)->RenamePlan{
+    const affected:List<string> = List.New();return new RenamePlan{Ok:false,Code:code,ManifestRevision:-1,BindingRevision:-1,Guid:"",OldKey:"",NewMember:"",NewKey:"",Affected:affected};
+}
+fn ValidBindingId(id:string)->bool{
+    if(id==""||id.Len()>128){return false;}return ValidQuery(id)&&id.AsBytes().Len()<=128;
+}
+pub fn plan_rename(b:Browser,raw:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->RenamePlan{
+    const source=refactor_guard(b,raw,manifest,expectedKey);if(!source.Ok){return RejectedRename(source.Code);}
+    if(bindings<0||attachmentIds.Len()!=attachmentGuids.Len()||attachmentIds.Len()>4096){return RejectedRename("invalid_binding_page");}
+    const member:List<string> = List.New();member.Push(newMember);const key=fs.index_virtual_files_ascii_case_consistent(b.Base,member,1,b.MaxInputBytes,b.MaxKeyBytes);
+    if(!key.ok){return RejectedRename(key.code);}const destination=key.keys.Get(0);if(destination==source.Key){return RejectedRename("same_path");}
+    // Reject aliases/prefix conflicts even with the old source. Case-only
+    // renames require a separate explicitly managed host transaction.
+    const pair:List<string> = List.New();pair.Push(source.Key);pair.Push(destination);
+    const pairCheck=fs.index_virtual_files_ascii_case_consistent(".",pair,2,8388608,8388608);
+    if(!pairCheck.ok){return RejectedRename(pairCheck.code);}
+    const proposed:List<string> = List.New();for i in 0..b.Index.keys.Len(){if(i==source.ManifestOrdinal){proposed.Push(destination);}else{proposed.Push(b.Index.keys.Get(i));}}
+    const checked=fs.index_virtual_files_ascii_case_consistent(".",proposed,b.MaxFiles,8388608,b.MaxKeyBytes);if(!checked.ok){return RejectedRename(checked.code);}
+    const seen:Map<string,bool> = Map.New();const affected:List<string> = List.New();
+    for i in 0..attachmentIds.Len(){const id=attachmentIds.Get(i);if(!ValidBindingId(id)||seen.Has(id)){return RejectedRename("invalid_binding_id");}seen.Set(id,true);
+        const binding=b.Index.lookup_guid(attachmentGuids.Get(i));if(!binding.ok){return RejectedRename("invalid_binding_guid");}if(binding.guid==source.Guid){affected.Push(id);}}
+    return new RenamePlan{Ok:true,Code:"",ManifestRevision:manifest,BindingRevision:bindings,Guid:source.Guid,OldKey:source.Key,NewMember:newMember,NewKey:destination,Affected:affected};
+}
+// Exact revalidation rather than a probabilistic digest; input order is part
+// of the receipt. Caller must provide all bindings for this manifest page.
+pub fn validate_rename(b:Browser,p:RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{
+    if(!p.Ok){return "invalid_plan";}if(manifest!=p.ManifestRevision){return "stale_manifest";}if(bindings!=p.BindingRevision){return "stale_bindings";}
+    const now=plan_rename(b,p.Guid,manifest,bindings,p.OldKey,p.NewMember,attachmentIds,attachmentGuids);if(!now.Ok){return now.Code;}
+    if(now.NewKey!=p.NewKey||now.Affected.Len()!=p.Affected.Len()){return "plan_mismatch";}for i in 0..now.Affected.Len(){if(now.Affected.Get(i)!=p.Affected.Get(i)){return "plan_mismatch";}}return "";
+}
+// Advisory no-overwrite preflight. Not a held handle, CAS, atomic rename,
+// source-content identity or protection from a later concurrent publisher.
+pub fn preflight_rename(b:Browser,p:RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{
+    const valid=validate_rename(b,p,manifest,bindings,attachmentIds,attachmentGuids);if(valid!=""){return valid;}
+    const source=Sys.FsStat(p.OldKey,false);if(!Json.AsBool(Json.Get(source,"ok"))){return "source_unavailable";}
+    const sourceInfo=Json.Get(source,"value");if(!Json.AsBool(Json.Get(sourceInfo,"is_file"))||Json.AsBool(Json.Get(sourceInfo,"is_symlink"))){return "source_not_regular";}
+    const destination=Sys.FsStat(p.NewKey,false);if(Json.AsBool(Json.Get(destination,"ok"))){return "destination_exists";}
+    if(Json.AsString(Json.Get(destination,"kind"))!="NotFound"){return "destination_unavailable";}return "";
+}
