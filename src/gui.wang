@@ -7,6 +7,7 @@ import "events.wang" as ev;
 import "tracks.wang" as tr;
 import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
+import "VirtualGrid.wang" as grid;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -550,6 +551,22 @@ pub fn rows_reveal(r:vl.Rows,index:int64,align:string)->bool{return vl.reveal(r,
 pub fn rows_measure(r:vl.Rows,index:int64,height:int64)->bool{return vl.measure(r,index,height);}
 pub fn rows_resize(r:vl.Rows,count:int64)->bool{return vl.resize(r,count);}
 
+
+// VirtualGrid.wang: O(1) responsive asset browser layout; no item storage.
+pub fn grid_layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64,padX:int64,padY:int64,width:int64,height:int64,offset:int64,overscanPx:int64,maxCells:int64)->grid.Grid{return grid.layout(count,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,offset,overscanPx,maxCells);}
+pub fn grid_cell(g:grid.Grid,index:int64)->grid.Cell{return grid.cell(g,index);}
+pub fn grid_hit_index(g:grid.Grid,x:int64,y:int64)->int64{return grid.hit_index(g,x,y);}
+pub fn grid_reveal_offset(g:grid.Grid,index:int64,align:string)->int64{return grid.reveal_offset(g,index,align);}
+pub fn grid_anchor_offset(g:grid.Grid,index:int64,within:int64)->int64{return grid.anchor_offset(g,index,within);}
+// Register only actual clipped admitted visible geometry. A caller-provided
+// stable domain ID, never a transient display index, becomes the semantic hit.
+pub fn grid_register(v:Ui,g:grid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
+    if(viewportX< -32768||viewportX>32768||viewportY< -32768||viewportY>32768){return false;}
+    const bytes=id.AsBytes();if(bytes.Len()<1||bytes.Len()>256){return false;}for i in 0..bytes.Len(){if(bytes[i]<32||bytes[i]==127){return false;}}
+    const c=grid.cell(g,index);if(!c.Ok||!c.Visible){return false;}
+    const hit=bounds(v,id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);if(hit.w<=0||hit.h<=0){return false;}
+    v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);return true;
+}
 
 // retained.wang
 pub fn cache_create()->rt.Cache{return rt.create();}
