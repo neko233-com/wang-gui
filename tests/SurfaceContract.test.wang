@@ -1,0 +1,22 @@
+import "../drawlist/src/DrawList.wang" as paint;
+@Version("1")
+@Test
+fn SurfaceBoundsAndExplicitBackend(){
+    const request=paint.PlanOffscreenSurface(1280,800,1,0);Assert(request.Ok);AssertEq(request.ReadbackBytes,4096000);
+    Assert(paint.PlanOffscreenSurface(1920,1080,2,0).Ok);Assert(paint.PlanOffscreenSurface(4096,512,3,0).Ok);
+    Assert(!paint.PlanOffscreenSurface(4096,513,3,0).Ok);Assert(!paint.PlanOffscreenSurface(0,10,1,0).Ok);Assert(!paint.PlanOffscreenSurface(4097,1,1,0).Ok);
+    Assert(!paint.PlanOffscreenSurface(16,16,0,0).Ok);Assert(!paint.PlanOffscreenSurface(16,16,1,1).Ok);
+    Assert(paint.SurfaceReadbackAllowed(request,4096000));Assert(!paint.SurfaceReadbackAllowed(request,4095999));Assert(!paint.SurfaceReadbackAllowed(request,8388609));
+}
+@Test
+fn ExactOwnedFrameAndAdvisoryReadback(){
+    const request=paint.PlanOffscreenSurface(24,16,1,0);var frame=paint.Create(24,16,0x102030,12,2);
+    Assert(frame.Rectangle(1,1,8,8,0xff0000,255));Assert(frame.Rectangle(4,4,8,8,0x00ff00,128));Assert(frame.PushClip(14,2,5,7));Assert(frame.Triangle(12,2,20,2,12,10,0xffffff,255));Assert(frame.PopClip());
+    Assert(frame.Hit("control",1,1,8,8));const packet=frame.Packet();Assert(packet.Ok);AssertEq(packet.Sha256,"aab841e5c0605e7d20ffffceb8090cc3e611f5929735b97093ab67f0e9417fdd");AssertEq(packet.HitSha256,"109772149ddb0b90a8315522677e933863bea4a545f4d403a3292a0ed7e20c72");const input=packet.Data.Slice(0,packet.Data.Len());const submission=paint.PrepareSurfaceFrame(request,input);Assert(submission.Ok);AssertEq(submission.Count,3);AssertEq(submission.Sha256,packet.Sha256);
+    input[0]=0;AssertEq(submission.Data[0],87);Assert(!paint.PrepareSurfaceFrame(request,input).Ok);
+    const other=paint.PlanOffscreenSurface(25,16,1,0);Assert(!paint.PrepareSurfaceFrame(other,submission.Data).Ok);
+    var forged=paint.PlanOffscreenSurface(24,16,1,0);forged.ReadbackBytes=8;Assert(!paint.PrepareSurfaceFrame(forged,submission.Data).Ok);
+    const raw=Bytes.New(24*16*4);Assert(!paint.InspectOpaqueReadback(request,raw.Len(),raw));for i in 0..(raw.Len()/4){raw[i*4+3]=255;}
+    Assert(paint.InspectOpaqueReadback(request,raw.Len(),raw));Assert(!paint.InspectOpaqueReadback(request,raw.Len()-1,raw));Assert(!paint.InspectOpaqueReadback(request,raw.Len(),raw.Slice(0,raw.Len()-1)));
+    // Readback shape checks alone do NOT prove texture/frame or actual GPU.
+}

@@ -99,3 +99,9 @@ font/examples/OwnGlyphPaint.wang recorded exact matching paint
 (130 commands, no hits), compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18,
 Mach-O SHA aacf474813c1509a17fc1b585c5ea4c0f7d88485866002e9d3b5b2929bd9aff2.
 Coverage/paint command byte evidence, not actual GPU pixels.
+
+Initial [typed stock0 offscreen provider contract](SurfaceProviderV1.md):
+explicit backend/mode, ≤2,097,152 pixels/8MiB RGBA, independent pure owned
+frame admission and exact readback shape. No GPU provider yet; these checks
+are not a native handle or a render receipt. Includes exact tiny packet and
+expected actual GPU pixel/ownership/negative acceptance fixture.

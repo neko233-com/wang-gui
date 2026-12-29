@@ -170,3 +170,38 @@ pub fn InspectPacket(raw:bytes)->PacketInfo{
     }
     return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
 }
+
+// Initial typed GPU profile, advisory pure admission only. These structures
+// are neither provider availability nor handle/permission grants. Native host
+// must independently repeat all validation before allocating/submitting.
+pub class SurfaceRequest { Ok:bool;Code:string;Width:int32;Height:int32;Backend:int32;Mode:int32;ReadbackBytes:int64; }
+pub fn PlanOffscreenSurface(width:int32,height:int32,backend:int32,mode:int32)->SurfaceRequest{
+    var code="";var size:int64=0;
+    if(mode!=0){code="unsupported_surface_mode";}
+    else if(backend<1||backend>3){code="unsupported_backend";}
+    else if(width<1||height<1||width>4096||height>4096||(width as int64)*(height as int64)>2097152){code="surface_pixel_limit";}
+    else{size=(width as int64)*(height as int64)*4;}
+    return new SurfaceRequest{Ok:code=="",Code:code,Width:width,Height:height,Backend:backend,Mode:mode,ReadbackBytes:size};
+}
+fn ValidSurface(request:SurfaceRequest)->bool{
+    const canonical=PlanOffscreenSurface(request.Width,request.Height,request.Backend,request.Mode);
+    return canonical.Ok&&request.Ok&&request.Code==""&&canonical.ReadbackBytes==request.ReadbackBytes;
+}
+pub class SurfaceFrame { Ok:bool;Code:string;Data:bytes;Sha256:string;Count:int32; }
+fn BadSurfaceFrame(code:string)->SurfaceFrame{return new SurfaceFrame{Ok:false,Code:code,Data:Bytes.New(0),Sha256:"",Count:0};}
+pub fn PrepareSurfaceFrame(request:SurfaceRequest,raw:bytes)->SurfaceFrame{
+    if(!ValidSurface(request)){return BadSurfaceFrame("invalid_surface_request");}
+    // Freeze caller bytes before inspecting; no mutable caller packet retained.
+    if(raw.Len()<32||raw.Len()>196640){return BadSurfaceFrame("invalid_packet_length");}const owned=raw.Slice(0,raw.Len());
+    const info=InspectPacket(owned);if(!info.Ok){return BadSurfaceFrame(info.Error);}if(info.Width!=request.Width||info.Height!=request.Height){return BadSurfaceFrame("surface_dimension_mismatch");}
+    return new SurfaceFrame{Ok:true,Code:"",Data:owned,Sha256:info.Sha256,Count:info.Count};
+}
+// Readback bounds for exact RGBA carrier. Do not infer frame provenance from
+// caller bytes, or allocate/submit/read before actual provider returns success.
+pub fn SurfaceReadbackAllowed(request:SurfaceRequest,maxBytes:int64)->bool{
+    return ValidSurface(request)&&maxBytes>=request.ReadbackBytes&&maxBytes<=8388608;
+}
+pub fn InspectOpaqueReadback(request:SurfaceRequest,maxBytes:int64,raw:bytes)->bool{
+    if(!SurfaceReadbackAllowed(request,maxBytes)||raw.Len() as int64!=request.ReadbackBytes){return false;}
+    for i in 0..(raw.Len()/4){if(raw[i*4+3]!=255){return false;}}return true;
+}

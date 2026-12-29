@@ -206,3 +206,10 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   four enabled actions, `ReplacementOnRestart`. Previously unsupported
   updater native tests now 5/5. No real signature trust/install/download,
   GPU rendering or window shown; official typed GUI provider still open.
+
+- [x] Pure typed initial offscreen request profile and independent frame
+  admission (explicit backend 1 Metal/2 DX12/3 OpenGL, mode0, pixels≤2,097,152,
+  8MiB RGBA cap), owned WGDL freeze and reparse, exact readback shape. Actual
+  VM/native stock0 2/2; canonical existing DrawList VM5/5. [Native ABI and
+  tiny actual GPU acceptance contract](drawlist/SurfaceProviderV1.md) with
+  exact packet and sample coordinates; no native provider/render claim.
