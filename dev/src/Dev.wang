@@ -8,7 +8,7 @@ pub class SemanticLink { ChildId:string; ChildOrdinal:int32; ParentId:string; Pa
 pub class SemanticCapability { Id:string; Ordinal:int32; Kind:string; MaxBytes:int32; }
 pub class SemanticNumeric { Id:string; Ordinal:int32; Minimum:int64; Maximum:int64; Step:int64; Value:int64; }
 pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; Value:string; NumericValue:int64; }
-class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; CanSetValue:bool; Minimum:int64; Maximum:int64; Step:int64; NumericValue:int64; }
+class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; CanSetValue:bool; CanFocus:bool; CanNavigate:bool; Minimum:int64; Maximum:int64; Step:int64; NumericValue:int64; }
 class Input {
     Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string;
     Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasVerified:bool; Verified:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
@@ -38,6 +38,9 @@ fn ValidId(id:string)->bool{
 }
 fn ValidRole(role:string)->bool{
     return role=="control"||role=="button"||role=="tab"||role=="treeitem"||role=="menuitem"||role=="slider"||role=="textfield"||role=="checkbox"||role=="link"||role=="canvas"||role=="splitter"||role=="listitem"||role=="label";
+}
+fn FocusRole(role:string)->bool{
+    return role=="button"||role=="tab"||role=="treeitem"||role=="menuitem"||role=="slider"||role=="textfield"||role=="checkbox"||role=="link"||role=="splitter"||role=="listitem";
 }
 fn ValidState(state:string)->bool{
     return state=="enabled"||state=="disabled"||state=="readonly"||state=="selected"||state=="expanded"||state=="collapsed"||state=="checked"||state=="unchecked"||state=="focused"||state=="busy"||state=="sensitive";
@@ -87,7 +90,7 @@ fn Parse(data:bytes,length:int32)->Input{
 fn Rectangle(c:Registered)->json{
     const d=Json.Object();d.Put("id",Json.FromString(c.Id));d.Put("ordinal",Json.FromI64(c.Ordinal));d.Put("x",Json.FromI64(c.X));d.Put("y",Json.FromI64(c.Y));d.Put("width",Json.FromI64(c.Width));d.Put("height",Json.FromI64(c.Height));d.Put("role",Json.FromString(c.Role));d.Put("label",Json.FromString(c.Label));
     const states=Json.Array();var i:int32=0;while(i<c.States.Len()){Json.Push(states,Json.FromString(c.States.Get(i)));i+=1;}d.Put("states",states);
-    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}if(c.TextLimit>0){Json.Push(actions,Json.FromString("set-text"));d.Put("textMaxBytes",Json.FromI64(c.TextLimit));}if(c.CanToggle){Json.Push(actions,Json.FromString("toggle"));}
+    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}if(c.TextLimit>0){Json.Push(actions,Json.FromString("set-text"));d.Put("textMaxBytes",Json.FromI64(c.TextLimit));}if(c.CanToggle){Json.Push(actions,Json.FromString("toggle"));}if(c.CanFocus){Json.Push(actions,Json.FromString("focus"));}if(c.CanNavigate){Json.Push(actions,Json.FromString("focus-next"));Json.Push(actions,Json.FromString("focus-previous"));}
     if(c.CanSetValue){Json.Push(actions,Json.FromString("set-value"));const numeric=Json.Object();numeric.Put("minimum",Json.FromI64(c.Minimum));numeric.Put("maximum",Json.FromI64(c.Maximum));numeric.Put("step",Json.FromI64(c.Step));numeric.Put("value",Json.FromI64(c.NumericValue));d.Put("numeric",numeric);}d.Put("actions",actions);
     if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
 }
@@ -146,7 +149,7 @@ pub class Session {
     fn PublishFrame(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string,stable:bool)->bool{
         const wasPublished=self.published;self.published=false;
         if(Bytes.FromString(context).Len()>4096){return false;}
-        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()||numerics.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
+        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()*3||numerics.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
         const next:List<Registered> = List.New();const ordinals:Map<string,int32> = Map.New();const byKey:Map<string,int32> = Map.New();const indices:Map<string,int32> = Map.New();const array=Json.Array();var i:int32=0;
         while(i<metadata.Len()){
             const m=metadata.Get(i);const key=SemanticKey(m.Id,m.Ordinal);if(!ValidSemantic(m)||byKey.Has(key)){return false;}byKey.Set(key,i);i+=1;
@@ -161,7 +164,7 @@ pub class Session {
                 const m=metadata.Get(byKey.Get(key));role=m.Role;label=m.Label;canActivate=m.CanActivate;var j:int32=0;
                 while(j<m.States.Len()){states.Push(m.States.Get(j));j+=1;}matched+=1;
             }else{states.Push("enabled");}
-            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1,TextLimit:0,CanToggle:false,CanSetValue:false,Minimum:0,Maximum:0,Step:0,NumericValue:0};indices.Set(key,i);next.Push(item);i+=1;
+            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1,TextLimit:0,CanToggle:false,CanSetValue:false,CanFocus:false,CanNavigate:false,Minimum:0,Maximum:0,Step:0,NumericValue:0};indices.Set(key,i);next.Push(item);i+=1;
         }
         if(matched!=metadata.Len()){return false;}
         i=0;while(i<links.Len()){
@@ -177,12 +180,23 @@ pub class Session {
             const capability=capabilities.Get(i);i+=1;
             if(!ValidId(capability.Id)||capability.Ordinal<0||capability.Ordinal>4095){return false;}
             const key=SemanticKey(capability.Id,capability.Ordinal);if(!indices.Has(key)){return false;}
-            const c=next.Get(indices.Get(key));if(HasState(c,"disabled")||HasState(c,"readonly")||HasState(c,"busy")||HasState(c,"sensitive")){return false;}
-            if(capability.Kind=="set-text"){
-                if(c.Role!="textfield"||c.TextLimit!=0||capability.MaxBytes<1||capability.MaxBytes>256){return false;}c.TextLimit=capability.MaxBytes;
-            }else if(capability.Kind=="toggle"){
-                if(c.Role!="checkbox"||c.CanToggle||capability.MaxBytes!=0||(!HasState(c,"checked")&&!HasState(c,"unchecked"))){return false;}c.CanToggle=true;
-            }else{return false;}
+            const c=next.Get(indices.Get(key));if(HasState(c,"disabled")||HasState(c,"busy")){return false;}
+            if(capability.Kind=="focus"){
+                if(!FocusRole(c.Role)||c.CanFocus||capability.MaxBytes!=0){return false;}c.CanFocus=true;
+            }else if(capability.Kind=="focus-navigation"){
+                if(!FocusRole(c.Role)||c.CanNavigate||capability.MaxBytes!=0||!HasState(c,"focused")){return false;}c.CanNavigate=true;
+            }else{
+                if(HasState(c,"readonly")||HasState(c,"sensitive")){return false;}
+                if(capability.Kind=="set-text"){
+                    if(c.Role!="textfield"||c.TextLimit!=0||capability.MaxBytes<1||capability.MaxBytes>256){return false;}c.TextLimit=capability.MaxBytes;
+                }else if(capability.Kind=="toggle"){
+                    if(c.Role!="checkbox"||c.CanToggle||capability.MaxBytes!=0||(!HasState(c,"checked")&&!HasState(c,"unchecked"))){return false;}c.CanToggle=true;
+                }else{return false;}
+            }
+        }
+        // Only one currently focused control can admit navigation on this surface.
+        i=0;var navigationCount:int32=0;while(i<next.Len()){
+            const c=next.Get(i);if(c.CanNavigate){if(!c.CanFocus){return false;}navigationCount+=1;if(navigationCount>1){return false;}}i+=1;
         }
         // Exact interoperable integer values avoid JSON float ambiguity and overflow.
         i=0;while(i<numerics.Len()){
@@ -300,7 +314,7 @@ pub class Session {
             self.pendingOperation=input.Operation;self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
         }
         if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
-        if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"&&input.Action!="set-value"){return self.Reject("unknown-action");}
+        if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"&&input.Action!="set-value"&&input.Action!="focus"&&input.Action!="focus-next"&&input.Action!="focus-previous"){return self.Reject("unknown-action");}
         if(((input.Action=="set-text"||input.Action=="set-value")!=input.HasValue)||(input.Action=="set-text"&&input.IsNumber)||(input.Action=="set-value"&&!input.IsNumber)||(input.Action!="activate"&&(input.HasX||input.HasY))){return self.Reject("invalid-request");}
         var selected:int32=-1;var matches:int32=0;var i:int32=0;
         const candidates=Json.Array();
@@ -308,7 +322,7 @@ pub class Session {
         if(matches==0||selected<0){return self.Reject("unknown-control");}
         if(!input.HasOrdinal&&matches>1){const d=self.Response(false,"ambiguous-control");d.Put("candidates",candidates);d.Put("candidateTotal",Json.FromI64(matches));self.Queue(d);return NotReady();}
         const item=self.controls.Get(selected);
-        if(input.Action=="activate"&&!item.CanActivate||input.Action=="toggle"&&!item.CanToggle||input.Action=="set-text"&&item.TextLimit<=0||input.Action=="set-value"&&!item.CanSetValue){return self.Reject("action-unavailable");}
+        if(input.Action=="activate"&&!item.CanActivate||input.Action=="toggle"&&!item.CanToggle||input.Action=="set-text"&&item.TextLimit<=0||input.Action=="set-value"&&!item.CanSetValue||input.Action=="focus"&&!item.CanFocus||(input.Action=="focus-next"||input.Action=="focus-previous")&&!item.CanNavigate){return self.Reject("action-unavailable");}
         if(input.Action=="set-text"&&!ValidText(input.Value,item.TextLimit)){return self.Reject("invalid-value");}
         if(input.Action=="set-value"&&(input.NumericValue<item.Minimum||input.NumericValue>item.Maximum||(input.NumericValue-item.Minimum)%item.Step!=0)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
         if(!Inside(item,x,y)){return self.Reject("outside-control");}

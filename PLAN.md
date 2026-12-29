@@ -28,6 +28,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Actual two independently packaged Mac offscreen Metal Dev supervisor `capture --verified` on exact transport 9cc2d45. Requested frame/fingerprint receipt, actual distinct framebuffer pixels, private bounded BGRA BMP file/header/dimensions, streamed SHA-256, identity and owner/single-link checks; tiny synthetic hardlink/symlink/device/traversal rejection and actual dual native receipts through the same verifier; stale/redraw/generic/path/device/reuse refusal, malformed BMP size/header rejection and owned two-instance cleanup. Legacy success explicitly `captureVerified:false`. No visible windows or arbitrary file path; app must confirm actual drawing.
 
+- [x] Explicit Dev-only logical keyboard focus/navigation (`focus`, `focus-next`, `focus-previous`) bound to opted focusable roles and at most one current focused navigation control, disabled/busy/stale/occluded refused. Strict VM/native 1/1; two actual native packaged app-owned event routers verify next/previous, disabled skip, readonly, modal scope/restore, stale and independent instance, actual offscreen Metal focus-ring pixels with verified receipt/hash. No OS key injection or physical focus claim.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).
