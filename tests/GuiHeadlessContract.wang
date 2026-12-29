@@ -1,0 +1,20 @@
+// Scoped native Linux/Windows portable contract. No native driver/OS handles used.
+import "../src/gui.wang" as gui;
+import "headless.wang" as fixture;
+@Version("1")
+fn main(){
+    const v=fixture.view();v.width=320;v.height=200;gui.origin(v,10,20);
+    gui.hit(v,"panel",3,4,30,40);gui.resize_zone(v,3,4,30,40,false);
+    AssertEq(v.hits.Len(),1);AssertEq(v.hits.Get(0).x,13);AssertEq(v.hits.Get(0).y,24);AssertEq(gui.resize_hint(v.zones,v.hits,20,30),1);
+    gui.hover_samples(v,true);Assert(v.sample_hover);gui.drag_samples(v,true);Assert(v.host.drag_samples);
+    const labels:List<string> = List.New();labels.Push("Alpha");labels.Push("Beta");labels.Push("Gamma");
+    const search=gui.search();gui.filter(search,labels,"a");AssertEq(search.index.Len(),3);Assert(gui.select_index(search,2,2));AssertEq(search.active,2);AssertEq(search.first,1);
+    const t=gui.dock_create();Assert(gui.dock_add(t,1,11));Assert(gui.dock_add(t,1,22));Assert(gui.dock_move(t,11,22,"left",false));Assert(gui.dock_layout(t,1,320,200));
+    const state=gui.dock_save(t);Assert(state.StartsWith("WGD1"));Assert(gui.dock_restore(t,state));AssertEq(gui.dock_owner(t,11),1);
+    const tex=gui.blank();tex.width=8;tex.height=4;tex.image.id=7;tex.image.w=8;tex.image.h=4;v.host.region_id=7;
+    const owner=Ptr.Alloc(1);v.host.rc=owner;tex.image.owner=owner;
+    Assert(gui.projective_triangle(v,tex,0,0,8,4,0.0,0.0,1.0,0.0,0.0,10.0,0.0,1.0,1.0,0.0,0.0,10.0,1.0,0.0,1.0,0xffffff,0));
+    tex.image.owner=Ptr.Null();Assert(!gui.projective_triangle(v,tex,0,0,8,4,0.0,0.0,1.0,0.0,0.0,10.0,0.0,1.0,1.0,0.0,0.0,10.0,1.0,0.0,1.0,0xffffff,0));
+    v.host.rc=Ptr.Null();Ptr.Free(owner);
+    Io.Println("gui-headless-contract-ok");
+}

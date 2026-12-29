@@ -3,6 +3,8 @@ import "headless.wang" as fixture;
 @Version("1")
 
 // No GL dispatch in this fixture. Valid draws deliberately use zero opacity.
+// Own allocated identity tokens solely for the validated context-ownership check;
+// no fake token is ever passed to a real GL driver.
 fn image()->gui.Texture{
     const t=gui.blank();
     t.width=8;t.height=4;
@@ -22,6 +24,10 @@ fn triangle_requires_matching_region_and_bounded_source(){
     Assert(!source(v,t,0,0,8,4,0xffffff,0));
     v.host.region_id=7;
     Assert(!source(v,gui.blank(),0,0,8,4,0xffffff,0));
+    Assert(!source(v,t,0,0,8,4,0xffffff,0));
+    const owner=Ptr.Alloc(1);const foreign=Ptr.Alloc(1);v.host.rc=owner;t.image.owner=foreign;
+    Assert(!source(v,t,0,0,8,4,0xffffff,0));
+    t.image.owner=owner;
     Assert(source(v,t,0,0,8,4,0xffffff,0));
     Assert(source(v,t,7,3,1,1,0,0));
     Assert(!source(v,t,-1,0,1,1,0,0));
@@ -33,6 +39,7 @@ fn triangle_requires_matching_region_and_bounded_source(){
     Assert(!source(v,t,0,0,1,1,0x1000000,0));
     Assert(!source(v,t,0,0,1,1,0,-1));
     Assert(!source(v,t,0,0,1,1,0,256));
+    t.image.owner=Ptr.Null();v.host.rc=Ptr.Null();Ptr.Free(foreign);Ptr.Free(owner);
 }
 fn vertex(v:gui.Ui,t:gui.Texture,x:float64,y:float64,w:float64,s:float64,r:float64)->bool{
     return gui.projective_triangle(v,t,0,0,8,4,0.0,0.0,1.0,0.5,0.5,
@@ -43,6 +50,7 @@ fn triangle_validates_depth_area_and_local_uv_before_skipping_transparency(){
     const v=fixture.view();
     const t=image();
     v.host.region_id=7;
+    const owner=Ptr.Alloc(1);v.host.rc=owner;t.image.owner=owner;
     Assert(vertex(v,t,2.0,1.0,0.000000000001,0.5,0.5));
     Assert(vertex(v,t,1.0,2.0,1000000000000.0,0.0,1.0));
     Assert(!vertex(v,t,2.0,2.0,1.0,0.5,0.5));
@@ -60,4 +68,5 @@ fn triangle_validates_depth_area_and_local_uv_before_skipping_transparency(){
     gui.origin(v,2,0);
     Assert(vertex(v,t,999999999998.0,2.0,1.0,0.0,0.0));
     Assert(!vertex(v,t,999999999999.0,2.0,1.0,0.0,0.0));
+    t.image.owner=Ptr.Null();v.host.rc=Ptr.Null();Ptr.Free(owner);
 }

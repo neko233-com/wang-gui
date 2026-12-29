@@ -153,6 +153,853 @@ pub class Host {
         if(!metal.set_typeface(self.surface,family)){return false;}
         self.typeface=family;self.changed=true;return true;
     }
+
+    fn LinuxPoll(letter:int64){
+        if(self.closed){return;}
+        self.code=0;self.hover=false;self.wheel=0;self.input="";
+        const dpy=self.dc;
+        if(Ptr.IsNull(dpy)){self.closed=true;return;}
+        const xwin=linux_xwin(self);
+        const ev=Ptr.Alloc(256);
+        var guard:int32=0;
+        while(Ptr.CallI32(x11("XPending"),dpy)>0 && guard<128){
+            guard+=1;
+            Ptr.CallI32(x11("XNextEvent"),dpy,ev);
+            const kind=Ptr.LoadI32(ev);
+            if(kind==33){
+                const data=Ptr.LoadI64(Ptr.Add(ev,56));
+                if(data==linux_wmatom(self)){self.closed=true;break;}
+                continue;
+            }
+            if(kind==17){
+                self.closed=true;break;
+            }
+            if(kind==22){
+                const nw=Ptr.LoadI32(Ptr.Add(ev,56));
+                const nh=Ptr.LoadI32(Ptr.Add(ev,60));
+                if(nw>0 && nh>0 && (nw!=self.width || nh!=self.height)){self.width=nw;self.height=nh;self.changed=true;}
+                continue;
+            }
+            if(kind==12){self.changed=true;continue;}
+            if(kind==2 || kind==3){
+                const state=Ptr.LoadI32(Ptr.Add(ev,80));
+                const shift=state%2==1;
+                const ctrl=(state/4)%2==1;
+                const alt=(state/8)%2==1;
+                if(kind==3){
+                    if(!shift){self.context_f10=false;}
+                    continue;
+                }
+                const keycode=Ptr.LoadI32(Ptr.Add(ev,84)) as int64;
+                const ks=Ptr.CallI64(x11("XKeycodeToKeysym"),dpy,keycode,0);
+                const vk=linux_keysym_vk(ks);
+                self.ctrl=ctrl;
+                if(vk==121 && shift && !alt){
+                    self.ctrl=false;self.code=vk;self.context_f10=true;break;
+                }
+                if(vk==93 && !alt && !ctrl){
+                    self.ctrl=false;self.code=vk;self.context_apps=true;break;
+                }
+                if(letter>=65 && letter<=90 && vk==letter && shift && alt && !ctrl){
+                    self.ctrl=false;self.code=vk;break;
+                }
+                const buf=Ptr.Alloc(128);
+                var i:int64=0;
+                while(i<16){Ptr.StoreI64(Ptr.Add(buf,i*8),0);i+=1;}
+                const ksout=Ptr.Alloc(16);
+                const n=Ptr.CallI32(x11("XLookupString"),ev,buf,63,ksout,0);
+                if(n>0){
+                    const ch=Ptr.LoadU8(buf) as int64;
+                    if(ch>=32){self.input=Ptr.ReadCstr(buf);}
+                }
+                Ptr.Free(ksout);Ptr.Free(buf);
+                if(vk!=0){self.code=vk;break;}
+                if(self.input!=""){self.code=0;break;}
+                continue;
+            }
+            const ew=Ptr.LoadI64(Ptr.Add(ev,32));
+            if(ew!=xwin){continue;}
+            if(kind==6){
+                const x=Ptr.LoadI32(Ptr.Add(ev,64));
+                const y=Ptr.LoadI32(Ptr.Add(ev,68));
+                const state=Ptr.LoadI32(Ptr.Add(ev,80));
+                self.ctrl=(state/4)%2==1;
+                if(self.drag_samples){self.x=x;self.y=y;self.code=512;break;}
+                if(self.track_hover){self.hover=true;self.hover_x=x;self.hover_y=y;}
+                continue;
+            }
+            if(kind==4 || kind==5){
+                const x=Ptr.LoadI32(Ptr.Add(ev,64));
+                const y=Ptr.LoadI32(Ptr.Add(ev,68));
+                const state=Ptr.LoadI32(Ptr.Add(ev,80));
+                const button=Ptr.LoadI32(Ptr.Add(ev,84));
+                self.ctrl=(state/4)%2==1;
+                if(button==4 || button==5){
+                    if(kind==4){
+                        var delta:int64=120;
+                        if(button==5){delta=-120;}
+                        self.wheel_remainder+=delta;
+                        self.wheel=self.wheel_remainder/120;
+                        self.wheel_remainder-=self.wheel*120;
+                        if(self.wheel!=0){self.x=x;self.y=y;self.code=522;break;}
+                    }
+                    continue;
+                }
+                var code:int64=0;
+                if(button==1){if(kind==4){code=513;}else{code=514;}}
+                else if(button==3){if(kind==4){code=516;}else{code=517;}}
+                else if(button==2){if(kind==4){code=519;}else{code=520;}}
+                else{continue;}
+                if(kind==5 && self.captured){linux_release_pointer(self);}
+                self.x=x;self.y=y;self.code=code;
+                if(kind==4 || kind==5){break;}
+                continue;
+            }
+        }
+        Ptr.Free(ev);
+    }
+
+    fn PollShiftAlt(letter:int64){
+        if(is_mac()){mac_poll(self,letter);return;}
+        if(is_linux()){linux_poll(self,letter);return;}
+        self.code=0;
+        self.hover=false;
+        self.wheel=0;
+        self.input="";
+        const msg=self.msg;
+        const peek=u("PeekMessageW");
+        const shortcuts=letter>=65 && letter<=90;
+        var moves:int32=0;
+        if(self.closed || Ptr.CallI32(u("IsWindow"),self.hwnd)==0){self.closed=true;return;}
+        while(Ptr.CallI32(peek,msg,self.hwnd,0,0,1)!=0){
+            const kind=Ptr.LoadI32(Ptr.Add(msg,8));
+            const wp=Ptr.LoadI32(Ptr.Add(msg,16));
+            if(kind==32800 && wp>=0 && wp<=2 && Ptr.CallI32(u("IsChild"),self.hwnd,Ptr.LoadPtr(Ptr.Add(msg,24)))!=0){self.code=32800+wp;break;}
+            if(kind==18 || (kind==16 && Ptr.LoadPtr(msg)==self.hwnd)){self.closed=true;return;}
+            if(kind==16){
+                Ptr.CallI64(u("DispatchMessageW"),msg);
+                continue;
+            }
+            if(kind==15 || kind==5 || kind==7){self.changed=true;}
+            if(kind==8 || kind==31){
+                self.wheel_remainder=0;
+                if(Ptr.LoadPtr(msg)==self.hwnd && has_capture(self)){release_pointer(self);}
+            }
+            // Fold idle motion into one hover sample without consuming the
+            // message, touching input coordinates, or waking a redraw.
+            if(self.track_hover && !self.drag_samples){
+                if(kind==512){
+                    self.hover=Ptr.LoadPtr(msg)==self.hwnd;
+                    if(self.hover){
+                        self.hover_x=signed_word(msg,24);
+                        self.hover_y=signed_word(msg,26);
+                    }
+                }else if(kind==160 || kind==675 || kind==8){self.hover=false;}
+            }
+            if(self.drag_samples && (kind==512 || kind==514) && Ptr.LoadPtr(msg)==self.hwnd){
+                self.x=signed_word(msg,24);
+                self.y=signed_word(msg,26);
+                self.code=kind;
+                // Windows normally coalesces mouse motion. For posted bursts
+                // inspect the next event for this window or its children. An
+                // unrelated thread window cannot indefinitely block coalescing.
+                moves+=1;
+                if(kind==512 && moves<256 && Ptr.CallI32(peek,msg,self.hwnd,0,0,0)!=0 &&
+                    Ptr.LoadI32(Ptr.Add(msg,8))==512 && Ptr.LoadPtr(msg)==self.hwnd){continue;}
+                break;
+            }
+            if(kind==513 || kind==522 || kind==516 || kind==517 || kind==519){
+                // MK_CONTROL belongs to the pointer message, independently of
+                // keyboard traffic sent to this or any other window.
+                self.ctrl=Ptr.LoadU8(Ptr.Add(msg,16))/8%2==1;
+                if(kind==522){
+                    var delta=Ptr.LoadU8(Ptr.Add(msg,18))+256*Ptr.LoadU8(Ptr.Add(msg,19));
+                    if(delta>32767){delta-=65536;}
+                    self.wheel_remainder+=delta;
+                    self.wheel=self.wheel_remainder/120;
+                    self.wheel_remainder-=self.wheel*120;
+                    if(self.wheel==0){continue;}
+                    var px=Ptr.LoadU8(Ptr.Add(msg,24))+256*Ptr.LoadU8(Ptr.Add(msg,25));
+                    var py=Ptr.LoadU8(Ptr.Add(msg,26))+256*Ptr.LoadU8(Ptr.Add(msg,27));
+                    if(px>32767){px-=65536;}
+                    if(py>32767){py-=65536;}
+                    Ptr.StoreI32(self.rect,px);Ptr.StoreI32(Ptr.Add(self.rect,4),py);
+                    Ptr.CallI32(u("ScreenToClient"),self.hwnd,self.rect);
+                    self.x=Ptr.LoadI32(self.rect);
+                    self.y=Ptr.LoadI32(Ptr.Add(self.rect,4));
+                }else{
+                    self.x=signed_word(msg,24);
+                    self.y=signed_word(msg,26);
+                }
+                self.code=kind;
+                break;
+            }
+            if(kind==258 && wp>=32 && wp<65536){
+                Ptr.StoreI32(self.rect,wp);
+                self.input=utf8(self.rect);
+                self.code=258;
+                break;
+            }
+            // DefWindowProc may enter a native menu on F10 up. Remember the
+            // accepted down, since Shift can be released first. Real F10 can
+            // arrive as WM_SYSKEYDOWN even with the Alt context bit clear.
+            if((wp==121 || wp==93) && (kind==256 || kind==257 || kind==260 || kind==261)){
+                if(Ptr.LoadPtr(msg)==self.hwnd){
+                    const held=(wp==121 && self.context_f10) || (wp==93 && self.context_apps);
+                    if(kind==257 || kind==261){
+                        if(wp==121){self.context_f10=false;}else{self.context_apps=false;}
+                        if(held){continue;}
+                    }else{
+                        const flags=Ptr.LoadU8(Ptr.Add(msg,27));
+                        if(flags/64%2==1){
+                            if(held){continue;}
+                        }else{
+                            const accept=shortcuts && flags/32%2==0 && !down(18) && !down(17) &&
+                                (wp==93 || down(16));
+                            if(wp==121){self.context_f10=accept;}else{self.context_apps=accept;}
+                            if(accept){self.ctrl=false;self.code=wp;break;}
+                        }
+                    }
+                }else if(shortcuts){
+                    // A child's context key belongs to that child only.
+                    Ptr.CallI32(u("TranslateMessage"),msg);
+                    Ptr.CallI64(u("DispatchMessageW"),msg);
+                    continue;
+                }
+            }
+            // Consume only this window's opted-in chord before TranslateMessage
+            // can generate a stray character. Ignore repeats, not key releases.
+            if((kind==260 || kind==256) && shortcuts && wp==letter &&
+                Ptr.LoadPtr(msg)==self.hwnd && down(16) && down(18) && !down(17)){
+                if(Ptr.LoadU8(Ptr.Add(msg,27))/64%2==1){continue;}
+                self.ctrl=false;self.code=wp;
+                break;
+            }
+            Ptr.CallI32(u("TranslateMessage"),msg);
+            Ptr.CallI64(u("DispatchMessageW"),msg);
+            if(kind==256 || (kind==260 && wp==80)){
+                if(wp==80 && Ptr.LoadU8(Ptr.Add(msg,27))/64%2==1){continue;}
+                self.code=wp;
+                const ctrl=Ptr.CallI32(u("GetKeyState"),17);
+                self.ctrl=ctrl<0 || ctrl%65536>=32768;
+                break;
+            }
+        }
+        if(Ptr.CallI32(u("IsWindow"),self.hwnd)==0){self.closed=true;return;}
+        Ptr.CallI32(u("GetClientRect"),self.hwnd,self.rect);
+        const w=Ptr.LoadI32(Ptr.Add(self.rect,8));
+        const h=Ptr.LoadI32(Ptr.Add(self.rect,12));
+        if(w!=self.width || h!=self.height){self.width=w;self.height=h;self.changed=true;}
+    }
+
+    fn MacPoll(letter:int64){
+        if(self.closed){return;}
+        self.code=0;self.hover=false;self.wheel=0;self.input="";
+        const pool=mac_pool_push();
+        // Update client size from the content view frame.
+        const rect=Ptr.Alloc(32);
+        if(mac_view_rect(self.view,rect)){
+            const rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
+            const rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
+            if(rw>0 && rh>0 && (rw!=self.width || rh!=self.height)){
+                self.width=rw;self.height=rh;self.changed=true;
+            }
+        }
+        Ptr.Free(rect);
+        if(!mac_is_visible(self)){self.closed=true;mac_pool_pop(pool);return;}
+        const number=mac_window_number(self);
+        const mode=Ptr.LoadPtr(mac_appkit("NSDefaultRunLoopMode"));
+        const past=Ptr.CallPtr(mac_msg(),mac_class("NSDate"),mac_sel("distantPast"));
+        const next=mac_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
+        var guard:int32=0;
+        while(guard<64){
+            guard+=1;
+            const ev=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication")),next,-1,past,mode,1);
+            if(Ptr.IsNull(ev)){break;}
+            const kind=Ptr.CallI64(mac_msg(),ev,mac_sel("type"));
+            const evwin=Ptr.CallI64(mac_msg(),ev,mac_sel("windowNumber"));
+            const mine=evwin==number;
+            if(!mine && evwin!=0){continue;}
+            const flags=Ptr.CallI64(mac_msg(),ev,mac_sel("modifierFlags"));
+            self.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
+            // Mouse events: down=1 up=2 rightDown=3 rightUp=4 moved=5 dragged=6/7 otherDown=25 otherUp=26 wheel=22
+            if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7 || kind==25 || kind==26){
+                if(!mac_event_coords(self,ev)){continue;}
+                var code:int64=512;
+                if(kind==1){code=513;} else if(kind==2){code=514;}
+                else if(kind==3){code=516;} else if(kind==4){code=517;}
+                else if(kind==25){code=519;} else if(kind==26){code=520;}
+                if(self.track_hover && !self.drag_samples && kind==5){
+                    self.hover=true;self.hover_x=self.x;self.hover_y=self.y;
+                }
+                if(kind==5 && !self.drag_samples && !self.track_hover){continue;}
+                if(kind==2 || kind==4 || kind==26){self.captured=false;}
+                self.code=code;
+                if(self.drag_samples && (kind==6 || kind==2)){break;}
+                if(kind==1 || kind==3 || kind==25 || kind==2 || kind==4 || kind==26){break;}
+                continue;
+            }
+            if(kind==22){
+                mac_event_coords(self,ev);
+                var dy=Ptr.CallF64(mac_msg(),ev,mac_sel("scrollingDeltaY"));
+                if(dy==0.0){dy=Ptr.CallF64(mac_msg(),ev,mac_sel("deltaY"));}
+                var steps=Math.Round(dy) as int64;
+                if(steps==0 && dy!=0.0){
+                    if(dy>0.0){steps=1;}else{steps=-1;}
+                }
+                self.wheel_remainder+=steps*120;
+                self.wheel=self.wheel_remainder/120;
+                self.wheel_remainder-=self.wheel*120;
+                if(self.wheel!=0){self.code=522;break;}
+                continue;
+            }
+            if(kind==10 || kind==11){ // keyDown / keyUp
+                const kc=Ptr.CallI64(mac_msg(),ev,mac_sel("keyCode"));
+                const vk=mac_keycode(kc);
+                const chars=mac_utf8_ptr(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")));
+                if(kind==10){
+                    self.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
+                    const shift=mac_mod_down(flags,131072);
+                    const alt=mac_mod_down(flags,524288);
+                    if((vk==121 || vk==93) && shift && !alt){
+                        self.ctrl=false;self.code=vk;
+                        if(vk==121){self.context_f10=true;}else{self.context_apps=true;}
+                        break;
+                    }
+                    if(letter>=65 && letter<=90 && vk==letter && shift && alt && !mac_mod_down(flags,262144)){
+                        self.ctrl=false;self.code=vk;break;
+                    }
+                    if(!Ptr.IsNull(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")))){
+                        // printable text (skip control characters except Enter/Tab handled as keys)
+                        if(chars!=""){
+                            const bs=chars.AsBytes();
+                            const code=bs.Get(0) as int64;
+                            if(code>=32){self.input=chars;}
+                        }
+                    }
+                    if(vk!=0){self.code=vk;break;}
+                }
+                continue;
+            }
+            if(kind==12){ // flagsChanged: track ctrl/shift/alt state; no key code
+                continue;
+            }
+            // Ignore app/system events we do not route.
+        }
+        if(self.context_f10 && !mac_mod_down(mac_modifier_flags(),131072)){self.context_f10=false;}
+        if(self.context_apps && !mac_mod_down(mac_modifier_flags(),524288)){self.context_apps=false;}
+        mac_pool_pop(pool);
+    }
+
+    fn LinuxTypeface(family:string)->bool{
+        const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+        if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
+        const next=linux_make_font(self,family);
+        if(Ptr.IsNull(next)){return false;}
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(xft("XftFontClose"),self.dc,self.font);}
+        self.font=next;
+        self.font_file=linux_font_path(family);
+        self.typeface=family;
+        self.changed=true;
+        return true;
+    }
+
+    fn MacTypeface(family:string)->bool{
+        if(family==self.typeface){return true;}
+        const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+        if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
+        const pool=mac_pool_push();
+        const next=mac_make_font(family,15.0);
+        if(Ptr.IsNull(next)){
+            mac_pool_pop(pool);
+            return false;
+        }
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(mac_corefoundation("CFRelease"),self.font);}
+        self.font=next;
+        self.font_file=mac_font_path(family);
+        self.typeface=family;
+        self.changed=true;
+        mac_pool_pop(pool);
+        return true;
+    }
+
+    fn Typeface(family:string)->bool{
+        if(metal.valid(self.surface)){
+            return self.surface_typeface(family);
+        }
+        if(family==self.typeface){return true;}
+        if(is_mac()){return mac_typeface(self,family);}
+        if(is_linux()){return linux_typeface(self,family);}
+        const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
+        if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
+        var file="";
+        var face=family;
+        if(family=="System"){face="Microsoft YaHei UI";}
+        else{
+            const folder=font_dir();
+            if(folder==""){return false;}
+            file=folder+family.Replace(" ","")+"-Regular.ttf";
+            if(strict){
+                file=folder+"NotoSansSC-Regular.ttf";
+                if(family=="BlackEngine Serif"){file=folder+"NotoSerifSC-Regular.ttf";}
+            }
+            const p=wide(file);
+            const att=Ptr.CallI32(k("GetFileAttributesW"),p);
+            const ok=att>=0 && att/1024%2==0 && Ptr.CallI32(g("AddFontResourceExW"),p,16,0)>0;
+            Ptr.Free(p);
+            if(!ok){return false;}
+        }
+        const name=wide(face);
+        var clip_flags:int64=0;
+        if(strict){clip_flags=64;}
+        var height:int64=-16;
+        if(strict){
+            height=-14;
+            if(Ptr.CallI32(u("IsZoomed"),self.hwnd)!=0 && Ptr.CallI32(u("GetDpiForWindow"),self.hwnd)>=144){height=-16;}
+        }
+        const next=Ptr.CallPtr(g("CreateFontW"),height,0,0,0,400,0,0,0,1,0,clip_flags,4,0,name);
+        Ptr.Free(name);
+        if(Ptr.IsNull(next)){unload(file);return false;}
+        const old=Ptr.CallPtr(g("SelectObject"),self.text_dc,next);
+        if(Ptr.IsNull(old)){Ptr.CallI32(g("DeleteObject"),next);unload(file);return false;}
+        if(strict){
+            const data=Ptr.Alloc(256);
+            const matched=Ptr.CallI32(g("GetTextFaceW"),self.text_dc,120,data)>0 && utf8(data)==family;
+            const read=Ptr.CallI32(g("GetFontData"),self.text_dc,0x64616568,8,data,4);
+            const value=Ptr.LoadU8(data)*16777216+Ptr.LoadU8(Ptr.Add(data,1))*65536+Ptr.LoadU8(Ptr.Add(data,2))*256+Ptr.LoadU8(Ptr.Add(data,3));
+            Ptr.Free(data);
+            var expected:int64=659678452;
+            if(family=="BlackEngine Serif"){expected=1951501217;}
+            if(!matched || read!=4 || value!=expected){
+                Ptr.CallPtr(g("SelectObject"),self.text_dc,old);
+                Ptr.CallI32(g("DeleteObject"),next);unload(file);return false;
+            }
+        }
+        Ptr.CallI32(g("DeleteObject"),self.font);
+        unload(self.font_file);
+        self.font=next;self.font_file=file;self.typeface=family;self.changed=true;
+        return true;
+    }
+
+    fn CapturePointer()->bool{
+        if(self.closed){return false;}
+        if(is_mac()){self.captured=true;self.drag_samples=true;return true;}
+        if(is_linux()){return linux_capture_pointer(self);}
+        Ptr.CallPtr(u("SetCapture"),self.hwnd);
+        self.drag_samples=has_capture(self);
+        return self.drag_samples;
+    }
+
+    fn Flush(){
+        if(native_surface(self)){return;}
+        bind_view(self);
+        if(self.vertices==0){return;}
+        Ptr.CallVoid(gl("glPushClientAttrib"),2);
+        Ptr.CallVoid(gl("glEnableClientState"),32884);
+        Ptr.CallVoid(gl("glEnableClientState"),32886);
+        Ptr.CallVoid(gl("glVertexPointer"),2,5124,12,self.stream);
+        Ptr.CallVoid(gl("glColorPointer"),4,5121,12,Ptr.Add(self.stream,8));
+        Ptr.CallVoid(gl("glDrawArrays"),self.topology,0,self.vertices);
+        Ptr.CallVoid(gl("glPopClientAttrib"));
+        // A color array leaves GL_CURRENT_COLOR unspecified. Match immediate
+        // mode so a subsequent shader or sprite pass saves the actual tail color.
+        Ptr.CallVoid(gl("glColor4ubv"),Ptr.Add(self.stream,self.vertices*12-4));
+        self.vertices=0;self.topology=0;self.batches+=1;
+    }
+
+    fn ReleasePointer(){
+        if(is_mac()){self.captured=false;self.drag_samples=false;return;}
+        if(is_linux()){linux_release_pointer(self);return;}
+        if(has_capture(self)){Ptr.CallI32(u("ReleaseCapture"));}
+        self.drag_samples=false;
+    }
+
+    fn LinuxCapturePointer()->bool{
+        if(self.closed){return false;}
+        const ok=Ptr.CallI32(x11("XGrabPointer"),self.dc,linux_xwin(self),1,76,1,1,0,0,0);
+        if(ok==0){self.captured=true;self.drag_samples=true;}
+        return ok==0;
+    }
+
+    fn LinuxReleasePointer(){
+        if(self.captured){Ptr.CallI32(x11("XUngrabPointer"),self.dc,0);}
+        self.captured=false;
+        self.drag_samples=false;
+    }
+
+    fn MacEventCoords(ev:ptr)->bool{
+        const buf=Ptr.Alloc(32);
+        if(!mac_invoke_point(ev,mac_sel("locationInWindow"),false,0.0,0.0,buf)){
+            Ptr.Free(buf);return false;
+        }
+        const lx=Ptr.LoadF64(buf);
+        const ly=Ptr.LoadF64(Ptr.Add(buf,8));
+        Ptr.Free(buf);
+        const x=Math.Floor(lx) as int64;
+        const y=Math.Floor((self.height as float64)-ly) as int64;
+        self.x=x;self.y=y;
+        return true;
+    }
+
+    fn MacResizeCursor(hint:int64){
+        const pool=mac_pool_push();
+        var name="arrowCursor";
+        var valid=true;
+        if(hint==1){name="resizeLeftRightCursor";}
+        else if(hint==2){name="resizeUpDownCursor";}
+        else{valid=false;}
+        const cursor=Ptr.CallPtr(mac_msg(),mac_class("NSCursor"),mac_sel(name));
+        if(!Ptr.IsNull(cursor)){
+            Ptr.CallVoid(mac_msg(),cursor,mac_sel("set"));
+            if(valid){self.resize_cursor=cursor;}else{self.resize_cursor=Ptr.Null();}
+        }
+        mac_pool_pop(pool);
+    }
+
+    fn Reserve(mode:int64,n:int64)->ptr{
+        if(Ptr.IsNull(self.rc)){fail("draw after window shutdown");}
+        if(self.vertices>0 && (self.topology!=mode || self.vertices+n>4096)){flush(self);}
+        const p=Ptr.Add(self.stream,self.vertices*12);
+        self.topology=mode;self.vertices+=n;
+        return p;
+    }
+
+    fn ResizeCursor(hint:int64){
+        if(is_mac()){mac_resize_cursor(self,hint);return;}
+        if(is_linux()){linux_resize_cursor(self,hint);return;}
+        var id:int64=32512;
+        if(hint==1){id=32644;}
+        else if(hint==2){id=32645;}
+        else{
+            const prior=self.resize_cursor;
+            self.resize_cursor=Ptr.Null();
+            if(Ptr.IsNull(prior) || Ptr.CallPtr(u("GetCursor"))!=prior){return;}
+        }
+        const cursor=Ptr.CallPtr(u("LoadCursorW"),0,id);
+        if(Ptr.IsNull(cursor)){return;}
+        Ptr.CallPtr(u("SetCursor"),cursor);
+        if(hint!=0){self.resize_cursor=cursor;}
+    }
+
+    fn BeginFrame(){
+        self.glass.Reset();
+        if(native_surface(self)){
+            self.begin_surface();return;
+        }
+        bind_view(self);
+        AssertEq(self.vertices,0);
+        self.batches=0;
+        const m=self.matrix;
+        Ptr.StoreF64(m,2.0/(self.width as float64));
+        Ptr.StoreF64(Ptr.Add(m,40),-2.0/(self.height as float64));
+        Ptr.StoreF64(Ptr.Add(m,80),1.0);
+        Ptr.StoreF64(Ptr.Add(m,96),-1.0);
+        Ptr.StoreF64(Ptr.Add(m,104),1.0);
+        Ptr.StoreF64(Ptr.Add(m,120),1.0);
+        Ptr.CallVoid(gl("glViewport"),0,0,self.width,self.height);
+        Ptr.CallVoid(gl("glLoadMatrixd"),m);
+        Ptr.CallVoid(gl("glClear"),16640);
+    }
+
+    fn LinuxLabel(s:string,w:int64,fg:int64,bg:int64)->Image{
+        flush(self);
+        const dpy=self.dc;
+        const h:int64=24;
+        if(Ptr.IsNull(self.font)){self.font=linux_make_font(self,self.typeface);}
+        if(Ptr.IsNull(self.font)){fail("Glyph font unavailable");}
+        if(w<=0){return empty();}
+        const visual=linux_visual(self);
+        const cmap=linux_colormap(self);
+        const depth=linux_depth(self);
+        const pix=Ptr.CallI64(x11("XCreatePixmap"),dpy,linux_xwin(self),w,h,depth);
+        if(pix==0){fail("Glyph texture allocation failed");}
+        const draw=Ptr.CallPtr(xft("XftDrawCreate"),dpy,pix,visual,cmap);
+        const rcell=Ptr.Alloc(8);
+        const fgcol=Ptr.Alloc(32);
+        const bgcol=Ptr.Alloc(32);
+        Ptr.StoreI64(fgcol,0);Ptr.StoreI64(Ptr.Add(fgcol,8),0);Ptr.StoreI64(Ptr.Add(fgcol,16),0);Ptr.StoreI64(Ptr.Add(fgcol,24),0);
+        Ptr.StoreI64(bgcol,0);Ptr.StoreI64(Ptr.Add(bgcol,8),0);Ptr.StoreI64(Ptr.Add(bgcol,16),0);Ptr.StoreI64(Ptr.Add(bgcol,24),0);
+        linux_color_cell(rcell,fg);
+        Ptr.CallI32(xft("XftColorAllocValue"),dpy,visual,cmap,rcell,fgcol);
+        linux_color_cell(rcell,bg);
+        Ptr.CallI32(xft("XftColorAllocValue"),dpy,visual,cmap,rcell,bgcol);
+        Ptr.CallVoid(xft("XftDrawRect"),draw,bgcol,0,0,w,h);
+        var text=s;
+        if(w>12 && linux_text_width(dpy,self.font,s)>w-8){
+            text="…";
+            var n=s.Len()-1;
+            while(n>=1){
+                const cand=s.Substr(0,n)+"…";
+                if(linux_text_width(dpy,self.font,cand)<=w-8){text=cand;break;}
+                n-=1;
+            }
+        }
+        const asc=Ptr.LoadI32(self.font) as int64;
+        const desc=Ptr.LoadI32(Ptr.Add(self.font,4)) as int64;
+        const baseline=(h+asc-desc)/2;
+        const c=Ptr.ToCstr(text);
+        const nbytes=text.AsBytes().Len() as int32;
+        Ptr.CallVoid(xft("XftDrawStringUtf8"),draw,fgcol,self.font,4,baseline as int32,c,nbytes);
+        Ptr.Free(c);
+        Ptr.CallI32(x11("XFlush"),dpy);
+        const image=Ptr.CallPtr(x11("XGetImage"),dpy,pix,0,0,w,h,-1,2);
+        const buf=Ptr.Alloc(w*h*4+4);
+        if(!Ptr.IsNull(image)){
+            const data=Ptr.LoadPtr(Ptr.Add(image,16));
+            const bpl=Ptr.LoadI32(Ptr.Add(image,44)) as int64;
+            const bpp=Ptr.LoadI32(Ptr.Add(image,48)) as int64;
+            const rm=linux_rmask(self);const gm=linux_gmask(self);const bm=linux_bmask(self);
+            var y:int64=0;
+            while(y<h){
+                var x:int64=0;
+                while(x<w){
+                    var px:int64=0;
+                    if(bpp==32){px=Ptr.LoadI32(Ptr.Add(data,y*bpl+x*4)) as int64;}
+                    else if(bpp==24){const p=Ptr.Add(data,y*bpl+x*3);px=(Ptr.LoadU8(p) as int64)+(Ptr.LoadU8(Ptr.Add(p,1)) as int64)*256+(Ptr.LoadU8(Ptr.Add(p,2)) as int64)*65536;}
+                    const r=linux_mask_value(px,rm);
+                    const gc=linux_mask_value(px,gm);
+                    const b=linux_mask_value(px,bm);
+                    Ptr.StoreI32(Ptr.Add(buf,(y*w+x)*4),r+gc*256+b*65536-16777216);
+                    x+=1;
+                }
+                y+=1;
+            }
+            const destroy=Ptr.LoadPtr(Ptr.Add(image,96));
+            if(!Ptr.IsNull(destroy)){Ptr.CallI32(destroy,image);}
+        }
+        const img=upload(buf,w,h);
+        Ptr.Free(buf);
+        Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,fgcol);
+        Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,bgcol);
+        Ptr.Free(rcell);Ptr.Free(fgcol);Ptr.Free(bgcol);
+        Ptr.CallVoid(xft("XftDrawDestroy"),draw);
+        Ptr.CallI32(x11("XFreePixmap"),dpy,pix);
+        return img;
+    }
+
+    fn LinuxMoveWindow(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(self.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
+        Ptr.CallI32(x11("XMoveResizeWindow"),self.dc,linux_xwin(self),x,y,w,h);
+        Ptr.CallI32(x11("XFlush"),self.dc);
+        self.changed=true;
+        return true;
+    }
+
+    fn MacLabel(s:string,w:int64,fg:int64,bg:int64)->Image{
+        flush(self);
+        const pool=mac_pool_push();
+        const h:int64=24;
+        const stride=w*4;
+        const buf=Ptr.Alloc(w*h*4+4);
+        const cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
+        const ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,stride,cs,1);
+        if(Ptr.IsNull(ctx)){fail("Glyph texture allocation failed");}
+        var font=self.font;
+        if(Ptr.IsNull(font)){font=mac_make_font(self.typeface,15.0);self.font=font;}
+        const cstr=Ptr.ToCstr(s);
+        const cfstr=Ptr.CallPtr(mac_corefoundation("CFStringCreateWithCString"),0,cstr,134217984);
+        Ptr.Free(cstr);
+        const key=Ptr.LoadPtr(mac_coretext("kCTFontAttributeName"));
+        const keys=Ptr.Alloc(8);Ptr.StorePtr(keys,key);
+        const vals=Ptr.Alloc(8);Ptr.StorePtr(vals,font);
+        const attrs=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,keys,vals,1,0,0);
+        Ptr.Free(keys);Ptr.Free(vals);
+        const astr=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,cfstr,attrs);
+        const line=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),astr);
+        const ascp=Ptr.Alloc(8);const descp=Ptr.Alloc(8);
+        const tw=Ptr.CallF64(mac_coretext("CTLineGetTypographicBounds"),line,ascp,descp,0);
+        const asc=Ptr.LoadF64(ascp);const desc=Ptr.LoadF64(descp);
+        Ptr.Free(ascp);Ptr.Free(descp);
+        // Truncate with an ellipsis token when the line exceeds the texture width.
+        var drawLine=line;
+        var tempToken=Ptr.Null();
+        var tempTrunc=Ptr.Null();
+        if(tw>(w as float64)-8.0 && w>12){
+            const dot=mac_str("…");
+            const k2=Ptr.Alloc(8);Ptr.StorePtr(k2,key);
+            const v2=Ptr.Alloc(8);Ptr.StorePtr(v2,font);
+            const d2=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,k2,v2,1,0,0);
+            const a2=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,dot,d2);
+            const tl=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),a2);
+            const tr=Ptr.CallPtr(mac_coretext("CTLineCreateTruncatedLine"),line,(w as float64)-8.0,2,tl);
+            if(!Ptr.IsNull(tr)){tempTrunc=tr;tempToken=tl;drawLine=tr;}
+            Ptr.Free(k2);Ptr.Free(v2);
+            Ptr.CallVoid(mac_corefoundation("CFRelease"),d2);
+            Ptr.CallVoid(mac_corefoundation("CFRelease"),a2);
+        }
+        const baseline=((h as float64)-asc+desc)/2.0;
+        Ptr.CallVoid(mac_coregraphics("CGContextSetTextPosition"),ctx,4.0,baseline);
+        Ptr.CallVoid(mac_coregraphics("CGContextClipToRect"),ctx,0.0,0.0,w as float64,h as float64);
+        Ptr.CallVoid(mac_coretext("CTLineDraw"),drawLine,ctx);
+        // CoreText rendered coverage in the alpha channel. Compose fg/bg colors.
+        const fr=fg/65536;const fgc=fg/256%256;const fb=fg%256;
+        const br=bg/65536;const bgc=bg/256%256;const bb=bg%256;
+        var i:int64=0;
+        const count=w*h;
+        while(i<count){
+            const p=Ptr.Add(buf,i*4);
+            const a=Ptr.LoadU8(Ptr.Add(p,3));
+            var r=br;var gc=bgc;var b=bb;
+            if(a>0){
+                r=(fr*a+br*(255-a))/255;
+                gc=(fgc*a+bgc*(255-a))/255;
+                b=(fb*a+bb*(255-a))/255;
+            }
+            Ptr.StoreI32(p,r+gc*256+b*65536+0xff000000);
+            i+=1;
+        }
+        const img=upload(buf,w,h);
+        Ptr.CallVoid(mac_coretext("CGContextRelease"),ctx);
+        Ptr.CallVoid(mac_coregraphics("CGColorSpaceRelease"),cs);
+        Ptr.CallVoid(mac_corefoundation("CFRelease"),line);
+        if(!Ptr.IsNull(tempTrunc)){Ptr.CallVoid(mac_corefoundation("CFRelease"),tempTrunc);}
+        if(!Ptr.IsNull(tempToken)){Ptr.CallVoid(mac_corefoundation("CFRelease"),tempToken);}
+        Ptr.CallVoid(mac_corefoundation("CFRelease"),astr);
+        Ptr.CallVoid(mac_corefoundation("CFRelease"),attrs);
+        Ptr.CallVoid(mac_corefoundation("CFRelease"),cfstr);
+        Ptr.Free(buf);
+        mac_pool_pop(pool);
+        return img;
+    }
+
+    fn MacMoveWindow(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(self.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
+        const pool=mac_pool_push();
+        const sh=mac_screen_height();
+        const yb=sh-(y as float64)-(h as float64);
+        Ptr.CallVoid(mac_msg(),self.hwnd,mac_sel("setFrame:display:"),x as float64,yb,w as float64,h as float64,1);
+        mac_pool_pop(pool);
+        self.changed=true;
+        return true;
+    }
+
+    fn MoveWindow(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(is_mac()){return mac_move_window(self,x,y,w,h);}
+        if(is_linux()){return linux_move_window(self,x,y,w,h);}
+        if(self.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
+        if(Ptr.CallI32(u("SetWindowPos"),self.hwnd,0,x,y,w,h,20)==0){return false;}
+        self.changed=true;return true;
+    }
+
+    fn Present(){
+        if(native_surface(self)){
+            self.present_surface();return;
+        }
+        flush(self);
+        const status=Ptr.CallI32(gl("glGetError"));
+        if(status!=0){fail("GL error "+ToString(status));}
+        if(is_mac()){
+            Ptr.CallVoid(mac_msg(),self.rc,mac_sel("flushBuffer"));
+        }else if(is_linux()){
+            Ptr.CallVoid(gl("glXSwapBuffers"),self.dc,linux_xwin(self));
+        }else{
+            if(Ptr.CallI32(g("SwapBuffers"),self.dc)==0){fail("SwapBuffers failed");}
+        }
+        self.changed=false;
+    }
+
+    fn RegionsBegin(img:Image,point:bool){
+        AssertEq(self.region_id,0);
+        if(img.id==0){return;}
+        if(!owns(self,img)){fail("Region texture belongs to another window");}
+        if(native_surface(self)){self.region_selection(img.id,point);return;}
+        flush(self);
+        self.region_id=img.id;
+        Ptr.CallVoid(gl("glPushAttrib"),0x46001); // texture, enable, color buffer, current
+        Ptr.CallVoid(gl("glEnable"),3553);
+        Ptr.CallVoid(gl("glEnable"),3042);
+        Ptr.CallVoid(gl("glDisable"),2929);
+        Ptr.CallVoid(gl("glBlendFunc"),770,771);
+        Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
+        Ptr.CallVoid(gl("glPushAttrib"),0x40000);
+        var mode:int64=9729;
+        if(point){mode=9728;}
+        Ptr.CallVoid(gl("glTexParameteri"),3553,10241,mode);
+        Ptr.CallVoid(gl("glTexParameteri"),3553,10240,mode);
+        Ptr.CallVoid(gl("glTexParameteri"),3553,10242,33071);
+        Ptr.CallVoid(gl("glTexParameteri"),3553,10243,33071);
+        Ptr.CallVoid(self.begin,4);
+    }
+
+    fn RegionsEnd(){
+        if(native_surface(self)){self.region_selection(0,false);return;}
+        if(self.region_id==0){return;}
+        Ptr.CallVoid(self.end);
+        Ptr.CallVoid(gl("glPopAttrib"));
+        Ptr.CallVoid(gl("glPopAttrib"));
+        self.region_id=0;
+    }
+
+    fn LinuxClose(){
+        if(Ptr.IsNull(self.rc)){return;}
+        self.captured=false;
+        const dpy=self.dc;
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(xft("XftFontClose"),dpy,self.font);}
+        if(!Ptr.IsNull(self.resize_cursor)){
+            const old=Ptr.LoadI64(self.resize_cursor);
+            if(old!=0 && !Ptr.IsNull(dpy)){Ptr.CallI32(x11("XFreeCursor"),dpy,old);}
+        }
+        if(Ptr.CallPtr(gl("glXGetCurrentContext"))==self.rc){Ptr.CallI32(gl("glXMakeCurrent"),dpy,0,0);}
+        Ptr.CallVoid(gl("glXDestroyContext"),dpy,self.rc);
+        if(!Ptr.IsNull(self.msg)){
+            const xwin=Ptr.LoadI64(self.msg);
+            const cmap=Ptr.LoadI64(Ptr.Add(self.msg,16));
+            if(!Ptr.IsNull(dpy)){
+                if(xwin!=0){Ptr.CallI32(x11("XDestroyWindow"),dpy,xwin);}
+                if(cmap!=0){Ptr.CallI32(x11("XFreeColormap"),dpy,cmap);}
+                Ptr.CallI32(x11("XCloseDisplay"),dpy);
+            }
+            Ptr.Free(self.msg);
+        }
+        if(!Ptr.IsNull(self.rect)){Ptr.Free(self.rect);}
+        if(!Ptr.IsNull(self.matrix)){Ptr.Free(self.matrix);}
+        if(!Ptr.IsNull(self.stream)){Ptr.Free(self.stream);}
+        if(!Ptr.IsNull(self.resize_cursor)){Ptr.Free(self.resize_cursor);}
+        self.closed=true;self.rc=Ptr.Null();self.hwnd=Ptr.Null();self.dc=Ptr.Null();self.msg=Ptr.Null();self.font=Ptr.Null();
+    }
+
+    fn MacClose(){
+        if(Ptr.IsNull(self.rc)){return;}
+        self.captured=false;
+        const pool=mac_pool_push();
+        if(!Ptr.IsNull(self.font)){Ptr.CallVoid(mac_corefoundation("CFRelease"),self.font);}
+        if(mac_context_current()==self.rc){
+            Ptr.CallVoid(mac_msg(),mac_class("NSOpenGLContext"),mac_sel("clearCurrentContext"));
+        }
+        // Deliberately do not switch windows (terminal/shell) back.
+        if(!Ptr.IsNull(self.hwnd)){
+            Ptr.CallVoid(mac_msg(),self.hwnd,mac_sel("orderOut:"),0);
+            Ptr.CallVoid(mac_msg(),self.hwnd,mac_sel("close"));
+        }
+        Ptr.Free(self.rect);Ptr.Free(self.matrix);Ptr.Free(self.msg);Ptr.Free(self.stream);
+        mac_pool_pop(pool);
+        self.closed=true;self.rc=Ptr.Null();self.hwnd=Ptr.Null();self.dc=Ptr.Null();self.view=Ptr.Null();
+    }
+
+    fn Close(){
+        if(!native_surface(self)){self.glass.Dispose(!Ptr.IsNull(self.rc) && activate(self));}
+        if(native_surface(self)){
+            self.close_surface();return;
+        }
+        if(is_mac()){mac_close(self);return;}
+        if(is_linux()){linux_close(self);return;}
+        if(Ptr.IsNull(self.rc)){return;}
+        release_pointer(self);
+        Ptr.CallVoid(Ptr.Resolve("gdiplus.dll","GdiplusShutdown"),Ptr.LoadI64(self.token));
+        Ptr.CallI32(g("DeleteDC"),self.text_dc);
+        Ptr.CallI32(g("DeleteObject"),self.font);
+        unload(self.font_file);
+        if(Ptr.CallPtr(self.current)==self.rc){Ptr.CallI32(gl("wglMakeCurrent"),0,0);}
+        if(Ptr.CallI32(gl("wglDeleteContext"),self.rc)==0){fail("WGL context release failed");}
+        Ptr.CallI32(u("ReleaseDC"),self.hwnd,self.dc);
+        Ptr.CallI32(u("DestroyWindow"),self.hwnd);
+        Ptr.Free(self.token);
+        Ptr.Free(self.rect);
+        Ptr.Free(self.matrix);
+        Ptr.Free(self.msg);
+        Ptr.Free(self.stream);
+        self.closed=true;self.rc=Ptr.Null();self.hwnd=Ptr.Null();self.dc=Ptr.Null();
+    }
 }
 
 pub fn open(title:string,w:int64,h:int64)->Host {return open_mode(title,w,h,false);}
@@ -304,13 +1151,7 @@ pub fn activate(win:Host)->bool{
 fn bind_view(win:Host){
     if(!activate(win)){fail("WGL window context unavailable");}
 }
-pub fn move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(is_mac()){return mac_move_window(win,x,y,w,h);}
-    if(is_linux()){return linux_move_window(win,x,y,w,h);}
-    if(win.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
-    if(Ptr.CallI32(u("SetWindowPos"),win.hwnd,0,x,y,w,h,20)==0){return false;}
-    win.changed=true;return true;
-}
+pub fn move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{return win.MoveWindow(x,y,w,h);}
 pub fn has_capture(win:Host)->bool{
     if(is_mac()){return !win.closed && win.captured;}
     if(is_linux()){return !win.closed && win.captured;}
@@ -334,20 +1175,8 @@ pub fn pointer_focused(win:Host)->bool{
     }
     return Ptr.CallPtr(u("GetForegroundWindow"))==win.hwnd;
 }
-pub fn capture_pointer(win:Host)->bool{
-    if(win.closed){return false;}
-    if(is_mac()){win.captured=true;win.drag_samples=true;return true;}
-    if(is_linux()){return linux_capture_pointer(win);}
-    Ptr.CallPtr(u("SetCapture"),win.hwnd);
-    win.drag_samples=has_capture(win);
-    return win.drag_samples;
-}
-pub fn release_pointer(win:Host){
-    if(is_mac()){win.captured=false;win.drag_samples=false;return;}
-    if(is_linux()){linux_release_pointer(win);return;}
-    if(has_capture(win)){Ptr.CallI32(u("ReleaseCapture"));}
-    win.drag_samples=false;
-}
+pub fn capture_pointer(win:Host)->bool{return win.CapturePointer();}
+pub fn release_pointer(win:Host){win.ReleasePointer();}
 pub fn screen_point(win:Host,x:int64,y:int64)->bool{
     if(is_mac()){return mac_screen_point(win,x,y);}
     if(is_linux()){return linux_screen_point(win,x,y);}
@@ -365,30 +1194,7 @@ pub fn over_window(win:Host,sx:int64,sy:int64)->bool{
     if(top!=win.hwnd && Ptr.CallI32(u("IsChild"),win.hwnd,top)==0){return false;}
     return Ptr.CallI32(u("ScreenToClient"),win.hwnd,p)!=0;
 }
-pub fn close(host:Host) {
-    if(!native_surface(host)){host.glass.Dispose(!Ptr.IsNull(host.rc) && activate(host));}
-    if(native_surface(host)){
-        host.close_surface();return;
-    }
-    if(is_mac()){mac_close(host);return;}
-    if(is_linux()){linux_close(host);return;}
-    if(Ptr.IsNull(host.rc)){return;}
-    release_pointer(host);
-    Ptr.CallVoid(Ptr.Resolve("gdiplus.dll","GdiplusShutdown"),Ptr.LoadI64(host.token));
-    Ptr.CallI32(g("DeleteDC"),host.text_dc);
-    Ptr.CallI32(g("DeleteObject"),host.font);
-    unload(host.font_file);
-    if(Ptr.CallPtr(host.current)==host.rc){Ptr.CallI32(gl("wglMakeCurrent"),0,0);}
-    if(Ptr.CallI32(gl("wglDeleteContext"),host.rc)==0){fail("WGL context release failed");}
-    Ptr.CallI32(u("ReleaseDC"),host.hwnd,host.dc);
-    Ptr.CallI32(u("DestroyWindow"),host.hwnd);
-    Ptr.Free(host.token);
-    Ptr.Free(host.rect);
-    Ptr.Free(host.matrix);
-    Ptr.Free(host.msg);
-    Ptr.Free(host.stream);
-    host.closed=true;host.rc=Ptr.Null();host.hwnd=Ptr.Null();host.dc=Ptr.Null();
-}
+pub fn close(host:Host){host.Close();}
 
 fn signed_word(msg:ptr,offset:int64)->int64{
     const word=Ptr.LoadU8(Ptr.Add(msg,offset))+256*Ptr.LoadU8(Ptr.Add(msg,offset+1));
@@ -397,22 +1203,7 @@ fn signed_word(msg:ptr,offset:int64)->int64{
 }
 // LoadCursorW with a null instance returns shared system handles. Restore
 // the class arrow only if our own resize hint is still the current cursor.
-pub fn resize_cursor(win:Host,hint:int64){
-    if(is_mac()){mac_resize_cursor(win,hint);return;}
-    if(is_linux()){linux_resize_cursor(win,hint);return;}
-    var id:int64=32512;
-    if(hint==1){id=32644;}
-    else if(hint==2){id=32645;}
-    else{
-        const prior=win.resize_cursor;
-        win.resize_cursor=Ptr.Null();
-        if(Ptr.IsNull(prior) || Ptr.CallPtr(u("GetCursor"))!=prior){return;}
-    }
-    const cursor=Ptr.CallPtr(u("LoadCursorW"),0,id);
-    if(Ptr.IsNull(cursor)){return;}
-    Ptr.CallPtr(u("SetCursor"),cursor);
-    if(hint!=0){win.resize_cursor=cursor;}
-}
+pub fn resize_cursor(win:Host,hint:int64){win.ResizeCursor(hint);}
 pub fn poll(win:Host) {
     poll_shift_alt(win,0);
 }
@@ -420,174 +1211,10 @@ fn down(key:int64)->bool{
     const state=Ptr.CallI32(u("GetKeyState"),key);
     return state<0 || state%65536>=32768;
 }
-pub fn poll_shift_alt(win:Host,letter:int64) {
-    if(is_mac()){mac_poll(win,letter);return;}
-    if(is_linux()){linux_poll(win,letter);return;}
-    win.code=0;
-    win.hover=false;
-    win.wheel=0;
-    win.input="";
-    const msg=win.msg;
-    const peek=u("PeekMessageW");
-    const shortcuts=letter>=65 && letter<=90;
-    var moves:int32=0;
-    if(win.closed || Ptr.CallI32(u("IsWindow"),win.hwnd)==0){win.closed=true;return;}
-    while(Ptr.CallI32(peek,msg,win.hwnd,0,0,1)!=0){
-        const kind=Ptr.LoadI32(Ptr.Add(msg,8));
-        const wp=Ptr.LoadI32(Ptr.Add(msg,16));
-        if(kind==32800 && wp>=0 && wp<=2 && Ptr.CallI32(u("IsChild"),win.hwnd,Ptr.LoadPtr(Ptr.Add(msg,24)))!=0){win.code=32800+wp;break;}
-        if(kind==18 || (kind==16 && Ptr.LoadPtr(msg)==win.hwnd)){win.closed=true;return;}
-        if(kind==16){
-            Ptr.CallI64(u("DispatchMessageW"),msg);
-            continue;
-        }
-        if(kind==15 || kind==5 || kind==7){win.changed=true;}
-        if(kind==8 || kind==31){
-            win.wheel_remainder=0;
-            if(Ptr.LoadPtr(msg)==win.hwnd && has_capture(win)){release_pointer(win);}
-        }
-        // Fold idle motion into one hover sample without consuming the
-        // message, touching input coordinates, or waking a redraw.
-        if(win.track_hover && !win.drag_samples){
-            if(kind==512){
-                win.hover=Ptr.LoadPtr(msg)==win.hwnd;
-                if(win.hover){
-                    win.hover_x=signed_word(msg,24);
-                    win.hover_y=signed_word(msg,26);
-                }
-            }else if(kind==160 || kind==675 || kind==8){win.hover=false;}
-        }
-        if(win.drag_samples && (kind==512 || kind==514) && Ptr.LoadPtr(msg)==win.hwnd){
-            win.x=signed_word(msg,24);
-            win.y=signed_word(msg,26);
-            win.code=kind;
-            // Windows normally coalesces mouse motion. For posted bursts
-            // inspect the next event for this window or its children. An
-            // unrelated thread window cannot indefinitely block coalescing.
-            moves+=1;
-            if(kind==512 && moves<256 && Ptr.CallI32(peek,msg,win.hwnd,0,0,0)!=0 &&
-                Ptr.LoadI32(Ptr.Add(msg,8))==512 && Ptr.LoadPtr(msg)==win.hwnd){continue;}
-            break;
-        }
-        if(kind==513 || kind==522 || kind==516 || kind==517 || kind==519){
-            // MK_CONTROL belongs to the pointer message, independently of
-            // keyboard traffic sent to this or any other window.
-            win.ctrl=Ptr.LoadU8(Ptr.Add(msg,16))/8%2==1;
-            if(kind==522){
-                var delta=Ptr.LoadU8(Ptr.Add(msg,18))+256*Ptr.LoadU8(Ptr.Add(msg,19));
-                if(delta>32767){delta-=65536;}
-                win.wheel_remainder+=delta;
-                win.wheel=win.wheel_remainder/120;
-                win.wheel_remainder-=win.wheel*120;
-                if(win.wheel==0){continue;}
-                var px=Ptr.LoadU8(Ptr.Add(msg,24))+256*Ptr.LoadU8(Ptr.Add(msg,25));
-                var py=Ptr.LoadU8(Ptr.Add(msg,26))+256*Ptr.LoadU8(Ptr.Add(msg,27));
-                if(px>32767){px-=65536;}
-                if(py>32767){py-=65536;}
-                Ptr.StoreI32(win.rect,px);Ptr.StoreI32(Ptr.Add(win.rect,4),py);
-                Ptr.CallI32(u("ScreenToClient"),win.hwnd,win.rect);
-                win.x=Ptr.LoadI32(win.rect);
-                win.y=Ptr.LoadI32(Ptr.Add(win.rect,4));
-            }else{
-                win.x=signed_word(msg,24);
-                win.y=signed_word(msg,26);
-            }
-            win.code=kind;
-            break;
-        }
-        if(kind==258 && wp>=32 && wp<65536){
-            Ptr.StoreI32(win.rect,wp);
-            win.input=utf8(win.rect);
-            win.code=258;
-            break;
-        }
-        // DefWindowProc may enter a native menu on F10 up. Remember the
-        // accepted down, since Shift can be released first. Real F10 can
-        // arrive as WM_SYSKEYDOWN even with the Alt context bit clear.
-        if((wp==121 || wp==93) && (kind==256 || kind==257 || kind==260 || kind==261)){
-            if(Ptr.LoadPtr(msg)==win.hwnd){
-                const held=(wp==121 && win.context_f10) || (wp==93 && win.context_apps);
-                if(kind==257 || kind==261){
-                    if(wp==121){win.context_f10=false;}else{win.context_apps=false;}
-                    if(held){continue;}
-                }else{
-                    const flags=Ptr.LoadU8(Ptr.Add(msg,27));
-                    if(flags/64%2==1){
-                        if(held){continue;}
-                    }else{
-                        const accept=shortcuts && flags/32%2==0 && !down(18) && !down(17) &&
-                            (wp==93 || down(16));
-                        if(wp==121){win.context_f10=accept;}else{win.context_apps=accept;}
-                        if(accept){win.ctrl=false;win.code=wp;break;}
-                    }
-                }
-            }else if(shortcuts){
-                // A child's context key belongs to that child only.
-                Ptr.CallI32(u("TranslateMessage"),msg);
-                Ptr.CallI64(u("DispatchMessageW"),msg);
-                continue;
-            }
-        }
-        // Consume only this window's opted-in chord before TranslateMessage
-        // can generate a stray character. Ignore repeats, not key releases.
-        if((kind==260 || kind==256) && shortcuts && wp==letter &&
-            Ptr.LoadPtr(msg)==win.hwnd && down(16) && down(18) && !down(17)){
-            if(Ptr.LoadU8(Ptr.Add(msg,27))/64%2==1){continue;}
-            win.ctrl=false;win.code=wp;
-            break;
-        }
-        Ptr.CallI32(u("TranslateMessage"),msg);
-        Ptr.CallI64(u("DispatchMessageW"),msg);
-        if(kind==256 || (kind==260 && wp==80)){
-            if(wp==80 && Ptr.LoadU8(Ptr.Add(msg,27))/64%2==1){continue;}
-            win.code=wp;
-            const ctrl=Ptr.CallI32(u("GetKeyState"),17);
-            win.ctrl=ctrl<0 || ctrl%65536>=32768;
-            break;
-        }
-    }
-    if(Ptr.CallI32(u("IsWindow"),win.hwnd)==0){win.closed=true;return;}
-    Ptr.CallI32(u("GetClientRect"),win.hwnd,win.rect);
-    const w=Ptr.LoadI32(Ptr.Add(win.rect,8));
-    const h=Ptr.LoadI32(Ptr.Add(win.rect,12));
-    if(w!=win.width || h!=win.height){win.width=w;win.height=h;win.changed=true;}
-}
+pub fn poll_shift_alt(win:Host,letter:int64){win.PollShiftAlt(letter);}
 
-pub fn begin_frame(win:Host) {
-    win.glass.Reset();
-    if(native_surface(win)){
-        win.begin_surface();return;
-    }
-    bind_view(win);
-    AssertEq(win.vertices,0);
-    win.batches=0;
-    const m=win.matrix;
-    Ptr.StoreF64(m,2.0/(win.width as float64));
-    Ptr.StoreF64(Ptr.Add(m,40),-2.0/(win.height as float64));
-    Ptr.StoreF64(Ptr.Add(m,80),1.0);
-    Ptr.StoreF64(Ptr.Add(m,96),-1.0);
-    Ptr.StoreF64(Ptr.Add(m,104),1.0);
-    Ptr.StoreF64(Ptr.Add(m,120),1.0);
-    Ptr.CallVoid(gl("glViewport"),0,0,win.width,win.height);
-    Ptr.CallVoid(gl("glLoadMatrixd"),m);
-    Ptr.CallVoid(gl("glClear"),16640);
-}
-pub fn present(win:Host) {
-    if(native_surface(win)){
-        win.present_surface();return;
-    }
-    flush(win);
-    const status=Ptr.CallI32(gl("glGetError"));
-    if(status!=0){fail("GL error "+ToString(status));}
-    if(is_mac()){
-        Ptr.CallVoid(mac_msg(),win.rc,mac_sel("flushBuffer"));
-    }else if(is_linux()){
-        Ptr.CallVoid(gl("glXSwapBuffers"),win.dc,linux_xwin(win));
-    }else{
-        if(Ptr.CallI32(g("SwapBuffers"),win.dc)==0){fail("SwapBuffers failed");}
-    }
-    win.changed=false;
-}
+pub fn begin_frame(win:Host){win.BeginFrame();}
+pub fn present(win:Host){win.Present();}
 fn color(win:Host,rgb:int64){
     Ptr.CallVoid(win.color,rgb/65536%256,rgb/256%256,rgb%256);
 }
@@ -598,29 +1225,8 @@ fn projective_tint(win:Host,rgb:int64,alpha:int64){
 }
 // One bounded interleaved stream per window. Never leave a GL primitive
 // open between solid draws, so another window can bind its DC at any time.
-pub fn flush(win:Host){
-    if(native_surface(win)){return;}
-    bind_view(win);
-    if(win.vertices==0){return;}
-    Ptr.CallVoid(gl("glPushClientAttrib"),2);
-    Ptr.CallVoid(gl("glEnableClientState"),32884);
-    Ptr.CallVoid(gl("glEnableClientState"),32886);
-    Ptr.CallVoid(gl("glVertexPointer"),2,5124,12,win.stream);
-    Ptr.CallVoid(gl("glColorPointer"),4,5121,12,Ptr.Add(win.stream,8));
-    Ptr.CallVoid(gl("glDrawArrays"),win.topology,0,win.vertices);
-    Ptr.CallVoid(gl("glPopClientAttrib"));
-    // A color array leaves GL_CURRENT_COLOR unspecified. Match immediate
-    // mode so a subsequent shader or sprite pass saves the actual tail color.
-    Ptr.CallVoid(gl("glColor4ubv"),Ptr.Add(win.stream,win.vertices*12-4));
-    win.vertices=0;win.topology=0;win.batches+=1;
-}
-fn reserve(win:Host,mode:int64,n:int64)->ptr{
-    if(Ptr.IsNull(win.rc)){fail("draw after window shutdown");}
-    if(win.vertices>0 && (win.topology!=mode || win.vertices+n>4096)){flush(win);}
-    const p=Ptr.Add(win.stream,win.vertices*12);
-    win.topology=mode;win.vertices+=n;
-    return p;
-}
+pub fn flush(win:Host){win.Flush();}
+fn reserve(win:Host,mode:int64,n:int64)->ptr{return win.Reserve(mode,n);}
 fn vertex(p:ptr,x:int64,y:int64,rgba:int64){
     Ptr.StoreI32(p,x);Ptr.StoreI32(Ptr.Add(p,4),y);Ptr.StoreI32(Ptr.Add(p,8),rgba);
 }
@@ -669,6 +1275,19 @@ pub class Image {
         else{metal.dispose_image(self.surface);}
         self.id=0;self.owner=Ptr.Null();
     }
+
+    fn Dispose(){
+        if(self.id==0){return;}
+        if(!Ptr.IsNull(self.surface.tex) || !Ptr.IsNull(self.dx_surface.tex)){
+            self.dispose_surface();return;
+        }
+        require_owner(self.owner);
+        const handle=Ptr.Alloc(4);
+        Ptr.StoreI32(handle,self.id);
+        Ptr.CallVoid(gl("glDeleteTextures"),1,handle);
+        Ptr.Free(handle);
+        self.id=0;self.owner=Ptr.Null();
+    }
 }
 pub fn empty()->Image{return new Image{id:0,w:0,h:0,owner:Ptr.Null(),surface:metal.empty_image(),dx_surface:dx.empty_image()};}
 fn texture_id(p:ptr)->int64{
@@ -697,18 +1316,7 @@ pub fn owns(win:Host,img:Image)->bool{
     if(dx.valid(win.dx_surface)){return img.id!=0 && img.owner==win.dx_surface.queue && !Ptr.IsNull(img.dx_surface.tex);}
     return img.id!=0 && !Ptr.IsNull(win.rc) && img.owner==win.rc;
 }
-pub fn dispose(img:Image){
-    if(img.id==0){return;}
-    if(!Ptr.IsNull(img.surface.tex) || !Ptr.IsNull(img.dx_surface.tex)){
-        img.dispose_surface();return;
-    }
-    require_owner(img.owner);
-    const handle=Ptr.Alloc(4);
-    Ptr.StoreI32(handle,img.id);
-    Ptr.CallVoid(gl("glDeleteTextures"),1,handle);
-    Ptr.Free(handle);
-    img.id=0;img.owner=Ptr.Null();
-}
+pub fn dispose(img:Image){img.Dispose();}
 fn upload(bits:ptr,w:int64,h:int64)->Image {
     const rc=context();
     if(Ptr.IsNull(rc)){fail("Texture upload requires a current WGL context");}
@@ -998,28 +1606,7 @@ pub fn end_mesh(){
 // All regions for this image share a single ordered triangle stream.
 // Save caller state, then separately save the selected texture's sampling
 // parameters: the texture bound on entry need not be the one being drawn.
-pub fn regions_begin(win:Host,img:Image,point:bool){
-    AssertEq(win.region_id,0);
-    if(img.id==0){return;}
-    if(!owns(win,img)){fail("Region texture belongs to another window");}
-    if(native_surface(win)){win.region_selection(img.id,point);return;}
-    flush(win);
-    win.region_id=img.id;
-    Ptr.CallVoid(gl("glPushAttrib"),0x46001); // texture, enable, color buffer, current
-    Ptr.CallVoid(gl("glEnable"),3553);
-    Ptr.CallVoid(gl("glEnable"),3042);
-    Ptr.CallVoid(gl("glDisable"),2929);
-    Ptr.CallVoid(gl("glBlendFunc"),770,771);
-    Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
-    Ptr.CallVoid(gl("glPushAttrib"),0x40000);
-    var mode:int64=9729;
-    if(point){mode=9728;}
-    Ptr.CallVoid(gl("glTexParameteri"),3553,10241,mode);
-    Ptr.CallVoid(gl("glTexParameteri"),3553,10240,mode);
-    Ptr.CallVoid(gl("glTexParameteri"),3553,10242,33071);
-    Ptr.CallVoid(gl("glTexParameteri"),3553,10243,33071);
-    Ptr.CallVoid(win.begin,4);
-}
+pub fn regions_begin(win:Host,img:Image,point:bool){win.RegionsBegin(img,point);}
 fn valid_region(win:Host,img:Image,s:int64,t:int64,a:int64,b:int64)->bool{
     return img.id!=0 && img.id==win.region_id && owns(win,img) && img.w>0 && img.h>0 &&
         s>=0 && t>=0 && a>0 && b>0 && s<=img.w-a && t<=img.h-b;
@@ -1133,14 +1720,7 @@ pub fn projective_triangle(win:Host,img:Image,left:int64,top:int64,width:int64,h
     corner(win,(x+w*cu)/tw,(y+h*cv)/th,cx,cy,cw);
     return true;
 }
-pub fn regions_end(win:Host){
-    if(native_surface(win)){win.region_selection(0,false);return;}
-    if(win.region_id==0){return;}
-    Ptr.CallVoid(win.end);
-    Ptr.CallVoid(gl("glPopAttrib"));
-    Ptr.CallVoid(gl("glPopAttrib"));
-    win.region_id=0;
-}
+pub fn regions_end(win:Host){win.RegionsEnd();}
 
 fn font_dir()->string{
     const path=Ptr.Alloc(8192);
@@ -1160,63 +1740,7 @@ fn unload(path:string){
     Ptr.CallI32(g("RemoveFontResourceExW"),w,16,0);
     Ptr.Free(w);
 }
-pub fn typeface(win:Host,family:string)->bool{
-    if(metal.valid(win.surface)){
-        return win.surface_typeface(family);
-    }
-    if(family==win.typeface){return true;}
-    if(is_mac()){return mac_typeface(win,family);}
-    if(is_linux()){return linux_typeface(win,family);}
-    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
-    if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
-    var file="";
-    var face=family;
-    if(family=="System"){face="Microsoft YaHei UI";}
-    else{
-        const folder=font_dir();
-        if(folder==""){return false;}
-        file=folder+family.Replace(" ","")+"-Regular.ttf";
-        if(strict){
-            file=folder+"NotoSansSC-Regular.ttf";
-            if(family=="BlackEngine Serif"){file=folder+"NotoSerifSC-Regular.ttf";}
-        }
-        const p=wide(file);
-        const att=Ptr.CallI32(k("GetFileAttributesW"),p);
-        const ok=att>=0 && att/1024%2==0 && Ptr.CallI32(g("AddFontResourceExW"),p,16,0)>0;
-        Ptr.Free(p);
-        if(!ok){return false;}
-    }
-    const name=wide(face);
-    var clip_flags:int64=0;
-    if(strict){clip_flags=64;}
-    var height:int64=-16;
-    if(strict){
-        height=-14;
-        if(Ptr.CallI32(u("IsZoomed"),win.hwnd)!=0 && Ptr.CallI32(u("GetDpiForWindow"),win.hwnd)>=144){height=-16;}
-    }
-    const next=Ptr.CallPtr(g("CreateFontW"),height,0,0,0,400,0,0,0,1,0,clip_flags,4,0,name);
-    Ptr.Free(name);
-    if(Ptr.IsNull(next)){unload(file);return false;}
-    const old=Ptr.CallPtr(g("SelectObject"),win.text_dc,next);
-    if(Ptr.IsNull(old)){Ptr.CallI32(g("DeleteObject"),next);unload(file);return false;}
-    if(strict){
-        const data=Ptr.Alloc(256);
-        const matched=Ptr.CallI32(g("GetTextFaceW"),win.text_dc,120,data)>0 && utf8(data)==family;
-        const read=Ptr.CallI32(g("GetFontData"),win.text_dc,0x64616568,8,data,4);
-        const value=Ptr.LoadU8(data)*16777216+Ptr.LoadU8(Ptr.Add(data,1))*65536+Ptr.LoadU8(Ptr.Add(data,2))*256+Ptr.LoadU8(Ptr.Add(data,3));
-        Ptr.Free(data);
-        var expected:int64=659678452;
-        if(family=="BlackEngine Serif"){expected=1951501217;}
-        if(!matched || read!=4 || value!=expected){
-            Ptr.CallPtr(g("SelectObject"),win.text_dc,old);
-            Ptr.CallI32(g("DeleteObject"),next);unload(file);return false;
-        }
-    }
-    Ptr.CallI32(g("DeleteObject"),win.font);
-    unload(win.font_file);
-    win.font=next;win.font_file=file;win.typeface=family;win.changed=true;
-    return true;
-}
+pub fn typeface(win:Host,family:string)->bool{return win.Typeface(family);}
 
 // Render glyph indices of the selected app-private font only. No font linking.
 // DrawTextW is still available to other toolkit clients using their system face.
@@ -1262,6 +1786,146 @@ pub class Program {
     location:ptr;
     upload:ptr;
     locations:Map<string,int64>;
+
+    fn DisposeProgram(){
+        Assert(!self.active);
+        if(self.id!=0){
+            require_owner(self.owner);
+            Ptr.CallVoid(self.destroy,self.id);
+            self.id=0;
+            const empty:Map<string,int64> = Map.New();
+            self.locations=empty;
+        }
+        if(!Ptr.IsNull(self.scratch)){Ptr.Free(self.scratch);self.scratch=Ptr.Null();}
+        if(self.error==""){self.error="released";}
+    }
+
+    fn Extension(name:string)->ptr{
+        if(self.error!=""){return Ptr.Null();}
+        if(is_mac()){
+            const address=Ptr.Resolve("/System/Library/Frameworks/OpenGL.framework/OpenGL",name);
+            if(Ptr.IsNull(address)){self.error="OpenGL entry unavailable: "+name;}
+            return address;
+        }
+        if(is_linux()){
+            const text=Ptr.ToCstr(name);
+            var address=Ptr.CallPtr(gl("glXGetProcAddressARB"),text);
+            Ptr.Free(text);
+            if(Ptr.IsNull(address)){address=gl(name);}
+            if(Ptr.IsNull(address)){self.error="GLX entry unavailable: "+name;}
+            return address;
+        }
+        const text=Ptr.ToCstr(name);
+        const address=Ptr.CallPtr(gl("wglGetProcAddress"),text);
+        Ptr.Free(text);
+        // Some drivers return 1, 2, 3 or -1 instead of NULL for missing symbols.
+        Ptr.StorePtr(self.scratch,address);
+        if(Ptr.LoadI64(self.scratch)<=3){
+            self.error="WGL entry unavailable: "+name;
+            return Ptr.Null();
+        }
+        return address;
+    }
+
+    fn BeginProgram(img:Image){
+        Assert(self.id!=0 && !self.active);
+        require_owner(self.owner);
+        if(img.id!=0){require_owner(img.owner);}
+        Ptr.CallVoid(gl("glGetIntegerv"),0x8b8d,self.scratch); // GL_CURRENT_PROGRAM
+        self.previous=Ptr.LoadI32(self.scratch);
+        Ptr.CallVoid(gl("glPushMatrix")); // modelview in a mesh pass
+        Ptr.CallVoid(gl("glPushClientAttrib"),2); // client vertex arrays
+        Ptr.CallVoid(gl("glPushAttrib"),0x42041); // texture, enable, lighting, current
+        Ptr.CallVoid(self.unit,0x84c0); // GL_TEXTURE0; sampler uniforms start at 0
+        Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
+        Ptr.CallVoid(gl("glPushAttrib"),0x40000); // borrowed texture parameters
+        if(img.id!=0){
+            const set=gl("glTexParameteri");
+            Ptr.CallVoid(set,3553,10241,9729);
+            Ptr.CallVoid(set,3553,10240,9729);
+            Ptr.CallVoid(set,3553,10242,10497);
+            Ptr.CallVoid(set,3553,10243,10497);
+        }
+        Ptr.CallVoid(self.bind,self.id);
+        self.active=true;
+    }
+
+    fn LinkStages(vert:int64,frag:int64){
+        const create=extension(self,"glCreateProgram");
+        const attach=extension(self,"glAttachShader");
+        const detach=extension(self,"glDetachShader");
+        const link=extension(self,"glLinkProgram");
+        const query=extension(self,"glGetProgramiv");
+        const log=extension(self,"glGetProgramInfoLog");
+        if(self.error!=""){return;}
+        self.id=Ptr.CallI32(create);
+        if(self.id==0){self.error="program creation failed";return;}
+        Ptr.CallVoid(attach,self.id,vert);
+        Ptr.CallVoid(attach,self.id,frag);
+        Ptr.CallVoid(link,self.id);
+        shader_status(self,self.id,query,log,0x8b82,"link");
+        Ptr.CallVoid(detach,self.id,vert);
+        Ptr.CallVoid(detach,self.id,frag);
+    }
+
+    fn CompileStage(kind:int64,stage:string,source:string)->int64{
+        const create=extension(self,"glCreateShader");
+        const assign=extension(self,"glShaderSource");
+        const compile=extension(self,"glCompileShader");
+        const query=extension(self,"glGetShaderiv");
+        const log=extension(self,"glGetShaderInfoLog");
+        if(self.error!=""){return 0;}
+        const id=Ptr.CallI32(create,kind);
+        if(id==0){self.error=stage+" creation failed";return 0;}
+        const text=Ptr.ToCstr(source);
+        Ptr.StorePtr(self.scratch,text);
+        Ptr.CallVoid(assign,id,1,self.scratch,0);
+        Ptr.Free(text);
+        Ptr.CallVoid(compile,id);
+        shader_status(self,id,query,log,0x8b81,stage);
+        return id;
+    }
+
+    fn EndProgram(){
+        Assert(self.active);
+        require_owner(self.owner);
+        Ptr.CallVoid(self.bind,self.previous);
+        Ptr.CallVoid(gl("glPopAttrib"));
+        Ptr.CallVoid(gl("glPopAttrib"));
+        Ptr.CallVoid(gl("glPopClientAttrib"));
+        Ptr.CallVoid(gl("glPopMatrix"));
+        self.active=false;
+    }
+
+    fn ShaderStatus(id:int64,query:ptr,log:ptr,status:int64,stage:string){
+        Ptr.CallVoid(query,id,status,self.scratch);
+        if(Ptr.LoadI32(self.scratch)!=0){return;}
+        const data=Ptr.Alloc(4096);
+        Ptr.CallVoid(log,id,4096,0,data);
+        self.error=stage+" failed: "+Ptr.ReadCstr(data);
+        Ptr.Free(data);
+    }
+
+    fn Uniform4(name:string,x:float64,y:float64,z:float64,w:float64){
+        Assert(self.active);
+        require_owner(self.owner);
+        var loc:int64=0;
+        if(self.locations.Has(name)){loc=self.locations.Get(name);}
+        else{
+            const text=Ptr.ToCstr(name);
+            loc=Ptr.CallI32(self.location,self.id,text);
+            Ptr.Free(text);
+            self.locations.Set(name,loc);
+        }
+        if(loc<0){return;} // Optimized out.
+        const p=self.scratch;
+        const tmp=Ptr.Add(p,16);
+        Ptr.StoreI32(p,float_bits(tmp,x));
+        Ptr.StoreI32(Ptr.Add(p,4),float_bits(tmp,y));
+        Ptr.StoreI32(Ptr.Add(p,8),float_bits(tmp,z));
+        Ptr.StoreI32(Ptr.Add(p,12),float_bits(tmp,w));
+        Ptr.CallVoid(self.upload,loc,1,p);
+    }
 }
 pub fn empty_program()->Program{
     const locations:Map<string,int64> = Map.New();
@@ -1269,86 +1933,11 @@ pub fn empty_program()->Program{
         bind:Ptr.Null(),destroy:Ptr.Null(),unit:Ptr.Null(),location:Ptr.Null(),upload:Ptr.Null(),locations:locations};
 }
 
-fn extension(s:Program,name:string)->ptr{
-    if(s.error!=""){return Ptr.Null();}
-    if(is_mac()){
-        const address=Ptr.Resolve("/System/Library/Frameworks/OpenGL.framework/OpenGL",name);
-        if(Ptr.IsNull(address)){s.error="OpenGL entry unavailable: "+name;}
-        return address;
-    }
-    if(is_linux()){
-        const text=Ptr.ToCstr(name);
-        var address=Ptr.CallPtr(gl("glXGetProcAddressARB"),text);
-        Ptr.Free(text);
-        if(Ptr.IsNull(address)){address=gl(name);}
-        if(Ptr.IsNull(address)){s.error="GLX entry unavailable: "+name;}
-        return address;
-    }
-    const text=Ptr.ToCstr(name);
-    const address=Ptr.CallPtr(gl("wglGetProcAddress"),text);
-    Ptr.Free(text);
-    // Some drivers return 1, 2, 3 or -1 instead of NULL for missing symbols.
-    Ptr.StorePtr(s.scratch,address);
-    if(Ptr.LoadI64(s.scratch)<=3){
-        s.error="WGL entry unavailable: "+name;
-        return Ptr.Null();
-    }
-    return address;
-}
-fn shader_status(s:Program,id:int64,query:ptr,log:ptr,status:int64,stage:string){
-    Ptr.CallVoid(query,id,status,s.scratch);
-    if(Ptr.LoadI32(s.scratch)!=0){return;}
-    const data=Ptr.Alloc(4096);
-    Ptr.CallVoid(log,id,4096,0,data);
-    s.error=stage+" failed: "+Ptr.ReadCstr(data);
-    Ptr.Free(data);
-}
-fn compile_stage(s:Program,kind:int64,stage:string,source:string)->int64{
-    const create=extension(s,"glCreateShader");
-    const assign=extension(s,"glShaderSource");
-    const compile=extension(s,"glCompileShader");
-    const query=extension(s,"glGetShaderiv");
-    const log=extension(s,"glGetShaderInfoLog");
-    if(s.error!=""){return 0;}
-    const id=Ptr.CallI32(create,kind);
-    if(id==0){s.error=stage+" creation failed";return 0;}
-    const text=Ptr.ToCstr(source);
-    Ptr.StorePtr(s.scratch,text);
-    Ptr.CallVoid(assign,id,1,s.scratch,0);
-    Ptr.Free(text);
-    Ptr.CallVoid(compile,id);
-    shader_status(s,id,query,log,0x8b81,stage);
-    return id;
-}
-fn link_stages(s:Program,vert:int64,frag:int64){
-    const create=extension(s,"glCreateProgram");
-    const attach=extension(s,"glAttachShader");
-    const detach=extension(s,"glDetachShader");
-    const link=extension(s,"glLinkProgram");
-    const query=extension(s,"glGetProgramiv");
-    const log=extension(s,"glGetProgramInfoLog");
-    if(s.error!=""){return;}
-    s.id=Ptr.CallI32(create);
-    if(s.id==0){s.error="program creation failed";return;}
-    Ptr.CallVoid(attach,s.id,vert);
-    Ptr.CallVoid(attach,s.id,frag);
-    Ptr.CallVoid(link,s.id);
-    shader_status(s,s.id,query,log,0x8b82,"link");
-    Ptr.CallVoid(detach,s.id,vert);
-    Ptr.CallVoid(detach,s.id,frag);
-}
-pub fn dispose_program(s:Program){
-    Assert(!s.active);
-    if(s.id!=0){
-        require_owner(s.owner);
-        Ptr.CallVoid(s.destroy,s.id);
-        s.id=0;
-        const empty:Map<string,int64> = Map.New();
-        s.locations=empty;
-    }
-    if(!Ptr.IsNull(s.scratch)){Ptr.Free(s.scratch);s.scratch=Ptr.Null();}
-    if(s.error==""){s.error="released";}
-}
+fn extension(s:Program,name:string)->ptr{return s.Extension(name);}
+fn shader_status(s:Program,id:int64,query:ptr,log:ptr,status:int64,stage:string){s.ShaderStatus(id,query,log,status,stage);}
+fn compile_stage(s:Program,kind:int64,stage:string,source:string)->int64{return s.CompileStage(kind,stage,source);}
+fn link_stages(s:Program,vert:int64,frag:int64){s.LinkStages(vert,frag);}
+pub fn dispose_program(s:Program){s.DisposeProgram();}
 pub fn mesh_program(vertex:string,fragment:string)->Program{
     const s=empty_program();
     s.owner=context();
@@ -1396,59 +1985,10 @@ fn float_bits(tmp:ptr,value:float64)->int64{
     Assert(result<0x7f800000);
     return sign+result;
 }
-pub fn uniform4(s:Program,name:string,x:float64,y:float64,z:float64,w:float64){
-    Assert(s.active);
-    require_owner(s.owner);
-    var loc:int64=0;
-    if(s.locations.Has(name)){loc=s.locations.Get(name);}
-    else{
-        const text=Ptr.ToCstr(name);
-        loc=Ptr.CallI32(s.location,s.id,text);
-        Ptr.Free(text);
-        s.locations.Set(name,loc);
-    }
-    if(loc<0){return;} // Optimized out.
-    const p=s.scratch;
-    const tmp=Ptr.Add(p,16);
-    Ptr.StoreI32(p,float_bits(tmp,x));
-    Ptr.StoreI32(Ptr.Add(p,4),float_bits(tmp,y));
-    Ptr.StoreI32(Ptr.Add(p,8),float_bits(tmp,z));
-    Ptr.StoreI32(Ptr.Add(p,12),float_bits(tmp,w));
-    Ptr.CallVoid(s.upload,loc,1,p);
-}
+pub fn uniform4(s:Program,name:string,x:float64,y:float64,z:float64,w:float64){s.Uniform4(name,x,y,z,w);}
 
-pub fn begin_program(s:Program,img:Image){
-    Assert(s.id!=0 && !s.active);
-    require_owner(s.owner);
-    if(img.id!=0){require_owner(img.owner);}
-    Ptr.CallVoid(gl("glGetIntegerv"),0x8b8d,s.scratch); // GL_CURRENT_PROGRAM
-    s.previous=Ptr.LoadI32(s.scratch);
-    Ptr.CallVoid(gl("glPushMatrix")); // modelview in a mesh pass
-    Ptr.CallVoid(gl("glPushClientAttrib"),2); // client vertex arrays
-    Ptr.CallVoid(gl("glPushAttrib"),0x42041); // texture, enable, lighting, current
-    Ptr.CallVoid(s.unit,0x84c0); // GL_TEXTURE0; sampler uniforms start at 0
-    Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
-    Ptr.CallVoid(gl("glPushAttrib"),0x40000); // borrowed texture parameters
-    if(img.id!=0){
-        const set=gl("glTexParameteri");
-        Ptr.CallVoid(set,3553,10241,9729);
-        Ptr.CallVoid(set,3553,10240,9729);
-        Ptr.CallVoid(set,3553,10242,10497);
-        Ptr.CallVoid(set,3553,10243,10497);
-    }
-    Ptr.CallVoid(s.bind,s.id);
-    s.active=true;
-}
-pub fn end_program(s:Program){
-    Assert(s.active);
-    require_owner(s.owner);
-    Ptr.CallVoid(s.bind,s.previous);
-    Ptr.CallVoid(gl("glPopAttrib"));
-    Ptr.CallVoid(gl("glPopAttrib"));
-    Ptr.CallVoid(gl("glPopClientAttrib"));
-    Ptr.CallVoid(gl("glPopMatrix"));
-    s.active=false;
-}
+pub fn begin_program(s:Program,img:Image){s.BeginProgram(img);}
+pub fn end_program(s:Program){s.EndProgram();}
 
 
 // Window-owned GLSL compatibility material. One cached program and one GPU
@@ -1771,24 +2311,7 @@ fn mac_make_font(family:string,size:float64)->ptr{
     return font;
 }
 
-fn mac_typeface(win:Host,family:string)->bool{
-    if(family==win.typeface){return true;}
-    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
-    if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
-    const pool=mac_pool_push();
-    const next=mac_make_font(family,15.0);
-    if(Ptr.IsNull(next)){
-        mac_pool_pop(pool);
-        return false;
-    }
-    if(!Ptr.IsNull(win.font)){Ptr.CallVoid(mac_corefoundation("CFRelease"),win.font);}
-    win.font=next;
-    win.font_file=mac_font_path(family);
-    win.typeface=family;
-    win.changed=true;
-    mac_pool_pop(pool);
-    return true;
-}
+fn mac_typeface(win:Host,family:string)->bool{return win.MacTypeface(family);}
 
 fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     mac_load();
@@ -1888,16 +2411,7 @@ fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool)->Host{
         vertices:0,topology:0,batches:0,captured:false};
 }
 
-fn mac_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(win.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
-    const pool=mac_pool_push();
-    const sh=mac_screen_height();
-    const yb=sh-(y as float64)-(h as float64);
-    Ptr.CallVoid(mac_msg(),win.hwnd,mac_sel("setFrame:display:"),x as float64,yb,w as float64,h as float64,1);
-    mac_pool_pop(pool);
-    win.changed=true;
-    return true;
-}
+fn mac_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{return win.MacMoveWindow(x,y,w,h);}
 
 fn mac_screen_point(win:Host,x:int64,y:int64)->bool{
     if(win.closed){return false;}
@@ -1933,20 +2447,7 @@ fn mac_over_window(win:Host,sx:int64,sy:int64)->bool{
     return ok;
 }
 
-fn mac_resize_cursor(win:Host,hint:int64){
-    const pool=mac_pool_push();
-    var name="arrowCursor";
-    var valid=true;
-    if(hint==1){name="resizeLeftRightCursor";}
-    else if(hint==2){name="resizeUpDownCursor";}
-    else{valid=false;}
-    const cursor=Ptr.CallPtr(mac_msg(),mac_class("NSCursor"),mac_sel(name));
-    if(!Ptr.IsNull(cursor)){
-        Ptr.CallVoid(mac_msg(),cursor,mac_sel("set"));
-        if(valid){win.resize_cursor=cursor;}else{win.resize_cursor=Ptr.Null();}
-    }
-    mac_pool_pop(pool);
-}
+fn mac_resize_cursor(win:Host,hint:int64){win.MacResizeCursor(hint);}
 
 fn mac_keycode(code:int64)->int64{
     // Hardware keyCode (ANSI US) -> Windows virtual-key code.
@@ -1983,195 +2484,11 @@ fn mac_modifier_flags()->int64{
 }
 fn mac_mod_down(flags:int64,bit:int64)->bool{return (flags/bit)%2==1;}
 
-fn mac_event_coords(win:Host,ev:ptr)->bool{
-    const buf=Ptr.Alloc(32);
-    if(!mac_invoke_point(ev,mac_sel("locationInWindow"),false,0.0,0.0,buf)){
-        Ptr.Free(buf);return false;
-    }
-    const lx=Ptr.LoadF64(buf);
-    const ly=Ptr.LoadF64(Ptr.Add(buf,8));
-    Ptr.Free(buf);
-    const x=Math.Floor(lx) as int64;
-    const y=Math.Floor((win.height as float64)-ly) as int64;
-    win.x=x;win.y=y;
-    return true;
-}
+fn mac_event_coords(win:Host,ev:ptr)->bool{return win.MacEventCoords(ev);}
 
-fn mac_poll(win:Host,letter:int64){
-    if(win.closed){return;}
-    win.code=0;win.hover=false;win.wheel=0;win.input="";
-    const pool=mac_pool_push();
-    // Update client size from the content view frame.
-    const rect=Ptr.Alloc(32);
-    if(mac_view_rect(win.view,rect)){
-        const rw=Ptr.LoadF64(Ptr.Add(rect,16)) as int64;
-        const rh=Ptr.LoadF64(Ptr.Add(rect,24)) as int64;
-        if(rw>0 && rh>0 && (rw!=win.width || rh!=win.height)){
-            win.width=rw;win.height=rh;win.changed=true;
-        }
-    }
-    Ptr.Free(rect);
-    if(!mac_is_visible(win)){win.closed=true;mac_pool_pop(pool);return;}
-    const number=mac_window_number(win);
-    const mode=Ptr.LoadPtr(mac_appkit("NSDefaultRunLoopMode"));
-    const past=Ptr.CallPtr(mac_msg(),mac_class("NSDate"),mac_sel("distantPast"));
-    const next=mac_sel("nextEventMatchingMask:untilDate:inMode:dequeue:");
-    var guard:int32=0;
-    while(guard<64){
-        guard+=1;
-        const ev=Ptr.CallPtr(mac_msg(),Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication")),next,-1,past,mode,1);
-        if(Ptr.IsNull(ev)){break;}
-        const kind=Ptr.CallI64(mac_msg(),ev,mac_sel("type"));
-        const evwin=Ptr.CallI64(mac_msg(),ev,mac_sel("windowNumber"));
-        const mine=evwin==number;
-        if(!mine && evwin!=0){continue;}
-        const flags=Ptr.CallI64(mac_msg(),ev,mac_sel("modifierFlags"));
-        win.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
-        // Mouse events: down=1 up=2 rightDown=3 rightUp=4 moved=5 dragged=6/7 otherDown=25 otherUp=26 wheel=22
-        if(kind==1 || kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==7 || kind==25 || kind==26){
-            if(!mac_event_coords(win,ev)){continue;}
-            var code:int64=512;
-            if(kind==1){code=513;} else if(kind==2){code=514;}
-            else if(kind==3){code=516;} else if(kind==4){code=517;}
-            else if(kind==25){code=519;} else if(kind==26){code=520;}
-            if(win.track_hover && !win.drag_samples && kind==5){
-                win.hover=true;win.hover_x=win.x;win.hover_y=win.y;
-            }
-            if(kind==5 && !win.drag_samples && !win.track_hover){continue;}
-            if(kind==2 || kind==4 || kind==26){win.captured=false;}
-            win.code=code;
-            if(win.drag_samples && (kind==6 || kind==2)){break;}
-            if(kind==1 || kind==3 || kind==25 || kind==2 || kind==4 || kind==26){break;}
-            continue;
-        }
-        if(kind==22){
-            mac_event_coords(win,ev);
-            var dy=Ptr.CallF64(mac_msg(),ev,mac_sel("scrollingDeltaY"));
-            if(dy==0.0){dy=Ptr.CallF64(mac_msg(),ev,mac_sel("deltaY"));}
-            var steps=Math.Round(dy) as int64;
-            if(steps==0 && dy!=0.0){
-                if(dy>0.0){steps=1;}else{steps=-1;}
-            }
-            win.wheel_remainder+=steps*120;
-            win.wheel=win.wheel_remainder/120;
-            win.wheel_remainder-=win.wheel*120;
-            if(win.wheel!=0){win.code=522;break;}
-            continue;
-        }
-        if(kind==10 || kind==11){ // keyDown / keyUp
-            const kc=Ptr.CallI64(mac_msg(),ev,mac_sel("keyCode"));
-            const vk=mac_keycode(kc);
-            const chars=mac_utf8_ptr(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")));
-            if(kind==10){
-                win.ctrl=mac_mod_down(flags,262144) || mac_mod_down(flags,1048576);
-                const shift=mac_mod_down(flags,131072);
-                const alt=mac_mod_down(flags,524288);
-                if((vk==121 || vk==93) && shift && !alt){
-                    win.ctrl=false;win.code=vk;
-                    if(vk==121){win.context_f10=true;}else{win.context_apps=true;}
-                    break;
-                }
-                if(letter>=65 && letter<=90 && vk==letter && shift && alt && !mac_mod_down(flags,262144)){
-                    win.ctrl=false;win.code=vk;break;
-                }
-                if(!Ptr.IsNull(Ptr.CallPtr(mac_msg(),ev,mac_sel("characters")))){
-                    // printable text (skip control characters except Enter/Tab handled as keys)
-                    if(chars!=""){
-                        const bs=chars.AsBytes();
-                        const code=bs.Get(0) as int64;
-                        if(code>=32){win.input=chars;}
-                    }
-                }
-                if(vk!=0){win.code=vk;break;}
-            }
-            continue;
-        }
-        if(kind==12){ // flagsChanged: track ctrl/shift/alt state; no key code
-            continue;
-        }
-        // Ignore app/system events we do not route.
-    }
-    if(win.context_f10 && !mac_mod_down(mac_modifier_flags(),131072)){win.context_f10=false;}
-    if(win.context_apps && !mac_mod_down(mac_modifier_flags(),524288)){win.context_apps=false;}
-    mac_pool_pop(pool);
-}
+fn mac_poll(win:Host,letter:int64){win.MacPoll(letter);}
 
-fn mac_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
-    flush(win);
-    const pool=mac_pool_push();
-    const h:int64=24;
-    const stride=w*4;
-    const buf=Ptr.Alloc(w*h*4+4);
-    const cs=Ptr.CallPtr(mac_coregraphics("CGColorSpaceCreateDeviceRGB"));
-    const ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,stride,cs,1);
-    if(Ptr.IsNull(ctx)){fail("Glyph texture allocation failed");}
-    var font=win.font;
-    if(Ptr.IsNull(font)){font=mac_make_font(win.typeface,15.0);win.font=font;}
-    const cstr=Ptr.ToCstr(s);
-    const cfstr=Ptr.CallPtr(mac_corefoundation("CFStringCreateWithCString"),0,cstr,134217984);
-    Ptr.Free(cstr);
-    const key=Ptr.LoadPtr(mac_coretext("kCTFontAttributeName"));
-    const keys=Ptr.Alloc(8);Ptr.StorePtr(keys,key);
-    const vals=Ptr.Alloc(8);Ptr.StorePtr(vals,font);
-    const attrs=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,keys,vals,1,0,0);
-    Ptr.Free(keys);Ptr.Free(vals);
-    const astr=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,cfstr,attrs);
-    const line=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),astr);
-    const ascp=Ptr.Alloc(8);const descp=Ptr.Alloc(8);
-    const tw=Ptr.CallF64(mac_coretext("CTLineGetTypographicBounds"),line,ascp,descp,0);
-    const asc=Ptr.LoadF64(ascp);const desc=Ptr.LoadF64(descp);
-    Ptr.Free(ascp);Ptr.Free(descp);
-    // Truncate with an ellipsis token when the line exceeds the texture width.
-    var drawLine=line;
-    var tempToken=Ptr.Null();
-    var tempTrunc=Ptr.Null();
-    if(tw>(w as float64)-8.0 && w>12){
-        const dot=mac_str("…");
-        const k2=Ptr.Alloc(8);Ptr.StorePtr(k2,key);
-        const v2=Ptr.Alloc(8);Ptr.StorePtr(v2,font);
-        const d2=Ptr.CallPtr(mac_corefoundation("CFDictionaryCreate"),0,k2,v2,1,0,0);
-        const a2=Ptr.CallPtr(mac_corefoundation("CFAttributedStringCreate"),0,dot,d2);
-        const tl=Ptr.CallPtr(mac_coretext("CTLineCreateWithAttributedString"),a2);
-        const tr=Ptr.CallPtr(mac_coretext("CTLineCreateTruncatedLine"),line,(w as float64)-8.0,2,tl);
-        if(!Ptr.IsNull(tr)){tempTrunc=tr;tempToken=tl;drawLine=tr;}
-        Ptr.Free(k2);Ptr.Free(v2);
-        Ptr.CallVoid(mac_corefoundation("CFRelease"),d2);
-        Ptr.CallVoid(mac_corefoundation("CFRelease"),a2);
-    }
-    const baseline=((h as float64)-asc+desc)/2.0;
-    Ptr.CallVoid(mac_coregraphics("CGContextSetTextPosition"),ctx,4.0,baseline);
-    Ptr.CallVoid(mac_coregraphics("CGContextClipToRect"),ctx,0.0,0.0,w as float64,h as float64);
-    Ptr.CallVoid(mac_coretext("CTLineDraw"),drawLine,ctx);
-    // CoreText rendered coverage in the alpha channel. Compose fg/bg colors.
-    const fr=fg/65536;const fgc=fg/256%256;const fb=fg%256;
-    const br=bg/65536;const bgc=bg/256%256;const bb=bg%256;
-    var i:int64=0;
-    const count=w*h;
-    while(i<count){
-        const p=Ptr.Add(buf,i*4);
-        const a=Ptr.LoadU8(Ptr.Add(p,3));
-        var r=br;var gc=bgc;var b=bb;
-        if(a>0){
-            r=(fr*a+br*(255-a))/255;
-            gc=(fgc*a+bgc*(255-a))/255;
-            b=(fb*a+bb*(255-a))/255;
-        }
-        Ptr.StoreI32(p,r+gc*256+b*65536+0xff000000);
-        i+=1;
-    }
-    const img=upload(buf,w,h);
-    Ptr.CallVoid(mac_coretext("CGContextRelease"),ctx);
-    Ptr.CallVoid(mac_coregraphics("CGColorSpaceRelease"),cs);
-    Ptr.CallVoid(mac_corefoundation("CFRelease"),line);
-    if(!Ptr.IsNull(tempTrunc)){Ptr.CallVoid(mac_corefoundation("CFRelease"),tempTrunc);}
-    if(!Ptr.IsNull(tempToken)){Ptr.CallVoid(mac_corefoundation("CFRelease"),tempToken);}
-    Ptr.CallVoid(mac_corefoundation("CFRelease"),astr);
-    Ptr.CallVoid(mac_corefoundation("CFRelease"),attrs);
-    Ptr.CallVoid(mac_corefoundation("CFRelease"),cfstr);
-    Ptr.Free(buf);
-    mac_pool_pop(pool);
-    return img;
-}
+fn mac_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{return win.MacLabel(s,w,fg,bg);}
 
 fn mac_png(path:string)->Image{
     const pool=mac_pool_push();
@@ -2270,23 +2587,7 @@ fn mac_paste()->string{
     return text;
 }
 
-fn mac_close(host:Host){
-    if(Ptr.IsNull(host.rc)){return;}
-    host.captured=false;
-    const pool=mac_pool_push();
-    if(!Ptr.IsNull(host.font)){Ptr.CallVoid(mac_corefoundation("CFRelease"),host.font);}
-    if(mac_context_current()==host.rc){
-        Ptr.CallVoid(mac_msg(),mac_class("NSOpenGLContext"),mac_sel("clearCurrentContext"));
-    }
-    // Deliberately do not switch windows (terminal/shell) back.
-    if(!Ptr.IsNull(host.hwnd)){
-        Ptr.CallVoid(mac_msg(),host.hwnd,mac_sel("orderOut:"),0);
-        Ptr.CallVoid(mac_msg(),host.hwnd,mac_sel("close"));
-    }
-    Ptr.Free(host.rect);Ptr.Free(host.matrix);Ptr.Free(host.msg);Ptr.Free(host.stream);
-    mac_pool_pop(pool);
-    host.closed=true;host.rc=Ptr.Null();host.hwnd=Ptr.Null();host.dc=Ptr.Null();host.view=Ptr.Null();
-}
+fn mac_close(host:Host){host.MacClose();}
 
 
 // ---------------------------------------------------------------------------
@@ -2417,18 +2718,7 @@ fn linux_make_font(win:Host,family:string)->ptr{
     return font;
 }
 
-fn linux_typeface(win:Host,family:string)->bool{
-    const strict=family=="BlackEngine Sans" || family=="BlackEngine Serif";
-    if(!strict && family!="Noto Sans SC" && family!="Noto Serif SC" && family!="System"){return false;}
-    const next=linux_make_font(win,family);
-    if(Ptr.IsNull(next)){return false;}
-    if(!Ptr.IsNull(win.font)){Ptr.CallVoid(xft("XftFontClose"),win.dc,win.font);}
-    win.font=next;
-    win.font_file=linux_font_path(family);
-    win.typeface=family;
-    win.changed=true;
-    return true;
-}
+fn linux_typeface(win:Host,family:string)->bool{return win.LinuxTypeface(family);}
 
 fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     const dpy=Ptr.CallPtr(x11("XOpenDisplay"),0);
@@ -2511,26 +2801,11 @@ fn linux_activate(win:Host)->bool{
     return Ptr.CallI32(gl("glXMakeCurrent"),win.dc,linux_xwin(win),win.rc)!=0;
 }
 
-fn linux_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(win.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
-    Ptr.CallI32(x11("XMoveResizeWindow"),win.dc,linux_xwin(win),x,y,w,h);
-    Ptr.CallI32(x11("XFlush"),win.dc);
-    win.changed=true;
-    return true;
-}
+fn linux_move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{return win.LinuxMoveWindow(x,y,w,h);}
 
-fn linux_capture_pointer(win:Host)->bool{
-    if(win.closed){return false;}
-    const ok=Ptr.CallI32(x11("XGrabPointer"),win.dc,linux_xwin(win),1,76,1,1,0,0,0);
-    if(ok==0){win.captured=true;win.drag_samples=true;}
-    return ok==0;
-}
+fn linux_capture_pointer(win:Host)->bool{return win.LinuxCapturePointer();}
 
-fn linux_release_pointer(win:Host){
-    if(win.captured){Ptr.CallI32(x11("XUngrabPointer"),win.dc,0);}
-    win.captured=false;
-    win.drag_samples=false;
-}
+fn linux_release_pointer(win:Host){win.LinuxReleasePointer();}
 
 fn linux_screen_point(win:Host,x:int64,y:int64)->bool{
     if(win.closed){return false;}
@@ -2609,110 +2884,7 @@ fn linux_keysym_vk(ks:int64)->int64{
     return 0;
 }
 
-fn linux_poll(win:Host,letter:int64){
-    if(win.closed){return;}
-    win.code=0;win.hover=false;win.wheel=0;win.input="";
-    const dpy=win.dc;
-    if(Ptr.IsNull(dpy)){win.closed=true;return;}
-    const xwin=linux_xwin(win);
-    const ev=Ptr.Alloc(256);
-    var guard:int32=0;
-    while(Ptr.CallI32(x11("XPending"),dpy)>0 && guard<128){
-        guard+=1;
-        Ptr.CallI32(x11("XNextEvent"),dpy,ev);
-        const kind=Ptr.LoadI32(ev);
-        if(kind==33){
-            const data=Ptr.LoadI64(Ptr.Add(ev,56));
-            if(data==linux_wmatom(win)){win.closed=true;break;}
-            continue;
-        }
-        if(kind==17){
-            win.closed=true;break;
-        }
-        if(kind==22){
-            const nw=Ptr.LoadI32(Ptr.Add(ev,56));
-            const nh=Ptr.LoadI32(Ptr.Add(ev,60));
-            if(nw>0 && nh>0 && (nw!=win.width || nh!=win.height)){win.width=nw;win.height=nh;win.changed=true;}
-            continue;
-        }
-        if(kind==12){win.changed=true;continue;}
-        if(kind==2 || kind==3){
-            const state=Ptr.LoadI32(Ptr.Add(ev,80));
-            const shift=state%2==1;
-            const ctrl=(state/4)%2==1;
-            const alt=(state/8)%2==1;
-            if(kind==3){
-                if(!shift){win.context_f10=false;}
-                continue;
-            }
-            const keycode=Ptr.LoadI32(Ptr.Add(ev,84)) as int64;
-            const ks=Ptr.CallI64(x11("XKeycodeToKeysym"),dpy,keycode,0);
-            const vk=linux_keysym_vk(ks);
-            win.ctrl=ctrl;
-            if(vk==121 && shift && !alt){
-                win.ctrl=false;win.code=vk;win.context_f10=true;break;
-            }
-            if(vk==93 && !alt && !ctrl){
-                win.ctrl=false;win.code=vk;win.context_apps=true;break;
-            }
-            if(letter>=65 && letter<=90 && vk==letter && shift && alt && !ctrl){
-                win.ctrl=false;win.code=vk;break;
-            }
-            const buf=Ptr.Alloc(128);
-            var i:int64=0;
-            while(i<16){Ptr.StoreI64(Ptr.Add(buf,i*8),0);i+=1;}
-            const ksout=Ptr.Alloc(16);
-            const n=Ptr.CallI32(x11("XLookupString"),ev,buf,63,ksout,0);
-            if(n>0){
-                const ch=Ptr.LoadU8(buf) as int64;
-                if(ch>=32){win.input=Ptr.ReadCstr(buf);}
-            }
-            Ptr.Free(ksout);Ptr.Free(buf);
-            if(vk!=0){win.code=vk;break;}
-            if(win.input!=""){win.code=0;break;}
-            continue;
-        }
-        const ew=Ptr.LoadI64(Ptr.Add(ev,32));
-        if(ew!=xwin){continue;}
-        if(kind==6){
-            const x=Ptr.LoadI32(Ptr.Add(ev,64));
-            const y=Ptr.LoadI32(Ptr.Add(ev,68));
-            const state=Ptr.LoadI32(Ptr.Add(ev,80));
-            win.ctrl=(state/4)%2==1;
-            if(win.drag_samples){win.x=x;win.y=y;win.code=512;break;}
-            if(win.track_hover){win.hover=true;win.hover_x=x;win.hover_y=y;}
-            continue;
-        }
-        if(kind==4 || kind==5){
-            const x=Ptr.LoadI32(Ptr.Add(ev,64));
-            const y=Ptr.LoadI32(Ptr.Add(ev,68));
-            const state=Ptr.LoadI32(Ptr.Add(ev,80));
-            const button=Ptr.LoadI32(Ptr.Add(ev,84));
-            win.ctrl=(state/4)%2==1;
-            if(button==4 || button==5){
-                if(kind==4){
-                    var delta:int64=120;
-                    if(button==5){delta=-120;}
-                    win.wheel_remainder+=delta;
-                    win.wheel=win.wheel_remainder/120;
-                    win.wheel_remainder-=win.wheel*120;
-                    if(win.wheel!=0){win.x=x;win.y=y;win.code=522;break;}
-                }
-                continue;
-            }
-            var code:int64=0;
-            if(button==1){if(kind==4){code=513;}else{code=514;}}
-            else if(button==3){if(kind==4){code=516;}else{code=517;}}
-            else if(button==2){if(kind==4){code=519;}else{code=520;}}
-            else{continue;}
-            if(kind==5 && win.captured){linux_release_pointer(win);}
-            win.x=x;win.y=y;win.code=code;
-            if(kind==4 || kind==5){break;}
-            continue;
-        }
-    }
-    Ptr.Free(ev);
-}
+fn linux_poll(win:Host,letter:int64){win.LinuxPoll(letter);}
 
 fn linux_color_cell(cell:ptr,rgb:int64){
     const r=(rgb/65536%256) as int64;
@@ -2739,81 +2911,7 @@ fn linux_text_width(dpy:ptr,font:ptr,s:string)->int64{
     return xoff;
 }
 
-fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{
-    flush(win);
-    const dpy=win.dc;
-    const h:int64=24;
-    if(Ptr.IsNull(win.font)){win.font=linux_make_font(win,win.typeface);}
-    if(Ptr.IsNull(win.font)){fail("Glyph font unavailable");}
-    if(w<=0){return empty();}
-    const visual=linux_visual(win);
-    const cmap=linux_colormap(win);
-    const depth=linux_depth(win);
-    const pix=Ptr.CallI64(x11("XCreatePixmap"),dpy,linux_xwin(win),w,h,depth);
-    if(pix==0){fail("Glyph texture allocation failed");}
-    const draw=Ptr.CallPtr(xft("XftDrawCreate"),dpy,pix,visual,cmap);
-    const rcell=Ptr.Alloc(8);
-    const fgcol=Ptr.Alloc(32);
-    const bgcol=Ptr.Alloc(32);
-    Ptr.StoreI64(fgcol,0);Ptr.StoreI64(Ptr.Add(fgcol,8),0);Ptr.StoreI64(Ptr.Add(fgcol,16),0);Ptr.StoreI64(Ptr.Add(fgcol,24),0);
-    Ptr.StoreI64(bgcol,0);Ptr.StoreI64(Ptr.Add(bgcol,8),0);Ptr.StoreI64(Ptr.Add(bgcol,16),0);Ptr.StoreI64(Ptr.Add(bgcol,24),0);
-    linux_color_cell(rcell,fg);
-    Ptr.CallI32(xft("XftColorAllocValue"),dpy,visual,cmap,rcell,fgcol);
-    linux_color_cell(rcell,bg);
-    Ptr.CallI32(xft("XftColorAllocValue"),dpy,visual,cmap,rcell,bgcol);
-    Ptr.CallVoid(xft("XftDrawRect"),draw,bgcol,0,0,w,h);
-    var text=s;
-    if(w>12 && linux_text_width(dpy,win.font,s)>w-8){
-        text="…";
-        var n=s.Len()-1;
-        while(n>=1){
-            const cand=s.Substr(0,n)+"…";
-            if(linux_text_width(dpy,win.font,cand)<=w-8){text=cand;break;}
-            n-=1;
-        }
-    }
-    const asc=Ptr.LoadI32(win.font) as int64;
-    const desc=Ptr.LoadI32(Ptr.Add(win.font,4)) as int64;
-    const baseline=(h+asc-desc)/2;
-    const c=Ptr.ToCstr(text);
-    const nbytes=text.AsBytes().Len() as int32;
-    Ptr.CallVoid(xft("XftDrawStringUtf8"),draw,fgcol,win.font,4,baseline as int32,c,nbytes);
-    Ptr.Free(c);
-    Ptr.CallI32(x11("XFlush"),dpy);
-    const image=Ptr.CallPtr(x11("XGetImage"),dpy,pix,0,0,w,h,-1,2);
-    const buf=Ptr.Alloc(w*h*4+4);
-    if(!Ptr.IsNull(image)){
-        const data=Ptr.LoadPtr(Ptr.Add(image,16));
-        const bpl=Ptr.LoadI32(Ptr.Add(image,44)) as int64;
-        const bpp=Ptr.LoadI32(Ptr.Add(image,48)) as int64;
-        const rm=linux_rmask(win);const gm=linux_gmask(win);const bm=linux_bmask(win);
-        var y:int64=0;
-        while(y<h){
-            var x:int64=0;
-            while(x<w){
-                var px:int64=0;
-                if(bpp==32){px=Ptr.LoadI32(Ptr.Add(data,y*bpl+x*4)) as int64;}
-                else if(bpp==24){const p=Ptr.Add(data,y*bpl+x*3);px=(Ptr.LoadU8(p) as int64)+(Ptr.LoadU8(Ptr.Add(p,1)) as int64)*256+(Ptr.LoadU8(Ptr.Add(p,2)) as int64)*65536;}
-                const r=linux_mask_value(px,rm);
-                const gc=linux_mask_value(px,gm);
-                const b=linux_mask_value(px,bm);
-                Ptr.StoreI32(Ptr.Add(buf,(y*w+x)*4),r+gc*256+b*65536-16777216);
-                x+=1;
-            }
-            y+=1;
-        }
-        const destroy=Ptr.LoadPtr(Ptr.Add(image,96));
-        if(!Ptr.IsNull(destroy)){Ptr.CallI32(destroy,image);}
-    }
-    const img=upload(buf,w,h);
-    Ptr.Free(buf);
-    Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,fgcol);
-    Ptr.CallVoid(xft("XftColorFree"),dpy,visual,cmap,bgcol);
-    Ptr.Free(rcell);Ptr.Free(fgcol);Ptr.Free(bgcol);
-    Ptr.CallVoid(xft("XftDrawDestroy"),draw);
-    Ptr.CallI32(x11("XFreePixmap"),dpy,pix);
-    return img;
-}
+fn linux_label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image{return win.LinuxLabel(s,w,fg,bg);}
 
 fn linux_png(path:string)->Image{
     const c=Ptr.ToCstr(path);
@@ -2920,30 +3018,4 @@ fn linux_paste()->string{
     return text;
 }
 
-fn linux_close(host:Host){
-    if(Ptr.IsNull(host.rc)){return;}
-    host.captured=false;
-    const dpy=host.dc;
-    if(!Ptr.IsNull(host.font)){Ptr.CallVoid(xft("XftFontClose"),dpy,host.font);}
-    if(!Ptr.IsNull(host.resize_cursor)){
-        const old=Ptr.LoadI64(host.resize_cursor);
-        if(old!=0 && !Ptr.IsNull(dpy)){Ptr.CallI32(x11("XFreeCursor"),dpy,old);}
-    }
-    if(Ptr.CallPtr(gl("glXGetCurrentContext"))==host.rc){Ptr.CallI32(gl("glXMakeCurrent"),dpy,0,0);}
-    Ptr.CallVoid(gl("glXDestroyContext"),dpy,host.rc);
-    if(!Ptr.IsNull(host.msg)){
-        const xwin=Ptr.LoadI64(host.msg);
-        const cmap=Ptr.LoadI64(Ptr.Add(host.msg,16));
-        if(!Ptr.IsNull(dpy)){
-            if(xwin!=0){Ptr.CallI32(x11("XDestroyWindow"),dpy,xwin);}
-            if(cmap!=0){Ptr.CallI32(x11("XFreeColormap"),dpy,cmap);}
-            Ptr.CallI32(x11("XCloseDisplay"),dpy);
-        }
-        Ptr.Free(host.msg);
-    }
-    if(!Ptr.IsNull(host.rect)){Ptr.Free(host.rect);}
-    if(!Ptr.IsNull(host.matrix)){Ptr.Free(host.matrix);}
-    if(!Ptr.IsNull(host.stream)){Ptr.Free(host.stream);}
-    if(!Ptr.IsNull(host.resize_cursor)){Ptr.Free(host.resize_cursor);}
-    host.closed=true;host.rc=Ptr.Null();host.hwnd=Ptr.Null();host.dc=Ptr.Null();host.msg=Ptr.Null();host.font=Ptr.Null();
-}
+fn linux_close(host:Host){host.LinuxClose();}
