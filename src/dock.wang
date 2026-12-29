@@ -50,10 +50,11 @@ pub class Tree {
         self.nodes.Get(slot(id)).ready=false;
     }
 
-    fn ExtractId(n:Node,panel:int64,whole:bool)->int64{
-        if(whole || n.tabs.Len()==1){unlink(self,n);return n.id;}
+    fn ExtractId(nodeId:int64,panel:int64,whole:bool)->int64{
+        const n=self.nodes.Get(slot(nodeId));
+        if(whole || n.tabs.Len()==1){self.Unlink(nodeId);return nodeId;}
         const id=self.AcquireId(n.window);
-        take(n,panel);
+        self.Take(nodeId,panel);
         const leaf=self.nodes.Get(slot(id));
         leaf.tabs.Push(panel);leaf.active=panel;
         return id;
@@ -92,7 +93,7 @@ pub class Tree {
     fn Detach(panel:int64,newWindow:int64,whole:bool)->bool{
         const id=group(self,panel);
         if(id==0 || newWindow<=0 || root(self,newWindow)!=0){return false;}
-        const leafId=self.ExtractId(self.nodes.Get(slot(id)),panel,whole);
+        const leafId=self.ExtractId(id,panel,whole);
         self.nodes.Get(slot(leafId)).window=newWindow;
         return true;
     }
@@ -113,13 +114,13 @@ pub class Tree {
                 return true;
             }
         }
-        const leafId=self.ExtractId(self.nodes.Get(slot(from)),panel,whole);
+        const leafId=self.ExtractId(from,panel,whole);
         const leaf=self.nodes.Get(slot(leafId));
         if(zone=="center"){
             var i:int32=0;
             while(i<leaf.tabs.Len()){dest.tabs.Push(leaf.tabs.Get(i));i+=1;}
             dest.active=leaf.active;
-            recycle(self,leaf);
+            self.Recycle(leaf.id);
             return true;
         }
         const splitId=self.AcquireId(dest.window);
@@ -147,10 +148,10 @@ pub class Tree {
             }
             i+=1;
         }
-        while(i>0){i-=1;measure(self,self.nodes.Get(slot(self.order.Get(i))));}
+        while(i>0){i-=1;self.Measure(self.order.Get(i));}
         const base=self.nodes.Get(slot(id));
-        place(base,0,0,w,h);
-        while(i<self.order.Len()){arrange(self,self.nodes.Get(slot(self.order.Get(i))));i+=1;}
+        self.Place(id,0,0,w,h);
+        while(i<self.order.Len()){self.Arrange(self.order.Get(i));i+=1;}
         base.ready=true;
         return true;
     }
@@ -172,6 +173,117 @@ pub class Tree {
         const desired=Math.Imax(low,Math.Imin(high,pos));
         n.ratio=Math.Imax(1,Math.Imin(9999,(desired*10000+room/2)/room));
         if(!layout(self,n.window,base.w,base.h)){n.ratio=old;return false;}
+        return true;
+    }
+
+    fn Recycle(id:int64){
+        const n=self.nodes.Get(slot(id));
+        n.window=0;n.tabs.Clear();n.active=0;n.ready=false;
+        // Retire a slot rather than wrapping its generation.
+        if(n.id<=9223372034707292159){n.next=self.free;self.free=slot(n.id);}
+    }
+    // Remove one tab from a group that will remain non-empty.
+    fn Take(id:int64,panel:int64){
+        const n=self.nodes.Get(slot(id));
+        const old=position(n,panel);
+        var i=old;
+        while(i+1<n.tabs.Len()){n.tabs.Set(i,n.tabs.Get(i+1));i+=1;}
+        n.tabs.Pop();
+        if(n.active==panel){
+            if(old==n.tabs.Len()){n.active=n.tabs.Get(old-1);}
+            else{n.active=n.tabs.Get(old);}
+        }
+    }
+    // Promote sibling, preserving its full subtree and grandparent ratio.
+    fn Unlink(id:int64){
+        const n=self.nodes.Get(slot(id));
+        if(n.parent!=0){
+            const branch=self.nodes.Get(slot(n.parent));
+            var sibling=branch.first;
+            if(sibling==n.id){sibling=branch.second;}
+            self.Replace(branch,sibling);
+            self.Recycle(branch.id);
+        }
+        n.parent=0;n.ready=false;
+    }
+    fn Remove(panel:int64)->bool{
+        const id=group(self,panel);
+        if(id==0){return false;}
+        const n=self.nodes.Get(slot(id));
+        if(n.tabs.Len()==1){self.Unlink(id);self.Recycle(id);}else{self.Take(id,panel);}
+        return true;
+    }
+    fn Place(id:int64,x:int64,y:int64,w:int64,h:int64){
+        const n=self.nodes.Get(slot(id));
+        n.x=x;n.y=y;n.w=w;n.h=h;
+    }
+    fn Measure(id:int64){
+        const n=self.nodes.Get(slot(id));
+        if(n.axis==""){n.minW=self.minW;n.minH=self.minH;return;}
+        const a=self.nodes.Get(slot(n.first));const b=self.nodes.Get(slot(n.second));
+        // Saturate once even the largest legal client area cannot fit.
+        if(n.axis=="x"){
+            n.minW=Math.Imin(2000000000,a.minW+self.gap+b.minW);
+            n.minH=Math.Imax(a.minH,b.minH);
+        }else{
+            n.minW=Math.Imax(a.minW,b.minW);
+            n.minH=Math.Imin(2000000000,a.minH+self.gap+b.minH);
+        }
+    }
+    fn Arrange(id:int64){
+        const n=self.nodes.Get(slot(id));
+        if(n.axis==""){return;}
+        const a=self.nodes.Get(slot(n.first));const b=self.nodes.Get(slot(n.second));
+        if(n.axis=="x"){
+            const room=Math.Imax(0,n.w-self.gap);
+            const cut=portion(room,n.ratio,a.minW,b.minW);
+            n.sx=n.x+cut;n.sy=n.y;n.sw=n.w-room;n.sh=n.h;
+            self.Place(a.id,n.x,n.y,cut,n.h);
+            self.Place(b.id,n.sx+n.sw,n.y,room-cut,n.h);
+        }else{
+            const room=Math.Imax(0,n.h-self.gap);
+            const cut=portion(room,n.ratio,a.minH,b.minH);
+            n.sx=n.x;n.sy=n.y+cut;n.sw=n.w;n.sh=n.h-room;
+            self.Place(a.id,n.x,n.y,n.w,cut);
+            self.Place(b.id,n.x,n.sy+n.sh,n.w,room-cut);
+        }
+    }
+    // Middle half merges tabs; horizontal split wins normalized edge ties.
+    fn Probe(window:int64,x:int64,y:int64)->bool{
+        self.target=0;self.zone="";self.x=0;self.y=0;self.w=0;self.h=0;
+        const id=hit(self,window,x,y);
+        if(id==0){return false;}
+        const n=self.nodes.Get(slot(id));
+        if(n.axis!=""){return false;}
+        self.target=n.active;self.zone="center";self.x=n.x;self.y=n.y;self.w=n.w;self.h=n.h;
+        const dx=x-n.x;const dy=y-n.y;
+        const ex=Math.Imin(dx,n.w-1-dx);const ey=Math.Imin(dy,n.h-1-dy);
+        if(ex*4>=n.w && ey*4>=n.h){return true;}
+        if(ex*n.h<=ey*n.w){
+            const room=Math.Imax(0,n.w-self.gap);
+            const first=portion(room,5000,self.minW,self.minW);
+            if(dx*2<n.w){self.zone="left";self.w=first;}
+            else{self.zone="right";self.w=room-first;self.x=n.x+n.w-self.w;}
+        }else{
+            const room=Math.Imax(0,n.h-self.gap);
+            const first=portion(room,5000,self.minH,self.minH);
+            if(dy*2<n.h){self.zone="top";self.h=first;}
+            else{self.zone="bottom";self.h=room-first;self.y=n.y+n.h-self.h;}
+        }
+        return true;
+    }
+    fn Restore(text:string)->bool{
+        const candidate=create();
+        // Invalidate every older handle, including ones in the recycled pool.
+        var newest=self.base;
+        var i:int32=0;
+        while(i<self.nodes.Len()){newest=Math.Imax(newest,self.nodes.Get(i).id);i+=1;}
+        if(newest>=9223372034707292160){return false;}
+        candidate.base=(newest/STRIDE+1)*STRIDE;
+        if(!candidate.Decode(text)){return false;}
+        self.base=candidate.base;self.nodes=candidate.nodes;self.free=-1;self.order.Clear();
+        self.minW=candidate.minW;self.minH=candidate.minH;self.gap=candidate.gap;
+        self.target=0;self.zone="";self.x=0;self.y=0;self.w=0;self.h=0;
         return true;
     }
 
@@ -256,12 +368,6 @@ pub fn index(t:Tree,id:int64)->int32{
     return slot(id);
 }
 
-fn recycle(t:Tree,n:Node){
-    n.window=0;n.tabs.Clear();n.active=0;n.ready=false;
-    // Retire a slot rather than wrapping its generation.
-    if(n.id<=9223372034707292159){n.next=t.free;t.free=slot(n.id);}
-}
-
 pub fn root(t:Tree,window:int64)->int64{
     if(window<=0){return 0;}
     var i:int32=0;
@@ -305,35 +411,6 @@ pub fn reorder(t:Tree,panel:int64,index:int64)->bool{
     return t.Reorder(panel,index);
 }
 
-// Remove one tab from a group that will remain non-empty.
-fn take(n:Node,panel:int64){
-    const old=position(n,panel);
-    var i=old;
-    while(i+1<n.tabs.Len()){n.tabs.Set(i,n.tabs.Get(i+1));i+=1;}
-    n.tabs.Pop();
-    if(n.active==panel){
-        if(old==n.tabs.Len()){n.active=n.tabs.Get(old-1);}
-        else{n.active=n.tabs.Get(old);}
-    }
-}
-// Promote the sibling, preserving its full subtree and the grandparent ratio.
-fn unlink(t:Tree,n:Node){
-    if(n.parent!=0){
-        const branch=t.nodes.Get(slot(n.parent));
-        var sibling=branch.first;
-        if(sibling==n.id){sibling=branch.second;}
-        t.Replace(branch,sibling);
-        recycle(t,branch);
-    }
-    n.parent=0;n.ready=false;
-}
-pub fn remove(t:Tree,panel:int64)->bool{
-    const id=group(t,panel);
-    if(id==0){return false;}
-    const n=t.nodes.Get(slot(id));
-    if(n.tabs.Len()==1){unlink(t,n);recycle(t,n);}else{take(n,panel);}
-    return true;
-}
 pub fn detach(t:Tree,panel:int64,newWindow:int64,whole:bool)->bool{
     return t.Detach(panel,newWindow,whole);
 }
@@ -350,38 +427,7 @@ fn portion(room:int64,ratio:int64,a:int64,b:int64)->int64{
     if(a+b>room){return (room*a+(a+b)/2)/(a+b);}
     return Math.Imax(a,Math.Imin(room-b,(room*ratio+5000)/10000));
 }
-fn place(n:Node,x:int64,y:int64,w:int64,h:int64){
-    n.x=x;n.y=y;n.w=w;n.h=h;
-}
-fn measure(t:Tree,n:Node){
-    if(n.axis==""){n.minW=t.minW;n.minH=t.minH;return;}
-    const a=t.nodes.Get(slot(n.first));const b=t.nodes.Get(slot(n.second));
-    // Saturate once even the largest legal client area cannot fit.
-    if(n.axis=="x"){
-        n.minW=Math.Imin(2000000000,a.minW+t.gap+b.minW);
-        n.minH=Math.Imax(a.minH,b.minH);
-    }else{
-        n.minW=Math.Imax(a.minW,b.minW);
-        n.minH=Math.Imin(2000000000,a.minH+t.gap+b.minH);
-    }
-}
-fn arrange(t:Tree,n:Node){
-    if(n.axis==""){return;}
-    const a=t.nodes.Get(slot(n.first));const b=t.nodes.Get(slot(n.second));
-    if(n.axis=="x"){
-        const room=Math.Imax(0,n.w-t.gap);
-        const cut=portion(room,n.ratio,a.minW,b.minW);
-        n.sx=n.x+cut;n.sy=n.y;n.sw=n.w-room;n.sh=n.h;
-        place(a,n.x,n.y,cut,n.h);
-        place(b,n.sx+n.sw,n.y,room-cut,n.h);
-    }else{
-        const room=Math.Imax(0,n.h-t.gap);
-        const cut=portion(room,n.ratio,a.minH,b.minH);
-        n.sx=n.x;n.sy=n.y+cut;n.sw=n.w;n.sh=n.h-room;
-        place(a,n.x,n.y,n.w,cut);
-        place(b,n.x,n.sy+n.sh,n.w,room-cut);
-    }
-}
+
 fn length(v:int64)->bool{return v>=0 && v<=1000000000;}
 pub fn layout(t:Tree,window:int64,w:int64,h:int64)->bool{
     return t.Layout(window,w,h);
@@ -411,32 +457,6 @@ pub fn splitter(t:Tree,window:int64,x:int64,y:int64)->int64{
 }
 pub fn resize(t:Tree,splitId:int64,x:int64,y:int64)->bool{
     return t.Resize(splitId,x,y);
-}
-
-// The middle half on both axes merges tabs. At a corner the nearest edge
-// wins in normalized coordinates, with horizontal splits winning ties.
-pub fn probe(t:Tree,window:int64,x:int64,y:int64)->bool{
-    t.target=0;t.zone="";t.x=0;t.y=0;t.w=0;t.h=0;
-    const id=hit(t,window,x,y);
-    if(id==0){return false;}
-    const n=t.nodes.Get(slot(id));
-    if(n.axis!=""){return false;}
-    t.target=n.active;t.zone="center";t.x=n.x;t.y=n.y;t.w=n.w;t.h=n.h;
-    const dx=x-n.x;const dy=y-n.y;
-    const ex=Math.Imin(dx,n.w-1-dx);const ey=Math.Imin(dy,n.h-1-dy);
-    if(ex*4>=n.w && ey*4>=n.h){return true;}
-    if(ex*n.h<=ey*n.w){
-        const room=Math.Imax(0,n.w-t.gap);
-        const first=portion(room,5000,t.minW,t.minW);
-        if(dx*2<n.w){t.zone="left";t.w=first;}
-        else{t.zone="right";t.w=room-first;t.x=n.x+n.w-t.w;}
-    }else{
-        const room=Math.Imax(0,n.h-t.gap);
-        const first=portion(room,5000,t.minH,t.minH);
-        if(dy*2<n.h){t.zone="top";t.h=first;}
-        else{t.zone="bottom";t.h=room-first;t.y=n.y+n.h-t.h;}
-    }
-    return true;
 }
 
 // WGD1 records each nonempty window in preorder. Only logical IDs and
@@ -486,18 +506,6 @@ fn number(s:string)->int64{
     return value;
 }
 
-
-pub fn restore(t:Tree,text:string)->bool{
-    const candidate=create();
-    // Invalidate every older handle, including ones in the recycled pool.
-    var newest=t.base;
-    var i:int32=0;
-    while(i<t.nodes.Len()){newest=Math.Imax(newest,t.nodes.Get(i).id);i+=1;}
-    if(newest>=9223372034707292160){return false;}
-    candidate.base=(newest/STRIDE+1)*STRIDE;
-    if(!candidate.Decode(text)){return false;}
-    t.base=candidate.base;t.nodes=candidate.nodes;t.free=-1;t.order.Clear();
-    t.minW=candidate.minW;t.minH=candidate.minH;t.gap=candidate.gap;
-    t.target=0;t.zone="";t.x=0;t.y=0;t.w=0;t.h=0;
-    return true;
-}
+pub fn remove(t:Tree,panel:int64)->bool{return t.Remove(panel);}
+pub fn probe(t:Tree,window:int64,x:int64,y:int64)->bool{return t.Probe(window,x,y);}
+pub fn restore(t:Tree,text:string)->bool{return t.Restore(text);}
