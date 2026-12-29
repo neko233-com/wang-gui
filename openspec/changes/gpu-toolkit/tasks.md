@@ -16,3 +16,5 @@
 - [ ] 1.9 Interactive native focus-transfer/physical pointer capture proof and focused splitter drag on supported hosts.
 
 - [x] 1.10 Implement stable-ID parent-first tree projection, preserved expansion/selection, filtered ancestor paths, keyboard navigation math and bounded virtual row painting; pure ownership check, Mac VM/native, actual Metal/CGL (1001 projected / 4 rendered / 5 hits) passed.
+
+- [x] 1.11 Route pure timeline/splitter mutations through owners; strict standalone checks zero, affected VM/native 9/9 each; complete GUI ownership remediation remains open.

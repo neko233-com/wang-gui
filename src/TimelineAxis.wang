@@ -2,7 +2,25 @@
 // (frames, milliseconds, microseconds, samples, ...), never inferred.
 @Version("1")
 
-pub class Axis { ok:bool; duration:int64; width:int64; start:int64; span:int64; }
+pub class Axis {
+    ok:bool; duration:int64; width:int64; start:int64; span:int64;
+
+    fn Configure(duration:int64,width:int64)->bool{
+        if(!dimensions(duration,width)){return false;}
+        const fitted=!valid(self) || self.span==self.duration;
+        var span=duration;var start:int64=0;
+        if(!fitted){span=Math.Imin(self.span,duration);start=Math.Imin(self.start,duration-span);}
+        self.duration=duration;self.width=width;self.start=start;self.span=span;self.ok=true;return true;
+    }
+    fn View(start:int64,span:int64)->bool{
+        if(!valid(self) || span<1 || span>self.duration){return false;}
+        self.span=span;self.start=clamp(start,0,self.duration-span);return true;
+    }
+    fn Pan(delta:int64)->bool{
+        if(!valid(self)){return false;}
+        self.start+=clamp(delta,-self.start,self.duration-self.span-self.start);return true;
+    }
+}
 pub class Tick { unit:int64; pixel:int64; }
 pub class TickPlan { ok:bool; step:int64; ticks:List<Tick>; }
 
@@ -27,17 +45,8 @@ pub fn axis(duration:int64,width:int64)->Axis{
 }
 // Full-range views remain full-range when the clip duration changes; zoomed
 // views retain their span and offset when possible. Invalid input is inert.
-pub fn configure(a:Axis,duration:int64,width:int64)->bool{
-    if(!dimensions(duration,width)){return false;}
-    const fitted=!valid(a) || a.span==a.duration;
-    var span=duration;var start:int64=0;
-    if(!fitted){span=Math.Imin(a.span,duration);start=Math.Imin(a.start,duration-span);}
-    a.duration=duration;a.width=width;a.start=start;a.span=span;a.ok=true;return true;
-}
-pub fn view(a:Axis,start:int64,span:int64)->bool{
-    if(!valid(a) || span<1 || span>a.duration){return false;}
-    a.span=span;a.start=clamp(start,0,a.duration-span);return true;
-}
+pub fn configure(a:Axis,duration:int64,width:int64)->bool{return a.Configure(duration,width);}
+pub fn view(a:Axis,start:int64,span:int64)->bool{return a.View(start,span);}
 // Endpoints map to pixel zero and width-1. Out-of-view markers are distinct
 // from edge markers; pointer positions may deliberately clamp to the edges.
 pub fn pixel(a:Axis,unit:int64)->int64{
@@ -48,10 +57,7 @@ pub fn unit(a:Axis,pixel:int64)->int64{
     if(!valid(a)){return -1;}
     return a.start+round_ratio(clamp(pixel,0,a.width-1)*a.span,a.width-1);
 }
-pub fn pan(a:Axis,delta:int64)->bool{
-    if(!valid(a)){return false;}
-    a.start+=clamp(delta,-a.start,a.duration-a.span-a.start);return true;
-}
+pub fn pan(a:Axis,delta:int64)->bool{return a.Pan(delta);}
 // Zoom to a positive span, clipped to the full duration. Keep the timeline
 // unit nearest the given pointer pixel fixed unless the clip boundary clips
 // the new origin. All rounding is nearest with ties towards the greater unit.

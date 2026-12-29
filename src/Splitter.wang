@@ -5,6 +5,35 @@
 pub class Axis {
     ok:bool; verticalMotion:bool; total:int64; first:int64; minFirst:int64; minSecond:int64; gap:int64;
     dragging:bool; pressPixel:int64; pressFirst:int64;
+
+    fn Configure(total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
+        if(self.dragging || !bounds(total,minFirst,minSecond,gap)){return false;}
+        self.total=total;self.minFirst=minFirst;self.minSecond=minSecond;self.gap=gap;
+        self.first=clamp(self,self.first);self.ok=true;return true;
+    }
+    fn Set(first:int64)->bool{
+        if(!valid(self) || self.dragging){return false;}
+        self.first=clamp(self,first);return true;
+    }
+    fn Begin(pixel:int64)->bool{
+        if(!valid(self) || self.dragging || !coordinate(pixel)){return false;}
+        self.dragging=true;self.pressPixel=pixel;self.pressFirst=self.first;return true;
+    }
+    fn Move(pixel:int64)->bool{
+        if(!valid(self) || !self.dragging || !coordinate(pixel) || !coordinate(self.pressPixel)
+            || self.pressFirst<self.minFirst || self.pressFirst>self.total-self.gap-self.minSecond){return false;}
+        self.first=clamp(self,self.pressFirst+pixel-self.pressPixel);return true;
+    }
+    fn Finish(pixel:int64)->bool{
+        if(!self.Move(pixel)){return false;}
+        self.dragging=false;return true;
+    }
+    fn Cancel()->bool{
+        if(!self.dragging){return false;}
+        const restore=valid(self) && self.pressFirst>=self.minFirst && self.pressFirst<=self.total-self.gap-self.minSecond;
+        if(restore){self.first=self.pressFirst;}
+        self.dragging=false;return restore;
+    }
 }
 fn bounds(total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
     return total>=1 && total<=1000000000 && minFirst>=0 && minFirst<=1000000000
@@ -24,36 +53,14 @@ pub fn axis(verticalMotion:bool,total:int64,first:int64,minFirst:int64,minSecond
 }
 // Impossible constraints or a mid-drag geometry change are rejected without
 // mutating the previous layout. Cancel/finish the drag before reconfiguring.
-pub fn configure(a:Axis,total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
-    if(a.dragging || !bounds(total,minFirst,minSecond,gap)){return false;}
-    a.total=total;a.minFirst=minFirst;a.minSecond=minSecond;a.gap=gap;
-    a.first=clamp(a,a.first);a.ok=true;return true;
-}
-pub fn set(a:Axis,first:int64)->bool{
-    if(!valid(a) || a.dragging){return false;}
-    a.first=clamp(a,first);return true;
-}
+pub fn configure(a:Axis,total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{return a.Configure(total,minFirst,minSecond,gap);}
+pub fn set(a:Axis,first:int64)->bool{return a.Set(first);}
 pub fn first(a:Axis)->int64{if(!valid(a)){return -1;}return a.first;}
 pub fn second(a:Axis)->int64{if(!valid(a)){return -1;}return a.total-a.first-a.gap;}
-pub fn begin(a:Axis,pixel:int64)->bool{
-    if(!valid(a) || a.dragging || !coordinate(pixel)){return false;}
-    a.dragging=true;a.pressPixel=pixel;a.pressFirst=a.first;return true;
-}
-pub fn move(a:Axis,pixel:int64)->bool{
-    if(!valid(a) || !a.dragging || !coordinate(pixel) || !coordinate(a.pressPixel)
-        || a.pressFirst<a.minFirst || a.pressFirst>a.total-a.gap-a.minSecond){return false;}
-    a.first=clamp(a,a.pressFirst+pixel-a.pressPixel);return true;
-}
-pub fn finish(a:Axis,pixel:int64)->bool{
-    if(!move(a,pixel)){return false;}
-    a.dragging=false;return true;
-}
-pub fn cancel(a:Axis)->bool{
-    if(!a.dragging){return false;}
-    const restore=valid(a) && a.pressFirst>=a.minFirst && a.pressFirst<=a.total-a.gap-a.minSecond;
-    if(restore){a.first=a.pressFirst;}
-    a.dragging=false;return restore;
-}
+pub fn begin(a:Axis,pixel:int64)->bool{return a.Begin(pixel);}
+pub fn move(a:Axis,pixel:int64)->bool{return a.Move(pixel);}
+pub fn finish(a:Axis,pixel:int64)->bool{return a.Finish(pixel);}
+pub fn cancel(a:Axis)->bool{return a.Cancel();}
 // Pure event reduction; the native GUI adapter supplies actual focus/grab
 // observations. Primary release is consumed even when a host drops capture
 // as part of delivering it, but a lost focus always rolls back.

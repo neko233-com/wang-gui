@@ -11,6 +11,10 @@ import "../src/retained.wang" as rt;
 @Version("1")
 ```
 
+## Ownership cleanup / 所有权检查
+
+`TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/gui.wang` still reports **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
+
 ## 工具栏与网格
 
 用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
