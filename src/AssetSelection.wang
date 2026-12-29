@@ -1,0 +1,147 @@
+// Sparse row-major selection over one caller-owned immutable order revision.
+// Stable domain IDs are supplied by the caller, never inferred from indexes.
+// No allocation proportional to logical item count; interval/mapping caps fail
+// transactionally rather than silently dropping selection or reusing old order.
+@Version("1")
+const Capacity:int64=1073741824;
+const SpanCapacity:int32=1024;
+const MappingCapacity:int32=4096;
+
+pub class Span { Start:int64; End:int64; }
+pub class Mapping { OldIndex:int64; NewIndex:int64; Id:string; }
+pub class Page { Ok:bool; Total:int64; NextOffset:int64; Indices:List<int64>; }
+pub class Selection {
+    Ok:bool; Count:int64; Revision:int64; MaxSpans:int32; SelectedCount:int64;
+    AnchorIndex:int64; AnchorId:string; FocusIndex:int64; FocusId:string;
+    Spans:List<Span>;
+
+    fn Commit(next:List<Span>)->bool{
+        if(next.Len()>self.MaxSpans){return false;}
+        var total:int64=0;const owned:List<Span> = List.New();
+        for i in 0..next.Len(){const span=next.Get(i);total+=span.End-span.Start;owned.Push(new Span{Start:span.Start,End:span.End});}
+        self.Spans=owned;self.SelectedCount=total;return true;
+    }
+    fn Clear(revision:int64)->bool{
+        if(!self.Ok||revision!=self.Revision){return false;}const empty:List<Span> = List.New();self.Commit(empty);
+        self.AnchorIndex=-1;self.AnchorId="";self.FocusIndex=-1;self.FocusId="";return true;
+    }
+    fn All(revision:int64)->bool{
+        if(!self.Ok||revision!=self.Revision){return false;}
+        const next:List<Span> = List.New();if(self.Count>0){next.Push(new Span{Start:0,End:self.Count});}return self.Commit(next);
+    }
+    fn Change(start:int64,end:int64,mode:string)->bool{
+        const next:List<Span> = List.New();if(mode=="replace"){next.Push(new Span{Start:start,End:end});return self.Commit(next);}
+        if(mode=="subtract"){
+            for i in 0..self.Spans.Len(){const cur=self.Spans.Get(i);
+                if(cur.End<=start||cur.Start>=end){next.Push(new Span{Start:cur.Start,End:cur.End});}
+                else{if(cur.Start<start){next.Push(new Span{Start:cur.Start,End:start});}if(cur.End>end){next.Push(new Span{Start:end,End:cur.End});}}
+            }return self.Commit(next);
+        }
+        if(mode!="union"){return false;}
+        var a=start;var b=end;var inserted=false;
+        for i in 0..self.Spans.Len(){const cur=self.Spans.Get(i);
+            if(cur.End<a||inserted){next.Push(new Span{Start:cur.Start,End:cur.End});}
+            else if(cur.Start>b){next.Push(new Span{Start:a,End:b});inserted=true;next.Push(new Span{Start:cur.Start,End:cur.End});}
+            else{a=Math.Imin(a,cur.Start);b=Math.Imax(b,cur.End);}
+        }
+        if(!inserted){next.Push(new Span{Start:a,End:b});}return self.Commit(next);
+    }
+    fn Select(index:int64,id:string,revision:int64,mode:string)->bool{
+        if(!self.Ok||revision!=self.Revision||index<0||index>=self.Count||!ValidId(id)||
+            (self.AnchorIndex==index&&self.AnchorId!=id)||(self.FocusIndex==index&&self.FocusId!=id)||
+            (self.AnchorId==id&&self.AnchorIndex!=index)||(self.FocusId==id&&self.FocusIndex!=index)){return false;}
+        var anchor=index;var anchorId=id;var start=index;var end=index+1;var op="replace";
+        if(mode=="toggle"){op="union";if(ContainsSpans(self.Spans,index)){op="subtract";}}
+        else if(mode=="range"||mode=="add-range"||mode=="subtract-range"){
+            if(self.AnchorIndex>=0){anchor=self.AnchorIndex;anchorId=self.AnchorId;}
+            start=Math.Imin(anchor,index);end=Math.Imax(anchor,index)+1;
+            if(mode=="add-range"){op="union";}else if(mode=="subtract-range"){op="subtract";}
+        }else if(mode!="replace"){return false;}
+        if(!self.Change(start,end,op)){return false;}
+        self.AnchorIndex=anchor;self.AnchorId=anchorId;self.FocusIndex=index;self.FocusId=id;return true;
+    }
+    // Explicit rectangle/range reducer for a caller's marquee workflow. The
+    // anchor/focus remain unchanged; app chooses which ordered ranges to submit.
+    fn EditRange(start:int64,end:int64,revision:int64,mode:string)->bool{
+        if(!self.Ok||revision!=self.Revision||start<0||end<=start||end>self.Count){return false;}
+        if(mode!="replace"&&mode!="union"&&mode!="subtract"){return false;}return self.Change(start,end,mode);
+    }
+    fn ResizePrefix(newCount:int64,oldRevision:int64,newRevision:int64)->bool{
+        if(!self.Ok||oldRevision!=self.Revision||newRevision<=oldRevision||newCount<0||newCount>Capacity){return false;}
+        const next:List<Span> = List.New();for i in 0..self.Spans.Len(){const span=self.Spans.Get(i);if(span.Start<newCount){next.Push(new Span{Start:span.Start,End:Math.Imin(span.End,newCount)});}}
+        if(!self.Commit(next)){return false;}self.Count=newCount;self.Revision=newRevision;
+        if(self.AnchorIndex>=newCount){self.AnchorIndex=-1;self.AnchorId="";}if(self.FocusIndex>=newCount){self.FocusIndex=-1;self.FocusId="";}return true;
+    }
+    // Caller supplies a compact canonical exact mapping after an order change.
+    // Membership provenance belongs to caller; we verify shape, count/removal
+    // accounting and known anchor/focus stable identity + selected state.
+    fn Rebase(next:List<Span>,removed:int64,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{
+        if(!self.Ok||oldRevision!=self.Revision||newRevision<=oldRevision||newCount<0||newCount>Capacity||removed<0||removed>self.SelectedCount||next.Len()>self.MaxSpans){return false;}
+        var total:int64=0;var previous:int64=-1;
+        for i in 0..next.Len(){const span=next.Get(i);if(span.Start<0||span.End<=span.Start||span.End>newCount||span.Start<=previous){return false;}previous=span.End;total+=span.End-span.Start;}
+        if(total!=self.SelectedCount-removed||!ValidRemap(self.AnchorIndex,self.AnchorId,newAnchor,anchorId,newCount)||!ValidRemap(self.FocusIndex,self.FocusId,newFocus,focusId,newCount)){return false;}
+        if(newAnchor>=0&&newFocus>=0&&((newAnchor==newFocus)!=(anchorId==focusId))){return false;}
+        if(newAnchor>=0&&ContainsSpans(self.Spans,self.AnchorIndex)!=ContainsSpans(next,newAnchor)){return false;}
+        if(newFocus>=0&&ContainsSpans(self.Spans,self.FocusIndex)!=ContainsSpans(next,newFocus)){return false;}
+        if(!self.Commit(next)){return false;}self.Count=newCount;self.Revision=newRevision;self.AnchorIndex=newAnchor;self.AnchorId=anchorId;self.FocusIndex=newFocus;self.FocusId=focusId;return true;
+    }
+    // Bounded complete identity remap for small selected sets. Every old
+    // selected index occurs once; surviving new positions sorted and unique.
+    // A removed identity uses NewIndex=-1. No arbitrary billion-ID enumeration.
+    fn RebaseItems(items:List<Mapping>,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{
+        if(!self.Ok||oldRevision!=self.Revision||newRevision<=oldRevision||newCount<0||newCount>Capacity||self.SelectedCount>MappingCapacity||items.Len()!=self.SelectedCount){return false;}
+        const oldSeen:Map<int64,bool> = Map.New();const ids:Map<string,bool> = Map.New();const next:List<Span> = List.New();
+        var removed:int64=0;var first:int64=-1;var last:int64=-1;
+        for i in 0..items.Len(){const row=items.Get(i);
+            if(row.OldIndex<0||row.OldIndex>=self.Count||!ContainsSpans(self.Spans,row.OldIndex)||oldSeen.Has(row.OldIndex)||!ValidId(row.Id)||ids.Has(row.Id)||row.NewIndex< -1||row.NewIndex>=newCount){return false;}
+            if(row.OldIndex==self.AnchorIndex&&(row.Id!=self.AnchorId||row.NewIndex!=newAnchor)){return false;}
+            if(row.OldIndex==self.FocusIndex&&(row.Id!=self.FocusId||row.NewIndex!=newFocus)){return false;}
+            oldSeen.Set(row.OldIndex,true);ids.Set(row.Id,true);
+            if(row.NewIndex<0){removed+=1;continue;}
+            if(row.NewIndex<=last){return false;}
+            if(first<0){first=row.NewIndex;}else if(row.NewIndex!=last+1){next.Push(new Span{Start:first,End:last+1});if(next.Len()>self.MaxSpans){return false;}first=row.NewIndex;}
+            last=row.NewIndex;
+        }
+        if(first>=0){next.Push(new Span{Start:first,End:last+1});}
+        return self.Rebase(next,removed,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);
+    }
+}
+fn ValidId(id:string)->bool{
+    const raw=id.AsBytes();if(raw.Len()<1||raw.Len()>256){return false;}
+    for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
+}
+fn ValidRemap(old:int64,id:string,next:int64,nextId:string,count:int64)->bool{
+    if(old<0){return next== -1&&nextId=="";}
+    if(next== -1){return nextId=="";}
+    return next>=0&&next<count&&nextId==id&&ValidId(nextId);
+}
+fn ContainsSpans(values:List<Span>,index:int64)->bool{
+    var lo:int32=0;var hi=values.Len();
+    while(lo<hi){const mid=lo+(hi-lo)/2;const s=values.Get(mid);if(index<s.Start){hi=mid;}else if(index>=s.End){lo=mid+1;}else{return true;}}return false;
+}
+pub fn create(count:int64,revision:int64,maxSpans:int32)->Selection{
+    const s=new Selection{Ok:false,Count:0,Revision:0,MaxSpans:1,SelectedCount:0,AnchorIndex:-1,AnchorId:"",FocusIndex:-1,FocusId:"",Spans:List.New()};
+    if(count>=0&&count<=Capacity&&revision>=0&&maxSpans>=1&&maxSpans<=SpanCapacity){s.Ok=true;s.Count=count;s.Revision=revision;s.MaxSpans=maxSpans;}return s;
+}
+pub fn contains(s:Selection,index:int64,revision:int64)->bool{return s.Ok&&revision==s.Revision&&index>=0&&index<s.Count&&ContainsSpans(s.Spans,index);}
+pub fn select(s:Selection,index:int64,id:string,revision:int64,mode:string)->bool{return s.Select(index,id,revision,mode);}
+pub fn clear(s:Selection,revision:int64)->bool{return s.Clear(revision);}
+pub fn select_all(s:Selection,revision:int64)->bool{return s.All(revision);}
+pub fn edit_range(s:Selection,start:int64,end:int64,revision:int64,mode:string)->bool{return s.EditRange(start,end,revision,mode);}
+pub fn resize_prefix(s:Selection,newCount:int64,oldRevision:int64,newRevision:int64)->bool{return s.ResizePrefix(newCount,oldRevision,newRevision);}
+pub fn rebase(s:Selection,next:List<Span>,removed:int64,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return s.Rebase(next,removed,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn rebase_items(s:Selection,items:List<Mapping>,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return s.RebaseItems(items,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn span_count(s:Selection,revision:int64)->int32{if(!s.Ok||revision!=s.Revision){return -1;}return s.Spans.Len();}
+pub fn span_at(s:Selection,index:int32,revision:int64)->Span{
+    if(!s.Ok||revision!=s.Revision||index<0||index>=s.Spans.Len()){return new Span{Start:-1,End:-1};}
+    const x=s.Spans.Get(index);return new Span{Start:x.Start,End:x.End};
+}
+// Page selected indices in ascending original order without allocating all.
+pub fn page(s:Selection,offset:int64,limit:int32,revision:int64)->Page{
+    const indices:List<int64> = List.New();const p=new Page{Ok:false,Total:0,NextOffset:-1,Indices:indices};
+    if(!s.Ok||revision!=s.Revision||offset<0||offset>s.SelectedCount||limit<1||limit>128){return p;}p.Ok=true;p.Total=s.SelectedCount;
+    var skip=offset;var i:int32=0;
+    while(i<s.Spans.Len()&&indices.Len()<limit){const span=s.Spans.Get(i);const count=span.End-span.Start;i+=1;if(skip>=count){skip-=count;continue;}
+        var at=span.Start+skip;skip=0;while(at<span.End&&indices.Len()<limit){indices.Push(at);at+=1;}}
+    if(offset+indices.Len()<s.SelectedCount){p.NextOffset=offset+indices.Len();}return p;
+}

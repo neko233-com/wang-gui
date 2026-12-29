@@ -8,6 +8,7 @@ import "tracks.wang" as tr;
 import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "VirtualGrid.wang" as grid;
+import "AssetSelection.wang" as selection;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -567,6 +568,35 @@ pub fn grid_register(v:Ui,g:grid.Grid,index:int64,id:string,viewportX:int64,view
     const hit=bounds(v,id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);if(hit.w<=0||hit.h<=0){return false;}
     v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);return true;
 }
+
+// Stored application state uses a directly nameable GUI package type.
+pub class SelectionControl { Model:selection.Selection; }
+pub class SelectionRemap { Items:List<selection.Mapping>; Spans:List<selection.Span>;
+    fn Clear(){self.Items.Clear();self.Spans.Clear();}
+    fn AddItem(oldIndex:int64,newIndex:int64,id:string)->bool{if(self.Items.Len()>=4096){return false;}self.Items.Push(new selection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id});return true;}
+    fn AddSpan(start:int64,end:int64)->bool{if(self.Spans.Len()>=1024){return false;}self.Spans.Push(new selection.Span{Start:start,End:end});return true;}
+}
+// AssetSelection: bounded sparse selection over explicit order revision.
+pub fn selection_control(count:int64,revision:int64,maxSpans:int32)->SelectionControl{return new SelectionControl{Model:selection.create(count,revision,maxSpans)};}
+pub fn selection_remap()->SelectionRemap{return new SelectionRemap{Items:List.New(),Spans:List.New()};}
+pub fn selection_remap_clear(r:SelectionRemap){r.Clear();}
+pub fn selection_remap_item(r:SelectionRemap,oldIndex:int64,newIndex:int64,id:string)->bool{return r.AddItem(oldIndex,newIndex,id);}
+pub fn selection_remap_span(r:SelectionRemap,start:int64,end:int64)->bool{return r.AddSpan(start,end);}
+
+pub fn selection_create(count:int64,revision:int64,maxSpans:int32)->selection.Selection{return selection.create(count,revision,maxSpans);}
+pub fn selection_contains(s:selection.Selection,index:int64,revision:int64)->bool{return selection.contains(s,index,revision);}
+pub fn selection_select(s:selection.Selection,index:int64,id:string,revision:int64,mode:string)->bool{return selection.select(s,index,id,revision,mode);}
+pub fn selection_clear(s:selection.Selection,revision:int64)->bool{return selection.clear(s,revision);}
+pub fn selection_all(s:selection.Selection,revision:int64)->bool{return selection.select_all(s,revision);}
+pub fn selection_edit_range(s:selection.Selection,start:int64,end:int64,revision:int64,mode:string)->bool{return selection.edit_range(s,start,end,revision,mode);}
+pub fn selection_resize_prefix(s:selection.Selection,newCount:int64,oldRevision:int64,newRevision:int64)->bool{return selection.resize_prefix(s,newCount,oldRevision,newRevision);}
+pub fn selection_rebase(s:selection.Selection,next:List<selection.Span>,removed:int64,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return selection.rebase(s,next,removed,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn selection_mapping(oldIndex:int64,newIndex:int64,id:string)->selection.Mapping{return new selection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id};}
+pub fn selection_span(start:int64,end:int64)->selection.Span{return new selection.Span{Start:start,End:end};}
+pub fn selection_rebase_items(s:selection.Selection,items:List<selection.Mapping>,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return selection.rebase_items(s,items,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn selection_span_count(s:selection.Selection,revision:int64)->int32{return selection.span_count(s,revision);}
+pub fn selection_span_at(s:selection.Selection,index:int32,revision:int64)->selection.Span{return selection.span_at(s,index,revision);}
+pub fn selection_page(s:selection.Selection,offset:int64,limit:int32,revision:int64)->selection.Page{return selection.page(s,offset,limit,revision);}
 
 // retained.wang
 pub fn cache_create()->rt.Cache{return rt.create();}

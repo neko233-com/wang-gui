@@ -1,0 +1,67 @@
+import "../src/AssetSelection.wang" as selection;
+import "../src/gui.wang" as gui;
+@Version("1")
+class State { Selected:gui.SelectionControl; }
+@Test
+fn BillionSelectAllSparseAndPageAcrossHole(){
+    const s=selection.create(1000000000,1,16);Assert(s.Ok);Assert(selection.select_all(s,1));AssertEq(s.SelectedCount,1000000000);AssertEq(selection.span_count(s,1),1);
+    Assert(selection.select(s,500000000,"asset-GUID-A",1,"toggle"));AssertEq(s.SelectedCount,999999999);AssertEq(selection.span_count(s,1),2);
+    Assert(selection.contains(s,499999999,1));Assert(!selection.contains(s,500000000,1));Assert(selection.contains(s,500000001,1));Assert(!selection.contains(s,500000001,2));
+    const page=selection.page(s,499999998,4,1);Assert(page.Ok);AssertEq(page.Total,999999999);AssertEq(page.NextOffset,500000002);AssertEq(page.Indices.Get(0),499999998);AssertEq(page.Indices.Get(1),499999999);AssertEq(page.Indices.Get(2),500000001);AssertEq(page.Indices.Get(3),500000002);
+    const tail=selection.page(s,999999997,128,1);AssertEq(tail.Indices.Len(),2);AssertEq(tail.Indices.Get(1),999999999);AssertEq(tail.NextOffset,-1);
+    Assert(!selection.page(s,0,129,1).Ok);Assert(!selection.page(s,0,2,2).Ok);Assert(!selection.page(s,1000000000,1,1).Ok);
+    Assert(selection.select(s,500000000,"asset-GUID-A",1,"toggle"));AssertEq(selection.span_count(s,1),1);AssertEq(s.SelectedCount,1000000000);
+}
+@Test
+fn StableAnchorFocusAndRangeModes(){
+    const s=selection.create(20,7,10);Assert(selection.select(s,4,"bone-D",7,"replace"));Assert(selection.select(s,8,"bone-H",7,"range"));
+    AssertEq(s.AnchorIndex,4);AssertEq(s.AnchorId,"bone-D");AssertEq(s.FocusIndex,8);AssertEq(s.FocusId,"bone-H");AssertEq(s.SelectedCount,5);
+    Assert(!selection.select(s,9,"bone-D",7,"toggle"));Assert(!selection.select(s,10,"bone-H",7,"replace"));
+    const mapped:List<selection.Span> = List.New();mapped.Push(new selection.Span{Start:1,End:6});
+    Assert(!selection.rebase(s,mapped,0,20,7,8,1,"bone-D",1,"bone-H"));AssertEq(s.Revision,7);
+    Assert(selection.select(s,2,"bone-B",7,"add-range"));AssertEq(s.SelectedCount,7);AssertEq(selection.span_at(s,0,7).Start,2);AssertEq(selection.span_at(s,0,7).End,9);
+    Assert(selection.select(s,6,"bone-F",7,"subtract-range"));AssertEq(s.SelectedCount,4);AssertEq(selection.span_count(s,7),2);AssertEq(s.AnchorIndex,4);Assert(!selection.contains(s,4,7));
+    Assert(!selection.select(s,6,"wrong-domain-F",7,"toggle"));Assert(!selection.select(s,4,"wrong-domain-D",7,"range"));Assert(!selection.select(s,10,"bone-J",8,"replace"));AssertEq(s.SelectedCount,4);AssertEq(s.FocusId,"bone-F");
+    Assert(selection.edit_range(s,4,7,7,"union"));AssertEq(s.SelectedCount,7);AssertEq(selection.span_count(s,7),1);Assert(!selection.edit_range(s,9,8,7,"subtract"));
+    Assert(selection.clear(s,7));AssertEq(s.AnchorIndex,-1);AssertEq(s.FocusId,"");AssertEq(s.SelectedCount,0);Assert(!selection.select(s,0,"",7,"replace"));Assert(!selection.select(s,0,"bad\nID",7,"replace"));
+    Assert(selection.select(s,3,"bone-C",7,"range"));AssertEq(s.AnchorId,"bone-C");AssertEq(s.SelectedCount,1);
+}
+@Test
+fn FragmentBudgetAndPrefixResizeTransactional(){
+    const s=selection.create(10,1,2);Assert(selection.select_all(s,1));Assert(selection.select(s,4,"A4",1,"toggle"));AssertEq(s.SelectedCount,9);AssertEq(selection.span_count(s,1),2);
+    Assert(!selection.select(s,2,"A2",1,"toggle"));AssertEq(s.SelectedCount,9);AssertEq(s.AnchorId,"A4");Assert(selection.contains(s,2,1));
+    Assert(!selection.resize_prefix(s,20,2,3));Assert(!selection.resize_prefix(s,20,1,1));Assert(selection.resize_prefix(s,20,1,2));AssertEq(s.Count,20);AssertEq(s.SelectedCount,9);Assert(!selection.contains(s,10,2));Assert(!selection.contains(s,2,1));
+    Assert(selection.resize_prefix(s,4,2,3));AssertEq(s.SelectedCount,4);AssertEq(s.AnchorIndex,-1);AssertEq(s.FocusId,"");AssertEq(selection.span_count(s,3),1);
+    Assert(!selection.create(1073741825,0,1).Ok);Assert(!selection.create(5,-1,1).Ok);Assert(!selection.create(5,0,1025).Ok);
+}
+@Test
+fn FullSelectedIdMappingReorderAndRemoval(){
+    const holder=new State{Selected:gui.selection_control(10,1,8)};const s=holder.Selected.Model;
+    Assert(gui.selection_select(s,2,"asset-A",1,"replace"));Assert(gui.selection_select(s,5,"asset-B",1,"toggle"));Assert(gui.selection_select(s,9,"asset-C",1,"toggle"));AssertEq(s.SelectedCount,3);
+    const builder=gui.selection_remap();Assert(gui.selection_remap_item(builder,9,1,"asset-C"));Assert(gui.selection_remap_item(builder,2,4,"asset-A"));
+    Assert(!gui.selection_rebase_items(s,builder.Items,10,1,2,1,"asset-C",1,"asset-C"));AssertEq(s.Revision,1);AssertEq(s.SelectedCount,3);
+    Assert(gui.selection_remap_item(builder,5,-1,"asset-B"));Assert(!gui.selection_rebase_items(s,builder.Items,10,1,2,4,"asset-C",4,"asset-C"));AssertEq(s.Revision,1);
+    Assert(gui.selection_rebase_items(s,builder.Items,10,1,2,1,"asset-C",1,"asset-C"));AssertEq(s.SelectedCount,2);AssertEq(s.AnchorIndex,1);AssertEq(s.AnchorId,"asset-C");Assert(gui.selection_contains(s,1,2));Assert(gui.selection_contains(s,4,2));Assert(!gui.selection_contains(s,2,2));Assert(!gui.selection_contains(s,9,1));
+    gui.selection_remap_clear(builder);Assert(gui.selection_remap_item(builder,1,0,"wrong"));Assert(gui.selection_remap_item(builder,4,3,"asset-A"));Assert(!gui.selection_rebase_items(s,builder.Items,10,2,3,0,"asset-C",0,"asset-C"));AssertEq(s.Revision,2);
+    gui.selection_remap_clear(builder);Assert(gui.selection_remap_item(builder,1,0,"asset-C"));Assert(gui.selection_remap_item(builder,1,3,"asset-A"));Assert(!gui.selection_rebase_items(s,builder.Items,10,2,3,0,"asset-C",0,"asset-C"));
+    gui.selection_remap_clear(builder);Assert(gui.selection_remap_item(builder,1,0,"asset-C"));Assert(gui.selection_remap_item(builder,4,0,"asset-A"));Assert(!gui.selection_rebase_items(s,builder.Items,10,2,3,0,"asset-C",0,"asset-C"));
+    AssertEq(s.SelectedCount,2);AssertEq(s.Revision,2);
+}
+@Test
+fn CompactRebaseIsExplicitAndCountPreserving(){
+    const s=gui.selection_create(1000000000,1,4);Assert(gui.selection_all(s,1));const builder=gui.selection_remap();
+    Assert(gui.selection_remap_span(builder,0,999999999));Assert(!gui.selection_rebase(s,builder.Spans,0,999999999,1,2,-1,"",-1,""));AssertEq(s.Revision,1);
+    Assert(gui.selection_rebase(s,builder.Spans,1,999999999,1,2,-1,"",-1,""));AssertEq(s.SelectedCount,999999999);AssertEq(gui.selection_span_count(s,2),1);
+    Assert(!gui.selection_rebase_items(s,builder.Items,999999999,2,3,-1,"",-1,""));AssertEq(s.Revision,2);
+    gui.selection_remap_clear(builder);Assert(gui.selection_remap_span(builder,0,1));Assert(gui.selection_remap_span(builder,1,999999999));Assert(!gui.selection_rebase(s,builder.Spans,0,999999999,2,3,-1,"",-1,""));AssertEq(s.SelectedCount,999999999);
+    gui.selection_remap_clear(builder);Assert(gui.selection_remap_span(builder,0,999999999));Assert(gui.selection_rebase(s,builder.Spans,0,999999999,2,3,-1,"",-1,""));
+}
+@Test
+fn SmallReferenceRangeSweep(){
+    const s=selection.create(32,1,32);const expected:List<bool> = List.New();for i in 0..32{expected.Push(false);}
+    for k in 0..128{const a=(k*17+3)%32;const b=Math.Imin(32,a+1+k%9);var mode="union";if(k%3==1){mode="subtract";}if(k%3==2){mode="replace";}
+        Assert(selection.edit_range(s,a,b,1,mode));var total:int64=0;
+        for i in 0..32{var chosen=expected.Get(i);if(mode=="replace"){chosen=i>=a&&i<b;}else if(i>=a&&i<b){chosen=mode=="union";}expected.Set(i,chosen);AssertEq(selection.contains(s,i,1),chosen);if(chosen){total+=1;}}
+        AssertEq(s.SelectedCount,total);const page=selection.page(s,0,128,1);AssertEq(page.Indices.Len() as int64,total);var index:int32=0;for i in 0..32{if(expected.Get(i)){AssertEq(page.Indices.Get(index),i as int64);index+=1;}}
+    }
+}
