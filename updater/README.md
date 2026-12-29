@@ -49,3 +49,22 @@ separate.
 Use examples/DryRunConsumer.wang in an ordinary installed typed project
 with installer/updater/paint dependencies, pinned exact releases. The
 sample uses tiny synthetic manifests, no actual filesystem/network action.
+
+Actual public independent installed ordinary package receipt: updater/
+and drawlist/ same exact GUI a2cf06607acd40e45d482858a822c458a0b07142,
+installer cb3653704d43c15dfbd3b08244ef902e03239963, v3 lock.
+Strict check 7 modules/217 functions/43 structs ownership zero. Explicit
+CWANG=0 compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18
+VM actual sample emitted WGDL paint
+9a97e7b4742fec58187795ca7d2adcf151c9541bfd89aa1a263f788306b05538,
+hit
+37360ff1283a35874f6617ac4a20d869db11262b9d1b0b947d8ccf7a4531e037,
+dialog
+4a1a0be928a665a6c6600751a335643e9afdf2be2560982ecab7362b538fee21,
+ReplacementOnRestart and 4 enabled hits (no Stage/Apply hits).
+Actual Apple native compile refused stock Mach-O fixed slot capacity
+exceeded (both this small ordinary app and the whole updater test file);
+no hosted/VM bundle fallback. Wait scalable stock linker. No actual GPU,
+verification, download, file mutation or installation claim. Reproduce
+with examples/DryRunConsumer.wang as src/Main.wang and the two exact
+manifest/lock files in a new owned ordinary package.
