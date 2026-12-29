@@ -94,11 +94,19 @@ fn Rectangle(c:Registered)->json{
     if(c.CanSetValue){Json.Push(actions,Json.FromString("set-value"));const numeric=Json.Object();numeric.Put("minimum",Json.FromI64(c.Minimum));numeric.Put("maximum",Json.FromI64(c.Maximum));numeric.Put("step",Json.FromI64(c.Step));numeric.Put("value",Json.FromI64(c.NumericValue));d.Put("numeric",numeric);}d.Put("actions",actions);
     if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
 }
+// Complete exact equality of the admitted owned snapshot. Do not shortcut
+// validation or use a probabilistic hash to decide semantic identity.
+fn SameRegistered(a:Registered,b:Registered)->bool{
+    if(a.Id!=b.Id||a.Ordinal!=b.Ordinal||a.X!=b.X||a.Y!=b.Y||a.Width!=b.Width||a.Height!=b.Height||a.Role!=b.Role||a.Label!=b.Label||a.CanActivate!=b.CanActivate||
+        a.ParentIndex!=b.ParentIndex||a.ParentId!=b.ParentId||a.ParentOrdinal!=b.ParentOrdinal||a.TextLimit!=b.TextLimit||a.CanToggle!=b.CanToggle||a.CanSetValue!=b.CanSetValue||
+        a.CanFocus!=b.CanFocus||a.CanNavigate!=b.CanNavigate||a.Minimum!=b.Minimum||a.Maximum!=b.Maximum||a.Step!=b.Step||a.NumericValue!=b.NumericValue||a.States.Len()!=b.States.Len()){return false;}
+    var i:int32=0;while(i<a.States.Len()){if(a.States.Get(i)!=b.States.Get(i)){return false;}i+=1;}return true;
+}
 fn Inside(c:Registered,x:int64,y:int64)->bool{return x>=c.X&&y>=c.Y&&x<c.X+c.Width&&y<c.Y+c.Height;}
 pub class Session {
     instance:string; token:string; listener:int64; peer:int64; deadline:int64; input:bytes; used:int32;
     outgoing:bytes; sent:int32; waiting:bool; revision:int64; fingerprint:string; published:bool;
-    width:int64; height:int64; controls:List<Registered>; snapshot:string;
+    width:int64; height:int64; controls:List<Registered>; snapshot:string; context:string;
     captureEnabled:bool; pendingOperation:string; pendingFrame:int64; pendingFingerprint:string; captureNames:Map<string,bool>;
     pub fn IsOpen()->bool{return self.listener>0;}
     pub fn Address()->string{if(self.listener<=0){return "";}return Net.LocalAddr(self.listener);}
@@ -145,6 +153,10 @@ pub class Session {
     // accepted mutation invalidates published, so it cannot be replayed.
     pub fn PublishStableNumericContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string)->bool{
         return self.PublishFrame(width,height,controls,metadata,links,capabilities,numerics,context,true);
+    }
+    fn SameSnapshot(width:int64,height:int64,next:List<Registered>,context:string)->bool{
+        if(width!=self.width||height!=self.height||context!=self.context||next.Len()!=self.controls.Len()){return false;}
+        var i:int32=0;while(i<next.Len()){if(!SameRegistered(next.Get(i),self.controls.Get(i))){return false;}i+=1;}return true;
     }
     fn PublishFrame(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string,stable:bool)->bool{
         const wasPublished=self.published;self.published=false;
@@ -216,12 +228,13 @@ pub class Session {
                 while(path.Len()>0){marks.Set(path.Pop(),2);}
             }i+=1;
         }
+        if(stable&&wasPublished&&self.SameSnapshot(width,height,next,context)){self.published=true;return true;}
         i=0;while(i<next.Len()){Json.Push(array,Rectangle(next.Get(i)));i+=1;}
         const frame=Json.Object();frame.Put("width",Json.FromI64(width));frame.Put("height",Json.FromI64(height));frame.Put("controls",array);frame.Put("context",Json.FromString(context));
         const content=Json.Stringify(frame);if(Bytes.FromString(content).Len()>2097152){return false;}
         if(stable&&wasPublished&&content==self.snapshot){self.published=true;return true;}
         self.revision+=1;self.fingerprint=Crypto.Sha256(self.instance+":"+ToString(self.revision)+":"+content);
-        self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.published=true;return true;
+        self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.context=context;self.published=true;return true;
     }
     fn ResetPeer(){if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;self.pendingOperation="";self.pendingFrame=0;self.pendingFingerprint="";}
     pub fn Close(){self.ResetPeer();if(self.listener>0){Net.Close(self.listener);}self.listener=0;self.token="";self.published=false;}
@@ -343,5 +356,5 @@ pub class Session {
 }
 pub fn Open(instance:string,token:string,address:string)->Session{
     var listener:int64=0;if(SafeInstance(instance)&&SafeToken(token)&&ValidAddress(address)){listener=Net.TcpListen(address);Net.TcpSetNonblocking(listener,true);}
-    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:"",captureEnabled:false,pendingOperation:"",pendingFrame:0,pendingFingerprint:"",captureNames:Map.New()};
+    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:"",context:"",captureEnabled:false,pendingOperation:"",pendingFrame:0,pendingFingerprint:"",captureNames:Map.New()};
 }

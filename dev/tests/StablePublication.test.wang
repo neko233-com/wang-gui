@@ -9,3 +9,28 @@ fn StablePublicationRetainsOnlyValidIdenticalSnapshot(){
     const next=s.Frame();Assert(s.PublishStableContext(20,20,controls,"new state"));AssertEq(s.Frame(),next+1);
     Assert(!s.CaptureCurrent());Assert(!s.EnableVerifiedCapture());s.Close();
 }
+
+fn Bump(s:dev.Session,controls:List<dev.Control>,meta:List<dev.Semantic>,links:List<dev.SemanticLink>,caps:List<dev.SemanticCapability>,numeric:List<dev.SemanticNumeric>,width:int64,height:int64,context:string){
+    const frame=s.Frame();const stamp=s.Fingerprint();Assert(s.PublishStableNumericContext(width,height,controls,meta,links,caps,numeric,context));AssertEq(s.Frame(),frame+1);Assert(s.Fingerprint()!=stamp);
+    const changed=s.Fingerprint();Assert(s.PublishStableNumericContext(width,height,controls,meta,links,caps,numeric,context));AssertEq(s.Frame(),frame+1);AssertEq(s.Fingerprint(),changed);
+}
+@Test
+fn StableExactEqualityCoversEveryPublishedSemanticField(){
+    const s=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();
+    controls.Push(new dev.Control{Id:"text",X:0,Y:0,Width:10,Height:10});controls.Push(new dev.Control{Id:"check",X:20,Y:0,Width:10,Height:10});controls.Push(new dev.Control{Id:"slider",X:40,Y:0,Width:10,Height:10});const button=new dev.Control{Id:"button",X:60,Y:0,Width:10,Height:10};controls.Push(button);const plain=new dev.Control{Id:"plain",X:80,Y:0,Width:10,Height:10};controls.Push(plain);
+    const meta:List<dev.Semantic> = List.New();const ts:List<string> = List.New();ts.Push("enabled");meta.Push(new dev.Semantic{Id:"text",Ordinal:0,Role:"textfield",Label:"Text",States:ts,CanActivate:false});const cs:List<string> = List.New();cs.Push("unchecked");meta.Push(new dev.Semantic{Id:"check",Ordinal:0,Role:"checkbox",Label:"Check",States:cs,CanActivate:false});const ss:List<string> = List.New();ss.Push("enabled");meta.Push(new dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Slider",States:ss,CanActivate:false});const bs:List<string> = List.New();bs.Push("focused");const bm=new dev.Semantic{Id:"button",Ordinal:0,Role:"button",Label:"Button",States:bs,CanActivate:true};meta.Push(bm);
+    const links:List<dev.SemanticLink> = List.New();const parent=new dev.SemanticLink{ChildId:"text",ChildOrdinal:0,ParentId:"button",ParentOrdinal:0};links.Push(parent);
+    const caps:List<dev.SemanticCapability> = List.New();const textCap=new dev.SemanticCapability{Id:"text",Ordinal:0,Kind:"set-text",MaxBytes:10};caps.Push(textCap);caps.Push(new dev.SemanticCapability{Id:"button",Ordinal:0,Kind:"focus",MaxBytes:0});caps.Push(new dev.SemanticCapability{Id:"button",Ordinal:0,Kind:"focus-navigation",MaxBytes:0});caps.Push(new dev.SemanticCapability{Id:"check",Ordinal:0,Kind:"toggle",MaxBytes:0});
+    const numeric:List<dev.SemanticNumeric> = List.New();const n=new dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-10,Maximum:10,Step:5,Value:0};numeric.Push(n);
+    Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    button.X=61;Bump(s,controls,meta,links,caps,numeric,100,100,"base");button.Y=1;Bump(s,controls,meta,links,caps,numeric,100,100,"base");button.Width=11;Bump(s,controls,meta,links,caps,numeric,100,100,"base");button.Height=11;Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    plain.Id="other";Bump(s,controls,meta,links,caps,numeric,100,100,"base");bm.Role="tab";Bump(s,controls,meta,links,caps,numeric,100,100,"base");bm.Label="Other label";Bump(s,controls,meta,links,caps,numeric,100,100,"base");bm.CanActivate=false;Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    bs.Push("selected");Bump(s,controls,meta,links,caps,numeric,100,100,"base");bs.Set(0,"selected");bs.Set(1,"focused");Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    parent.ParentId="slider";Bump(s,controls,meta,links,caps,numeric,100,100,"base");links.Pop();Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    textCap.MaxBytes=11;Bump(s,controls,meta,links,caps,numeric,100,100,"base");caps.Pop();Bump(s,controls,meta,links,caps,numeric,100,100,"base");caps.Pop();Bump(s,controls,meta,links,caps,numeric,100,100,"base");caps.Pop();Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    n.Value=5;Bump(s,controls,meta,links,caps,numeric,100,100,"base");n.Step=1;Bump(s,controls,meta,links,caps,numeric,100,100,"base");n.Minimum=-11;Bump(s,controls,meta,links,caps,numeric,100,100,"base");n.Maximum=11;Bump(s,controls,meta,links,caps,numeric,100,100,"base");numeric.Pop();Bump(s,controls,meta,links,caps,numeric,100,100,"base");
+    Bump(s,controls,meta,links,caps,numeric,101,100,"base");Bump(s,controls,meta,links,caps,numeric,101,101,"base");Bump(s,controls,meta,links,caps,numeric,101,101,"changed context");
+    // Ordinals and ordered rect identity are never silently conflated.
+    controls.Push(new dev.Control{Id:"other",X:0,Y:80,Width:10,Height:10});Bump(s,controls,meta,links,caps,numeric,101,101,"changed context");
+    controls.Set(4,controls.Get(5));controls.Set(5,plain);Bump(s,controls,meta,links,caps,numeric,101,101,"changed context");s.Close();
+}

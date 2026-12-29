@@ -1,0 +1,15 @@
+// Tiny RAM-only native semantic snapshot performance probe; no GPU, sockets or large data files.
+import "../src/Dev.wang" as dev;
+@Version("1")
+fn Median(input:List<int64>)->int64{
+    const values:List<int64> = List.New();var i:int32=0;while(i<input.Len()){values.Push(input.Get(i));i+=1;}i=1;while(i<values.Len()){var j=i;while(j>0&&values.Get(j)<values.Get(j-1)){const temp=values.Get(j);values.Set(j,values.Get(j-1));values.Set(j-1,temp);j-=1;}i+=1;}return values.Get(values.Len()/2);
+}
+fn Run(count:int32){
+    const controls:List<dev.Control> = List.New();const meta:List<dev.Semantic> = List.New();const links:List<dev.SemanticLink> = List.New();
+    var i:int32=0;while(i<count){const id="node-"+ToString(i);controls.Push(new dev.Control{Id:id,X:i as int64,Y:0,Width:1,Height:1});const states:List<string> = List.New();states.Push("enabled");meta.Push(new dev.Semantic{Id:id,Ordinal:0,Role:"treeitem",Label:"Item "+ToString(i),States:states,CanActivate:true});if(i>0){links.Push(new dev.SemanticLink{ChildId:id,ChildOrdinal:0,ParentId:"node-"+ToString((i-1)/2),ParentOrdinal:0});}i+=1;}
+    const s=dev.Open("perf","","127.0.0.1:0");const first=Time.NowUs();Assert(s.PublishStableTreeContext(count as int64,1,controls,meta,links,"same state"));const initial=Time.NowUs()-first;const revision=s.Frame();const stamp=s.Fingerprint();
+    const stable:List<int64> = List.New();i=0;while(i<7){const start=Time.NowUs();Assert(s.PublishStableTreeContext(count as int64,1,controls,meta,links,"same state"));stable.Push(Time.NowUs()-start);AssertEq(s.Frame(),revision);AssertEq(s.Fingerprint(),stamp);i+=1;}
+    const changed:List<int64> = List.New();i=0;while(i<5){const start=Time.NowUs();Assert(s.PublishStableTreeContext(count as int64,1,controls,meta,links,"state-"+ToString(i)));changed.Push(Time.NowUs()-start);i+=1;}
+    AssertEq(s.Frame(),revision+5);s.Close();Io.Println("semantic-perf nodes="+ToString(count)+" initial-us="+ToString(initial)+" stable-median-us="+ToString(Median(stable))+" changed-median-us="+ToString(Median(changed)));
+}
+fn main(){Run(128);Run(1024);Run(4096);}

@@ -32,6 +32,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Actual native packaged Mac semantic CLI proof of logical focus/navigation (`focus`, `focus-next`, `focus-previous`) on reviewed transport 3e55646. Local event router modal/disabled/readonly/restoration, stale and no coordinates/value; actual offscreen Metal ring pixel/verified capture SHA, token-free reply and exact owned cleanup. Physical OS input remains separate.
 
+- [x] Exact semantic stable redraw optimization after full validation (field/order/context equality; no hash shortcut). Same frozen compiler paired native Mac 128/1024/4096 controls measured stable median ~0.55→0.27 / 5.15→2.26 / 22.0→9.75 ms; changed 4096 remains ~21–24 ms, no full-frame FPS claim. Strict exact field-change VM/native 2/2 and real native verified capture/focus dual-instance regressions passed.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).
