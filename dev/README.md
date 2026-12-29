@@ -21,3 +21,55 @@ This is a local Dev capability, not a multi-user authentication service, OS acce
 ## Verification
 
 At repository root: `wang check dev/tests/DevProtocolProbe.wang`; `wang build-bin dev/tests/DevProtocolProbe.wang --backend native --no-plugins -o <owned temporary dir>/probe`; then `python3 dev/tests/VerifyProtocol.py <owned temporary dir>/probe/wang-gui-dev` (Windows executable suffix as applicable). Actual M4 packaged native fixture used two isolated instances, independently generated private tokens, split TCP requests, auth denial, exact duplicates, stale/fingerprint checks, clipped/occluded hit validation, UTF-8 ID, bounded slow client timeout, scoped context and clean close. Strict ownership passes. Actual GUI integration/capture and separate installed Release entry are consumer gates; the headless transport proof does not claim physical mouse/focus or complete app lifecycle.
+
+## Version-pinned Dev / Release tool
+
+Use the separate host-side Python 3.11+ tool [scripts/gui_dev.py](../scripts/gui_dev.py). It invokes the actual Wang compiler and manages only its directly launched application; it is not a GUI runtime bridge. The workflow is informed by the pinned [MyGo CLI reference](https://github.com/neko233-com/skill233-mygo/blob/32395cfdae08cc98821c779d041861368e41add5/mygo-app/references/cli.md) and [agent tooling notes](https://github.com/neko233-com/skill233-mygo/blob/32395cfdae08cc98821c779d041861368e41add5/mygo-app/references/agent-tooling.md): explicit project tool pin, Dev inspector, safe candidate-before-restart and independent Release output. Wang does not require Go or MyGo.
+
+Create independent app manifests and exact lock files, with the appropriate `[package].entry` already set: Dev declares locked `gui_dev`, Release omits it. An ordinary candidate directory is required for typed Git subpackages; never compile a bare standalone file to bypass dependency scope. Install the exact declared dependency pins beforehand. The wrapper never requests a lock update or writes original project files.
+
+Example, from an application's root (set paths to your reviewed compiler, profile files and existing output parent):
+
+```sh
+WANG=/absolute/path/to/wang
+SHA=$(shasum -a 256 "$WANG" | cut -d' ' -f1)
+TOOL=/absolute/path/to/wang-gui/scripts/gui_dev.py
+
+# Foreground: one private instance, only repeat rebuild after a complete batch.
+python3 "$TOOL" dev --project . --compiler "$WANG" --compiler-sha256 "$SHA" \
+  --profile dev --manifest profiles/Dev/wang.toml --lock profiles/Dev/wang.lock \
+  --entry src/EditorDevMain.wang --source src --output-root /private/owned/DevEditor \
+  --instance editor-dev
+
+# Separate terminal: all responses are JSON, never the capability token.
+python3 "$TOOL" status --output-root /private/owned/DevEditor
+python3 "$TOOL" inspect --output-root /private/owned/DevEditor
+python3 "$TOOL" logs --output-root /private/owned/DevEditor
+python3 "$TOOL" rebuild --output-root /private/owned/DevEditor
+python3 "$TOOL" stop --output-root /private/owned/DevEditor
+
+# Independent native Release package: no Dev dependency, token, or supervisor.
+python3 "$TOOL" build --project . --compiler "$WANG" --compiler-sha256 "$SHA" \
+  --profile release --manifest profiles/Release/wang.toml --lock profiles/Release/wang.lock \
+  --entry src/EditorMain.wang --source src --output-root /private/owned/ReleaseEditor
+```
+
+The `dev` command prints one readiness JSON and stays in the foreground until `stop` (or SIGINT/SIGTERM). `status` contains `running`, `instance`, `run`, `generation`, `artifact`, `sha256` and `exit`. For `action` and `capture` use the current `inspect` values: `--generation GEN --frame FRAME --fingerprint EXACT`; `action` also needs `--id ID` and optional `--ordinal N`, `--x X --y Y`. Every command also needs the exact `--output-root`. Never automatically replay a lost action response. Old generation commands fail before forwarding even if frame/context happens to match a restarted instance. Captures remain inside the current private run directory; explicitly retain a wanted screenshot before restart or stop.
+
+### Candidate, safety, and resource limits
+
+- Compiler SHA-256 is checked before and after build. Snapshot explicit `--source` roots (only .wang files, max 4,096 files, 64 MiB total / 8 MiB per file; symlinks, reparse points, hidden/generated entries and overlapping paths refused). Repeat `--source` for separated source roots. This is an explicit batch, not an implicit file watcher or whole-project transactional snapshot. Complete edits before calling rebuild; packaging other runtime assets/installers or OS signing is separate.
+- Snapshot manifest and lock, build ordinary isolated candidate `wang build ... --target native --mode app --no-plugins --error-format json`. No VM fallback. Verify actual package retention and image length/hash; Release cannot declare or retain the inspector. Published generation contains executable, package report and exact receipt only (no source, object/cache, logs or token). Atomic pointer is `current.json`. Failed compilation returns bounded diagnostics and retains previous current artifact and process. A new Dev app must publish readiness and answer exact authenticated inspection before atomically switching the current generation and closing the old owned process. No state migration or HMR claim. App-owned process startup timeout 15s; build timeout 1–180s, 90s default.
+- An output root is a new private directory (existing parent required) or a previously owned same-profile root; never use another project's or mixed Release/Dev directory. Each active Dev instance owns its own root and build lock. No global process scan, process-name kill, stale-PID guess, arbitrary command/eval or public listener. The supervisor uses direct child handles, exact authenticated close, bounded wait/terminate/kill of that child's own process group, and reaps. On unclean external supervisor death, refuse the stale lock; investigate the exact owned root/process manually rather than killing by name.
+- Each Dev generation creates a new 0700 run directory, private 0600 random 256-bit token, private data/cache/temp subdirectories and explicit `WANG_SANDBOX`. App arguments contain only session root, instance, literal loopback address, not token. A separate authenticated supervisor also binds only literal loopback and uses a separate private capability. Its request line is 4 KiB with an absolute bounded read deadline. App stdout/stderr are drained into a 64 KiB memory-only tail; capability-bearing output is refused/redacted. App-owned temporary run/capture/token files are deleted on successful restart/stop. Do not put user documents there. The final package generation is retained; only the exact previous owned generation is cleaned.
+- Current supervisor/private-directory/pipe/process-group proof is POSIX, actual **macOS arm64**. Windows DACL and process supervision require a separate verified implementation; this tool refuses unsupported hosts rather than treating chmod as a Windows ACL. No Linux GUI/physical-input, install/sign/notarize or cross-platform supervisor claim.
+
+Actual consumer acceptance (from Wang GUI root):
+
+```sh
+python3 dev/tests/VerifyDevTool.py --project ../OpenSpine --compiler ../wang/target/debug/wang
+```
+
+The verifier snapshots only explicit source/profile files into an owned temporary project and copies the selected compiler; it builds native Dev and Release, checks real GPU BMP capture, intentionally breaks only the copied Dev entry, verifies old generation remains running, restores complete source batch and verifies fresh generation/token/run, rejects stale generation, closes/reaps its own app and verifies temporary cleanup. Release is independently packaged and rejects a Dev argument. The original project is never changed. No GitHub Actions or large test assets.
+
+Final actual copied OpenSpine consumer receipt, Mac arm64, compiler SHA-256 `b442c93c1886ce54aed93415fa5cf2597447f93d72daecc2fcd92813f515e0af`: all acceptance gates passed, including bounded redacted logs and independent profile-root refusal. Release executable SHA-256 `a685d71f860b5fef6834e543bb5f9364dd03d493c514e12ae40383cb56b1bfa8` in this fixture. This records the verified app build, not a published binary or generic platform signoff.

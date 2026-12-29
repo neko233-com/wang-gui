@@ -15,7 +15,7 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 ## Remaining final gates
 
-- [ ] External packaged Dev/Release supervisor with atomic candidate, failed rebuild retaining old process, independent instance/data/token roots, release transport omission; exact actual app consumer proof and package receipt.
+- [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits). Windows DACL and process supervision remain unverified and fail closed.
 - [ ] Final consumer pin coherence (GUI/style/OpenSpine), actual OpenSpine texture/render/material/Dev integration, packaged Release opens/saves with no inspector listener or debug flag. Keep exact previously verified pins until the new frozen gate is ready.
 - [ ] Actual final-source Windows x64 native display/input/texture/material support and fallback proof (not PE cross-link). Linux x64 GLX final-source display if suitable owned X server available; headless acceptance is a separate passed lane, not physical GPU.
 - [ ] Physical focus, pointer/grab/release and accessibility/user input where actual environment permits; fail-closed when focus unavailable. No fake physical acceptance.

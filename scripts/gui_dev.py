@@ -1,0 +1,796 @@
+#!/usr/bin/env python3
+"""Bounded, local Wang GUI Dev/Release packaging. No GUI runtime bridge."""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+import tomllib
+
+SCHEMA = "wang-gui-tool/1"
+MAX_FILES = 4096
+MAX_SOURCE = 64 << 20
+MAX_FILE = 8 << 20
+MAX_ARTIFACT = 128 << 20
+MAX_DIAGNOSTIC = 64 << 10
+GEN = re.compile(r"[0-9a-f]{32}\Z")
+SHA = re.compile(r"[0-9a-f]{64}\Z")
+NAME = re.compile(r"[A-Za-z0-9_-]{1,64}\Z")
+
+
+class Refused(Exception):
+    pass
+
+
+def fail(message):
+    raise Refused(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def file_digest(path, limit=MAX_ARTIFACT):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_size > limit:
+        fail("expected bounded regular file")
+    with path.open("rb") as stream:
+        hasher = hashlib.sha256()
+        size = 0
+        for chunk in iter(lambda: stream.read(65536), b""):
+            size += len(chunk)
+            if size > limit:
+                fail("file limit")
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
+def local_file(root, relative):
+    if not relative or "\\" in relative:
+        fail("project paths must be slash-relative")
+    path = Path(relative)
+    if path.is_absolute() or any(part in ("", ".", "..") for part in relative.split("/")):
+        fail("invalid relative path")
+    current = root
+    for part in path.parts:
+        current = current / part
+        st = current.lstat()
+        if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
+            fail("symlinks/reparse points are not snapshot inputs")
+    return current
+
+
+def read_bounded(path, cap):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_size > cap:
+        fail("invalid or oversized file")
+    with path.open("rb") as stream:
+        data = stream.read(cap + 1)
+    if len(data) > cap:
+        fail("file limit")
+    return data
+
+
+def json_read(path, cap=MAX_FILE):
+    return json.loads(read_bounded(path, cap))
+
+
+def atomic_json(path, value):
+    data = (json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".pending-", delete=False) as stream:
+        tmp = Path(stream.name)
+        try:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        except BaseException:
+            tmp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def private_dir(path, create=False):
+    # POSIX only until a real Windows DACL proof is landed. chmod on Windows
+    # cannot establish owner-only access, so never pretend it does.
+    if os.name != "posix":
+        fail("private POSIX directory proof unavailable on this host")
+    if create:
+        path.mkdir(mode=0o700)
+    st = path.lstat()
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        fail("private owner directory required")
+    return path.resolve(strict=True)
+
+
+def owned_root(raw, profile):
+    path = Path(raw).expanduser().absolute()
+    if path.exists():
+        root = private_dir(path)
+        mark = json_read(root / "owner.json", 4096)
+        if mark != {"schema": SCHEMA, "profile": profile}:
+            fail("output root not owned by this profile")
+    else:
+        root = private_dir(path, create=True)
+        atomic_json(root / "owner.json", {"schema": SCHEMA, "profile": profile})
+    return root
+
+
+def validate_manifest(manifest, lock, profile, entry):
+    doc = tomllib.loads(manifest.decode("utf-8"))
+    pinned = tomllib.loads(lock.decode("utf-8"))
+    if doc.get("package", {}).get("entry") != entry:
+        fail("manifest entry/profile mismatch")
+    if pinned.get("version") not in (2, 3):
+        fail("explicit v2/v3 lock required")
+    deps = doc.get("dependencies", {})
+    packages = pinned.get("packages", [])
+    def inspector(dependency):
+        source = dependency.get("git_package", {}) if isinstance(dependency, dict) else {}
+        return source.get("subdir") == "dev" and str(source.get("origin", "")).rstrip("/").lower().removesuffix(".git").endswith("/wang-gui")
+    dev_keys = {key for key, value in deps.items() if inspector(value)}
+    locked_dev = {p.get("name") for p in packages if p.get("subdir") == "dev" and str(p.get("git", "")).rstrip("/").lower().removesuffix(".git").endswith("/wang-gui")}
+    if profile == "dev":
+        if dev_keys != {"gui_dev"} or locked_dev != dev_keys:
+            fail("Dev requires exact locked gui_dev package")
+    elif dev_keys or locked_dev or "gui_dev" in deps:
+        fail("Release cannot declare or lock gui_dev")
+    for package in packages:
+        commit = package.get("commit", "")
+        if not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", commit):
+            fail("lock package lacks exact commit")
+    return doc
+
+
+def snapshot(project, source_roots, entry, dest):
+    seen = set()
+    files = []
+    visited = 0
+    for rel in source_roots:
+        source = local_file(project, rel)
+        if source.is_file():
+            paths = [source]
+        elif source.is_dir():
+            paths = []
+            for directory, dirs, names in os.walk(source, followlinks=False):
+                for name in sorted(dirs + names):
+                    visited += 1
+                    if visited > MAX_FILES * 2:
+                        fail("source directory entry limit")
+                    child = Path(directory) / name
+                    st = child.lstat()
+                    if stat.S_ISLNK(st.st_mode) or getattr(st, "st_file_attributes", 0) & 0x400:
+                        fail("symlink/reparse point in source root")
+                    if name.startswith(".") or name in ("build", "dist", "__pycache__"):
+                        fail("hidden/generated source input refused")
+                paths.extend(Path(directory) / name for name in sorted(names) if name.endswith(".wang"))
+                if len(paths) > MAX_FILES:
+                    fail("source file limit")
+        else:
+            fail("source input is not regular file or directory")
+        for file in paths:
+            if file.suffix != ".wang":
+                fail("only explicit Wang source snapshot is supported")
+            relative = file.relative_to(project).as_posix()
+            if relative in seen:
+                fail("overlapping source roots")
+            seen.add(relative)
+            files.append((relative, file))
+            if len(files) > MAX_FILES:
+                fail("source file limit")
+    if entry not in seen:
+        fail("entry not in source snapshot")
+    hasher = hashlib.sha256()
+    total = 0
+    for relative, file in sorted(files):
+        data = read_bounded(file, MAX_FILE)
+        total += len(data)
+        if total > MAX_SOURCE:
+            fail("source byte budget")
+        name = relative.encode("utf-8")
+        hasher.update(len(name).to_bytes(4, "big"))
+        hasher.update(name)
+        hasher.update(len(data).to_bytes(8, "big"))
+        hasher.update(data)
+        target = dest / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
+    return hasher.hexdigest(), len(files), total
+
+
+def run_build(args, root):
+    compiler = Path(args.compiler).expanduser().resolve(strict=True)
+    if not SHA.fullmatch(args.compiler_sha256) or file_digest(compiler, 512 << 20) != args.compiler_sha256:
+        fail("compiler SHA-256 mismatch")
+    project = Path(args.project).expanduser().resolve(strict=True)
+    if not project.is_dir():
+        fail("project directory required")
+    manifest = read_bounded(local_file(project, args.manifest), MAX_FILE)
+    lock = read_bounded(local_file(project, args.lock), MAX_FILE)
+    validate_manifest(manifest, lock, args.profile, args.entry)
+    # Build into an owned sibling temp directory; never remove or replace an
+    # existing published generation until an independent candidate succeeds.
+    with tempfile.TemporaryDirectory(prefix=".candidate-", dir=root) as scratch:
+        scratch = Path(scratch)
+        source = scratch / "source"
+        source.mkdir(mode=0o700)
+        source_hash, count, size = snapshot(project, args.source, args.entry, source)
+        (source / "wang.toml").write_bytes(manifest)
+        (source / "wang.lock").write_bytes(lock)
+        out = scratch / "out"
+        command = [str(compiler), "build", str(source), "--target", "native", "--mode", args.mode,
+                   "--no-plugins", "--error-format", "json", "-o", str(out)]
+        # Drain and retain only a capped diagnostic tail, without unbounded
+        # log files or blocking wait on a child full stdout pipe.
+        with subprocess.Popen(command, cwd=source, stdout=subprocess.PIPE,
+                              stderr=subprocess.STDOUT, start_new_session=True) as child:
+            import selectors
+            import signal
+            selector = selectors.DefaultSelector()
+            selector.register(child.stdout, selectors.EVENT_READ)
+            tail = bytearray()
+            deadline = time.monotonic() + args.timeout
+            try:
+                while True:
+                    remain = deadline - time.monotonic()
+                    if remain <= 0:
+                        fail("build timeout")
+                    events = selector.select(min(remain, 0.2))
+                    if events:
+                        chunk = os.read(child.stdout.fileno(), 8192)
+                        if not chunk:
+                            break
+                        tail.extend(chunk)
+                        if len(tail) > MAX_DIAGNOSTIC:
+                            del tail[:-MAX_DIAGNOSTIC]
+                    elif child.poll() is not None:
+                        continue
+                child.wait(timeout=max(0.01, deadline-time.monotonic()))
+            except BaseException:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGKILL)
+                child.wait(timeout=5)
+                raise
+            finally:
+                selector.close()
+        if child.returncode != 0:
+            return {"ok": False, "code": "build-failed", "exit": child.returncode,
+                    "diagnostics": tail.decode("utf-8", errors="replace")}
+        if file_digest(compiler, 512 << 20) != args.compiler_sha256:
+            fail("compiler changed during candidate")
+        if (source/"wang.toml").read_bytes() != manifest or (source/"wang.lock").read_bytes() != lock:
+            fail("build changed pinned manifest or lock")
+        report = json_read(out / "wang.pack.json")
+        if report.get("target") != "bin-aot" or report.get("mode") != args.mode:
+            fail("candidate not expected native profile")
+        retention = report.get("retention", {})
+        modules = retention.get("modules", [])
+        used_inspector = any(not m.get("excluded") and
+                             (any(p[0] == "gui_dev" for p in m.get("packages", []))
+                              or str(m.get("file", "")).replace("\\", "/").lower().endswith("/gui_dev/dev.wang"))
+                             for m in modules)
+        if not modules or used_inspector != (args.profile == "dev"):
+            fail("packaged inspector retention/profile mismatch")
+        image = retention.get("image", {})
+        name = image.get("file", "")
+        if not name or Path(name).name != name or "/" in name or "\\" in name:
+            fail("invalid image path in package report")
+        executable = out / name
+        image_hash = file_digest(executable)
+        if image.get("bytes") != executable.lstat().st_size:
+            fail("package image size mismatch")
+        # No objects, compiler caches, source tree or debug logs in the
+        # published executable package. The report is the evidence receipt.
+        generation = secrets.token_hex(16)
+        candidate = scratch / "generation"
+        candidate.mkdir(mode=0o700)
+        shutil.copy2(executable, candidate / name)
+        shutil.copy2(out / "wang.pack.json", candidate / "wang.pack.json")
+        receipt = {"schema": SCHEMA, "ok": True, "profile": args.profile,
+                   "generation": generation, "executable": name, "sha256": image_hash,
+                   "compilerSha256": args.compiler_sha256, "manifestSha256": digest(manifest),
+                   "lockSha256": digest(lock), "sourceSha256": source_hash,
+                   "sourceFiles": count, "sourceBytes": size, "entry": args.entry,
+                   "inspector": used_inspector, "mode": args.mode}
+        atomic_json(candidate / "receipt.json", receipt)
+        final = root / generation
+        candidate.rename(final)
+        receipt["artifact"] = str(final / name)
+        return receipt
+
+
+def current(root):
+    p = root / "current.json"
+    if not p.exists():
+        return None
+    doc = json_read(p, 16384)
+    value = doc.get("generation", "")
+    if doc.get("schema") != SCHEMA or not GEN.fullmatch(value):
+        fail("invalid current generation receipt")
+    directory = private_dir(root / value)
+    receipt = json_read(directory / "receipt.json", 16384)
+    expected = {k:v for k,v in doc.items() if k != "artifact"}
+    if receipt != expected or doc.get("artifact") != str(directory / doc["executable"]):
+        fail("generation receipt mismatch")
+    if file_digest(directory / doc["executable"]) != doc["sha256"]:
+        fail("published image hash mismatch")
+    return doc
+
+
+def cleanup_generation(root, generation):
+    if not GEN.fullmatch(generation):
+        fail("invalid generation cleanup scope")
+    directory = private_dir(root / generation)
+    receipt = json_read(directory / "receipt.json", 16384)
+    if receipt.get("schema") != SCHEMA or receipt.get("generation") != generation:
+        fail("unowned generation cleanup refused")
+    if set(p.name for p in directory.iterdir()) != {receipt["executable"], "wang.pack.json", "receipt.json"}:
+        fail("generation contains unowned files")
+    shutil.rmtree(directory)
+
+
+def publish(root, receipt):
+    previous = current(root)
+    atomic_json(root / "current.json", receipt)
+    # Retain only the currently published generation for standalone builds;
+    # the supervisor calls publish after old owned process exits.
+    if previous and previous["generation"] != receipt["generation"]:
+        try:
+            cleanup_generation(root, previous["generation"])
+        except (Refused, OSError, ValueError, KeyError) as exc:
+            receipt["cleanupWarning"] = str(exc)
+
+
+def build(args):
+    root = owned_root(args.output_root, args.profile)
+    # Atomic owner-only lock, no stale PID guessing or unrelated process kill.
+    lock = root / "build.lock"
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        fail("output root already has an active build or session")
+    try:
+        receipt = run_build(args, root)
+        if receipt["ok"]:
+            publish(root, receipt)
+        return receipt
+    finally:
+        lock.rmdir()
+
+
+def build_options(parser):
+    parser.add_argument("--project", required=True)
+    parser.add_argument("--compiler", required=True)
+    parser.add_argument("--compiler-sha256", required=True)
+    parser.add_argument("--profile", required=True, choices=("dev", "release"))
+    parser.add_argument("--manifest", required=True)
+    parser.add_argument("--lock", required=True)
+    parser.add_argument("--entry", required=True)
+    parser.add_argument("--source", action="append", required=True)
+    parser.add_argument("--output-root", required=True)
+    parser.add_argument("--mode", choices=("app", "server"), default="app")
+    parser.add_argument("--timeout", type=int, choices=range(1, 181), default=90, metavar="1..180")
+
+
+# Agent session commands. Each foreground supervisor owns exactly its child
+# process handles, private loopback capability and per-generation directories.
+# No process-name discovery, reused PID signalling, remote bind, or tokens in argv.
+def private_secret(path):
+    token = secrets.token_hex(32)
+    fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w", encoding="ascii") as stream:
+        stream.write(token)
+    return token
+
+
+def read_secret(path):
+    st = path.lstat()
+    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+        fail("invalid private capability file")
+    token = read_bounded(path, 64).decode("ascii")
+    if not SHA.fullmatch(token):
+        fail("invalid capability")
+    return token
+
+
+def endpoint(address):
+    match = re.fullmatch(r"127\.0\.0\.1:([1-9][0-9]{0,4})", address)
+    if not match or int(match[1]) > 65535:
+        fail("invalid private loopback address")
+    return "127.0.0.1", int(match[1])
+
+
+def read_line(sock, cap):
+    data = bytearray()
+    deadline = time.monotonic() + (sock.gettimeout() or 3)
+    while len(data) <= cap:
+        remaining = deadline-time.monotonic()
+        if remaining <= 0:
+            fail('protocol deadline')
+        sock.settimeout(remaining)
+        chunk = sock.recv(min(8192, cap+1-len(data)))
+        if not chunk:
+            break
+        data.extend(chunk)
+        if b"\n" in chunk:
+            if data[-1] != 10 or data.count(b"\n") != 1:
+                fail("one-line protocol required")
+            def unique(pairs):
+                result = {}
+                for key, value in pairs:
+                    if key in result:
+                        fail("duplicate protocol key")
+                    result[key] = value
+                return result
+            result = json.loads(data[:-1], object_pairs_hook=unique)
+            if not isinstance(result, dict):
+                fail("object protocol required")
+            return result
+    fail("missing or oversized protocol line")
+
+
+def rpc(address, value, timeout, cap=2_200_000):
+    import socket
+    packet = (json.dumps(value, ensure_ascii=False, separators=(",", ":"))+"\n").encode()
+    if len(packet) > 4096:
+        fail("request limit")
+    with socket.create_connection(endpoint(address), timeout=min(3, timeout)) as sock:
+        sock.settimeout(timeout)
+        sock.sendall(packet)
+        return read_line(sock, cap)
+
+
+def sanitized(result, *tokens):
+    # An app must never echo a capability. Fail closed rather than forwarding
+    # arbitrary plaintext returned by a misbehaving/debug application.
+    raw = json.dumps(result, ensure_ascii=False, separators=(",", ":"))
+    if any(token and token in raw for token in tokens):
+        fail("secret in response refused")
+    return result
+
+
+def app_request(active, operation, fields=None):
+    payload = {"instance": active["instance"], "token": active["token"], "op": operation}
+    if fields:
+        payload.update(fields)
+    result = rpc(active["address"], payload, 5)
+    return sanitized(result, active["token"])
+
+
+class AppTail:
+    """Drain private app stdout/stderr continuously into bounded memory."""
+    def __init__(self, stream):
+        import threading
+        self.stream=stream
+        self.data=bytearray()
+        self.lock=threading.Lock()
+        self.thread=threading.Thread(target=self.drain,daemon=True)
+        self.thread.start()
+
+    def drain(self):
+        try:
+            while True:
+                chunk=os.read(self.stream.fileno(),8192)
+                if not chunk:
+                    break
+                with self.lock:
+                    self.data.extend(chunk)
+                    if len(self.data)>MAX_DIAGNOSTIC:
+                        del self.data[:-MAX_DIAGNOSTIC]
+        except (OSError, ValueError):
+            pass
+
+    def text(self, *tokens):
+        with self.lock:
+            value=bytes(self.data).decode("utf-8",errors="replace")
+        if any(token and token in value for token in tokens):
+            return "[redacted capability-bearing log]"
+        return value
+
+    def finish(self):
+        self.thread.join(timeout=1)
+        self.stream.close()
+
+
+def close_child(active):
+    import signal
+    child = active["child"]
+    if child.poll() is None:
+        try:
+            previous = app_request(active, "inspect")
+            if previous.get("ok"):
+                app_request(active, "close", {"frame":previous["frame"], "fingerprint":previous["fingerprint"]})
+        except (Refused, ValueError, OSError, KeyError):
+            pass
+        try:
+            child.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            # We still hold a live Popen handle to our direct process. Signal
+            # only its own session/process group and reap before clearing it.
+            if child.poll() is None:
+                os.killpg(child.pid, signal.SIGTERM)
+            try:
+                child.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                if child.poll() is None:
+                    os.killpg(child.pid, signal.SIGKILL)
+                child.wait(timeout=5)
+    else:
+        child.wait()
+    tail=active.get("tail")
+    if tail:
+        tail.finish()
+
+
+def drop_run(active):
+    path = active["run"]
+    # The private run root is created exclusively, only the app owns contents.
+    private_dir(path)
+    shutil.rmtree(path)
+
+
+def launch(root, receipt, instance):
+    run = root / ("run-" + secrets.token_hex(16))
+    private_dir(run, create=True)
+    token = private_secret(run / "token")
+    for name in ("data", "cache", "tmp"):
+        private_dir(run / name, create=True)
+    env = dict(os.environ)
+    env.update({"XDG_DATA_HOME":str(run/"data"), "XDG_CACHE_HOME":str(run/"cache"),
+                "TMPDIR":str(run/"tmp"), "WANG_SANDBOX":str(run), "WANG_GUI_DATA_ROOT":str(run/"data"),
+                "WANG_GUI_CACHE_ROOT":str(run/"cache"), "WANG_GUI_INSTANCE":instance})
+    try:
+        child = subprocess.Popen([receipt["artifact"], "--session-root", str(run),
+                              "--instance", instance, "--address", "127.0.0.1:0"],
+                             cwd=run, env=env, stdout=subprocess.PIPE,
+                             stderr=subprocess.STDOUT, start_new_session=True)
+    except BaseException:
+        shutil.rmtree(run)
+        raise
+    active = {"child":child, "run":run, "token":token, "instance":instance,
+              "receipt":receipt, "address":"", "tail":AppTail(child.stdout)}
+    try:
+        deadline = time.monotonic()+15
+        while time.monotonic() < deadline:
+            if child.poll() is not None:
+                fail("candidate app exited before ready: "+str(child.returncode))
+            try:
+                ready = json_read(run/"ready.json", 4096)
+            except FileNotFoundError:
+                time.sleep(.05)
+                continue
+            if ready.get("instance") != instance or not isinstance(ready.get("schema"), str):
+                fail("candidate readiness identity mismatch")
+            active["address"] = ready["address"]
+            endpoint(active["address"])
+            answer = app_request(active, "inspect")
+            if (not answer.get("ok") or answer.get("instance") != instance or
+                not isinstance(answer.get("frame"), int) or answer["frame"] < 1 or
+                not SHA.fullmatch(answer.get("fingerprint", ""))):
+                fail("candidate inspector readiness proof failed")
+            return active
+        fail("candidate app readiness timeout")
+    except BaseException as exc:
+        close_child(active)
+        logs=active["tail"].text(token)
+        drop_run(active)
+        if isinstance(exc,(Refused,ValueError,OSError,KeyError,subprocess.SubprocessError)) and logs:
+            fail(str(exc)+"; app tail: "+logs[-4096:])
+        raise
+
+
+def active_status(active):
+    if not active:
+        return {"ok":True,"running":False}
+    return {"ok":True, "running":active["child"].poll() is None,
+            "instance":active["instance"], "run":str(active["run"]),
+            "generation":active["receipt"]["generation"],
+            "artifact":active["receipt"]["artifact"], "sha256":active["receipt"]["sha256"],
+            "exit":active["child"].poll()}
+
+
+def supervise(args):
+    import hmac
+    import signal
+    import socket
+    if args.profile != "dev" or not NAME.fullmatch(args.instance):
+        fail("foreground dev requires valid Dev instance")
+    root = owned_root(args.output_root,"dev")
+    lock = root/"build.lock"
+    try:
+        lock.mkdir(mode=0o700)
+    except FileExistsError:
+        fail("output root already has active build/session")
+    active = None
+    secret = None
+    listener = None
+    old_handlers = {}
+    def interrupted(signum, frame):
+        raise KeyboardInterrupt()
+    try:
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            old_handlers[sig] = signal.signal(sig, interrupted)
+        candidate = run_build(args, root)
+        if not candidate["ok"]:
+            return candidate
+        try:
+            active = launch(root, candidate, args.instance)
+            publish(root, candidate)
+        except BaseException:
+            if active:
+                close_child(active)
+                drop_run(active)
+                active = None
+            # If publishing failed before changing the pointer, discard only
+            # our exact never-published generation.
+            if not (root/"current.json").exists() or current(root)["generation"] != candidate["generation"]:
+                cleanup_generation(root, candidate["generation"])
+            raise
+        secret = private_secret(root/"control-token")
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1",0))
+        listener.listen(4)
+        listener.settimeout(.2)
+        address = "127.0.0.1:"+str(listener.getsockname()[1])
+        atomic_json(root/"control.json", {"schema":SCHEMA,"address":address,"instance":args.instance})
+        print(json.dumps({"schema":SCHEMA,"ok":True,"code":"ready", **active_status(active)},separators=(",",":")),flush=True)
+        stop = False
+        while not stop:
+            try:
+                peer,_ = listener.accept()
+            except socket.timeout:
+                continue
+            with peer:
+                peer.settimeout(3)
+                try:
+                    req = read_line(peer,4096)
+                    auth = req.pop("token","")
+                    if not isinstance(auth,str) or not hmac.compare_digest(auth,secret):
+                        fail("authentication refused")
+                    op = req.pop("op", "")
+                    if op in ("status","rebuild","stop","inspect","logs") and req:
+                        fail("unexpected command fields")
+                    if op == "status":
+                        result=active_status(active)
+                    elif op == "logs":
+                        result={"ok":True,"generation":active["receipt"]["generation"],"diagnostics":active["tail"].text(active["token"],secret)}
+                    elif op == "inspect":
+                        result={**app_request(active,"inspect"), "generation":active["receipt"]["generation"], "run":str(active["run"])}
+                    elif op in ("action","capture"):
+                        required={"frame","fingerprint","generation"}
+                        allowed=required if op=="capture" else required|{"id","ordinal","x","y"}
+                        if not required <= req.keys() or not req.keys() <= allowed or (op=="action" and "id" not in req):
+                            fail("invalid action fields")
+                        if req.pop("generation") != active["receipt"]["generation"]:
+                            fail("stale generation")
+                        result={**app_request(active,op,req), "generation":active["receipt"]["generation"], "run":str(active["run"])}
+                    elif op == "rebuild":
+                        # Compile a new immutable candidate while the old app
+                        # continues to serve. Only successful readiness commits.
+                        try:
+                            candidate=run_build(args,root)
+                        except (Refused, ValueError, OSError, KeyError, subprocess.SubprocessError) as exc:
+                            candidate={"ok":False,"code":"build-refused","message":str(exc)}
+                        if not candidate["ok"]:
+                            result={**candidate,"previous":active_status(active)}
+                        else:
+                            fresh=None
+                            try:
+                                fresh=launch(root,candidate,args.instance)
+                                previous=current(root)
+                                atomic_json(root/"current.json",candidate)
+                            except (Refused,ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
+                                if fresh:
+                                    close_child(fresh); drop_run(fresh)
+                                cleanup_generation(root,candidate["generation"])
+                                result={"ok":False,"code":"candidate-not-ready","message":str(exc),"previous":active_status(active)}
+                            else:
+                                old=active
+                                active=fresh
+                                close_child(old); drop_run(old)
+                                result={"ok":True,"code":"restarted",**active_status(active)}
+                                if previous and previous["generation"]!=candidate["generation"]:
+                                    try:
+                                        cleanup_generation(root,previous["generation"])
+                                    except (Refused,OSError,ValueError,KeyError) as exc:
+                                        result["cleanupWarning"]=str(exc)
+                    elif op == "stop":
+                        stop=True
+                        close_child(active)
+                        result={"ok":True,"code":"stopped","instance":args.instance}
+                    else:
+                        fail("unknown command")
+                    result=sanitized(result,secret,active["token"])
+                except (Refused,ValueError,OSError,KeyError,RecursionError,subprocess.SubprocessError) as exc:
+                    result={"ok":False,"code":"refused","message":str(exc)}
+                result["schema"]=SCHEMA
+                try:
+                    peer.settimeout(5)
+                    peer.sendall((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode())
+                except OSError:
+                    pass
+        return {"ok":True,"code":"stopped","instance":args.instance}
+    except KeyboardInterrupt:
+        return {"ok":True,"code":"interrupted","instance":args.instance}
+    finally:
+        if listener:
+            listener.close()
+        if active:
+            close_child(active)
+            drop_run(active)
+        if secret is not None:
+            (root/"control-token").unlink(missing_ok=True)
+            (root/"control.json").unlink(missing_ok=True)
+        for sig,handler in old_handlers.items():
+            signal.signal(sig,handler)
+        lock.rmdir()
+
+
+def command(args):
+    root=private_dir(Path(args.output_root).expanduser().absolute())
+    info=json_read(root/"control.json",4096)
+    if info.get("schema")!=SCHEMA:
+        fail("invalid supervisor endpoint")
+    secret=read_secret(root/"control-token")
+    payload={"token":secret,"op":args.command}
+    if args.command in ("action","capture"):
+        payload.update({"frame":args.frame,"fingerprint":args.fingerprint,"generation":args.generation})
+    if args.command=="action":
+        payload["id"]=args.id
+        if args.ordinal is not None:
+            payload["ordinal"]=args.ordinal
+        if (args.x is None)!=(args.y is None):
+            fail("provide both action coordinates")
+        if args.x is not None:
+            payload.update({"x":args.x,"y":args.y})
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10),secret)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    build_options(commands.add_parser("build", help="build and publish one exact isolated profile"))
+    dev_parser = commands.add_parser("dev", help="foreground owned Dev session and explicit batch rebuild")
+    build_options(dev_parser)
+    dev_parser.add_argument("--instance",required=True)
+    for name in ("status","inspect","logs","rebuild","stop","action","capture"):
+        control = commands.add_parser(name)
+        control.add_argument("--output-root",required=True)
+        if name in ("action","capture"):
+            control.add_argument("--frame",required=True,type=int)
+            control.add_argument("--fingerprint",required=True)
+            control.add_argument("--generation",required=True)
+        if name=="action":
+            control.add_argument("--id",required=True)
+            control.add_argument("--ordinal",type=int)
+            control.add_argument("--x",type=int)
+            control.add_argument("--y",type=int)
+    args = parser.parse_args()
+    try:
+        if args.command=="build":
+            result=build(args)
+        elif args.command=="dev":
+            result=supervise(args)
+        else:
+            result=command(args)
+    except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
+        result = {"ok": False, "code": "refused", "message": str(exc)}
+    result.setdefault("schema", SCHEMA)
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
