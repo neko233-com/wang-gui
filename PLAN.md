@@ -22,6 +22,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Explicit enabled non-sensitive slider `set-value` exact interoperable signed integer range/step/current, no rounding/clamping/injection; distinct app dispatch. Strict VM/native 1/1 range/step/current/role/state; actual native two-process slider mutation -5/max10, invalid type/off-step/range/stale rejection and second-instance isolation.
 
+- [x] Actual packaged Mac semantic Dev supervisor CLI using exact public `gui_dev` source 2c5eb5a: bounded `query`/`children` pages with generation+frame fingerprint, legacy activation compatibility, explicit text/toggle/numeric dispatch, non-sensitive text and exact integer admission, stale generation/frame rejection before mutation, no token in structured replies, clean owned shutdown. `dev/tests/VerifySemanticTool.py` native headless external package test passed; Windows host adapter prior independent receipt unchanged.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).

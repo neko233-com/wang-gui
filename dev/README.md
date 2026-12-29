@@ -51,6 +51,19 @@ python3 "$TOOL" dev --project . --compiler "$WANG" --compiler-sha256 "$SHA" \
 # Separate terminal: all responses are JSON, never the capability token.
 python3 "$TOOL" status --output-root /private/owned/DevEditor
 python3 "$TOOL" inspect --output-root /private/owned/DevEditor
+# Bounded semantic pages: no full control-tree dump or app context needed.
+python3 "$TOOL" query --output-root /private/owned/DevEditor --role tab --limit 16
+python3 "$TOOL" children --output-root /private/owned/DevEditor --id hierarchy --ordinal 0 --limit 16
+# For subsequent pages use the exact returned generation/frame/fingerprint.
+python3 "$TOOL" query --output-root /private/owned/DevEditor --role tab --offset 16 --limit 16 \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
+# Typed mutation only for an explicitly advertised capability (non-sensitive text only).
+python3 "$TOOL" action --output-root /private/owned/DevEditor --id name --action set-text --value "new name" \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
+python3 "$TOOL" action --output-root /private/owned/DevEditor --id preview --action toggle \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
+python3 "$TOOL" action --output-root /private/owned/DevEditor --id timeline --action set-value --value 5 \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
 python3 "$TOOL" logs --output-root /private/owned/DevEditor
 python3 "$TOOL" rebuild --output-root /private/owned/DevEditor
 python3 "$TOOL" stop --output-root /private/owned/DevEditor
@@ -61,7 +74,9 @@ python3 "$TOOL" build --project . --compiler "$WANG" --compiler-sha256 "$SHA" \
   --entry src/EditorMain.wang --source src --output-root /private/owned/ReleaseEditor
 ```
 
-The `dev` command prints one readiness JSON and stays in the foreground until `stop` (or SIGINT/SIGTERM). `status` contains `running`, `instance`, `run`, `generation`, `artifact`, `sha256` and `exit`. For `action` and `capture` use the current `inspect` values: `--generation GEN --frame FRAME --fingerprint EXACT`; `action` also needs `--id ID` and optional `--ordinal N`, `--x X --y Y`. Every command also needs the exact `--output-root`. Never automatically replay a lost action response. Old generation commands fail before forwarding even if frame/context happens to match a restarted instance. Captures remain inside the current private run directory; explicitly retain a wanted screenshot before restart or stop.
+The `dev` command prints one readiness JSON and stays in the foreground until `stop` (or SIGINT/SIGTERM). `status` contains `running`, `instance`, `run`, `generation`, `artifact`, `sha256` and `exit`. For `action` and `capture` use the current `inspect` values: `--generation GEN --frame FRAME --fingerprint EXACT`; `action` also needs `--id ID` and optional `--ordinal N`, `--x X --y Y`. Every command also needs the exact `--output-root`. `query` and `children` return bounded structured pages; continuation requires exact generation/frame/fingerprint, with stale generation refused locally before forwarding. Use only app-advertised typed actions and current stamps, non-sensitive `--value` only (text appears in local client argv and the app-selected field, never in token or process-launch arguments). `set-value` parses exact decimal integer only, not float text; legacy/default activation omits the new action field when forwarding for older apps. Older pinned consumers without query/typed capabilities explicitly reject these operations; there is no fake fallback. Never automatically replay a lost action response. Old generation commands fail before forwarding even if frame/context happens to match a restarted instance. Captures remain inside the current private run directory; explicitly retain a wanted screenshot before restart or stop.
+
+Latest semantic wrapper proof: `python3 dev/tests/VerifySemanticTool.py --compiler <reviewed compiler> --gui-commit 2c5eb5a1c6fd8e444a9c78760069061e2bb4eee2` installs that exact typed package while its named ref is current, then builds a separate owned headless native app package, not an in-process mock. Actual Mac acceptance passed `query`, `children`, legacy activation, typed text digest, checkbox toggle, numeric slider mutation, stale frame/generation, secret-free replies and owned stop/cleanup. Run against the exact desired reviewed named-ref commit when it advances. This does not replace the independent Windows current-compiler app gate or prove app-specific semantic metadata adoption.
 
 ### Candidate, safety, and resource limits
 

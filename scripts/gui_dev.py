@@ -512,6 +512,79 @@ def app_request(active, operation, fields=None):
     return sanitized(result, active["token"])
 
 
+def bounded_semantic_text(value, limit, empty=False):
+    if not isinstance(value,str) or (not value and not empty):
+        return False
+    try:
+        data=value.encode("utf-8",errors="strict")
+    except UnicodeError:
+        return False
+    return len(data)<=limit and all(byte>=32 and byte!=127 for byte in data)
+
+
+def exact_integer(value, lower, upper):
+    return type(value) is int and lower<=value<=upper
+
+
+def validate_stamp(fields, required=False):
+    keys={"generation","frame","fingerprint"}
+    present=keys & fields.keys()
+    if (required and present != keys) or (present and present != keys):
+        fail("generation, frame and fingerprint must be supplied together")
+    if present and (not isinstance(fields["generation"],str) or not GEN.fullmatch(fields["generation"]) or
+                    not exact_integer(fields["frame"],1,9007199254740990) or
+                    not isinstance(fields["fingerprint"],str) or not SHA.fullmatch(fields["fingerprint"])):
+        fail("invalid generation/frame fingerprint")
+
+
+def validate_query_fields(op, fields):
+    allowed={"id","role","offset","limit","generation","frame","fingerprint"}
+    if op=="children": allowed.add("ordinal")
+    if not fields.keys() <= allowed:
+        fail("invalid semantic query fields")
+    if "id" in fields and not bounded_semantic_text(fields["id"],256):
+        fail("invalid semantic ID")
+    if "role" in fields and not bounded_semantic_text(fields["role"],32):
+        fail("invalid semantic role")
+    if "ordinal" in fields and ("id" not in fields or not exact_integer(fields["ordinal"],0,4095)):
+        fail("parent ordinal requires exact ID")
+    offset=fields.get("offset",0);limit=fields.get("limit",32)
+    if not exact_integer(offset,0,4096) or not exact_integer(limit,1,128):
+        fail("query offset/limit out of range")
+    validate_stamp(fields,required=offset>0)
+
+
+def validate_action_fields(op, fields):
+    required={"frame","fingerprint","generation"}
+    allowed=required if op=="capture" else required|{"id","ordinal","x","y","action","value"}
+    if not required<=fields.keys() or not fields.keys()<=allowed or (op=="action" and "id" not in fields):
+        fail("invalid action fields")
+    validate_stamp(fields,required=True)
+    if op=="capture": return
+    if not bounded_semantic_text(fields["id"],256):
+        fail("invalid semantic ID")
+    if "ordinal" in fields and not exact_integer(fields["ordinal"],0,4095):
+        fail("invalid control ordinal")
+    action=fields.get("action","activate")
+    if action not in ("activate","set-text","toggle","set-value"):
+        fail("unsupported semantic action")
+    if ("x" in fields)!=("y" in fields):
+        fail("provide both action coordinates")
+    if "x" in fields and (action!="activate" or not exact_integer(fields["x"],-(1<<63),(1<<63)-1) or not exact_integer(fields["y"],-(1<<63),(1<<63)-1)):
+        fail("coordinates are for activation only")
+    if action=="set-text":
+        if "value" not in fields or not bounded_semantic_text(fields["value"],256,empty=True):
+            fail("set-text requires bounded non-sensitive single-line text")
+    elif action=="set-value":
+        if "value" not in fields or not exact_integer(fields["value"],-9007199254740990,9007199254740990):
+            fail("set-value requires an exact safe integer")
+    elif "value" in fields:
+        fail("value is for set-text or set-value only")
+    # Preserve the old protocol for explicit/default activation by omitting its
+    # new field when forwarding; typed actions require the new app capability.
+    if action=="activate": fields.pop("action",None)
+
+
 class AppTail:
     """Drain private app stdout/stderr continuously into bounded memory."""
     def __init__(self, stream):
@@ -706,11 +779,13 @@ def supervise(args):
                         result={"ok":True,"generation":active["receipt"]["generation"],"diagnostics":active["tail"].text(active["token"],secret)}
                     elif op == "inspect":
                         result={**app_request(active,"inspect"), "generation":active["receipt"]["generation"], "run":str(active["run"])}
+                    elif op in ("query","children"):
+                        validate_query_fields(op,req)
+                        if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
+                            fail("stale generation")
+                        result={**app_request(active,op,req), "generation":active["receipt"]["generation"]}
                     elif op in ("action","capture"):
-                        required={"frame","fingerprint","generation"}
-                        allowed=required if op=="capture" else required|{"id","ordinal","x","y"}
-                        if not required <= req.keys() or not req.keys() <= allowed or (op=="action" and "id" not in req):
-                            fail("invalid action fields")
+                        validate_action_fields(op,req)
                         if req.pop("generation") != active["receipt"]["generation"]:
                             fail("stale generation")
                         result={**app_request(active,op,req), "generation":active["receipt"]["generation"], "run":str(active["run"])}
@@ -783,16 +858,23 @@ def command(args):
         fail("invalid supervisor endpoint")
     secret=read_secret(root/"control-token")
     payload={"token":secret,"op":args.command}
+    if args.command in ("query","children"):
+        fields={key:getattr(args,key) for key in ("id","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
+        if args.command=="children" and args.ordinal is not None:
+            fields["ordinal"]=args.ordinal
+        validate_query_fields(args.command,fields)
+        payload.update(fields)
     if args.command in ("action","capture"):
-        payload.update({"frame":args.frame,"fingerprint":args.fingerprint,"generation":args.generation})
-    if args.command=="action":
-        payload["id"]=args.id
-        if args.ordinal is not None:
-            payload["ordinal"]=args.ordinal
-        if (args.x is None)!=(args.y is None):
-            fail("provide both action coordinates")
-        if args.x is not None:
-            payload.update({"x":args.x,"y":args.y})
+        fields={"frame":args.frame,"fingerprint":args.fingerprint,"generation":args.generation}
+        if args.command=="action":
+            fields.update({key:getattr(args,key) for key in ("id","ordinal","x","y","action","value") if getattr(args,key) is not None})
+        if args.command=="action" and args.action=="set-value" and "value" in fields:
+            text=fields["value"]
+            if len(text)>17 or not re.fullmatch(r"-?(?:0|[1-9][0-9]*)",text):
+                fail("set-value requires an exact decimal integer")
+            fields["value"]=int(text)
+        validate_action_fields(args.command,fields)
+        payload.update(fields)
     return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10),secret)
 
 
@@ -803,18 +885,27 @@ def main():
     dev_parser = commands.add_parser("dev", help="foreground owned Dev session and explicit batch rebuild")
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
-    for name in ("status","inspect","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture"):
-            control.add_argument("--frame",required=True,type=int)
-            control.add_argument("--fingerprint",required=True)
-            control.add_argument("--generation",required=True)
-        if name=="action":
-            control.add_argument("--id",required=True)
+        if name in ("action","capture","query","children"):
+            required=name in ("action","capture")
+            control.add_argument("--frame",required=required,type=int)
+            control.add_argument("--fingerprint",required=required)
+            control.add_argument("--generation",required=required)
+        if name in ("action","query","children"):
+            control.add_argument("--id",required=name=="action")
+        if name in ("action","children"):
             control.add_argument("--ordinal",type=int)
+        if name in ("query","children"):
+            control.add_argument("--role")
+            control.add_argument("--offset",type=int,default=0)
+            control.add_argument("--limit",type=int,default=32)
+        if name=="action":
             control.add_argument("--x",type=int)
             control.add_argument("--y",type=int)
+            control.add_argument("--action",choices=("activate","set-text","toggle","set-value"),default="activate")
+            control.add_argument("--value",help="non-sensitive single-line text (empty clears) or exact decimal slider integer")
     args = parser.parse_args()
     try:
         if args.command=="build":
