@@ -234,6 +234,32 @@ fn WriteTextureRecord(raw:bytes,at:int32,c:TextureRecord){
     WriteRecord(raw,at,c.Base);if(c.Base.Kind==3){binary.write_le(raw,at+2,1,c.Sampler as int64);binary.write_le(raw,at+48,8,c.Handle);
         binary.write_le(raw,at+56,4,c.U0);binary.write_le(raw,at+60,4,c.V0);binary.write_le(raw,at+64,4,c.U1);binary.write_le(raw,at+68,4,c.V1);binary.write_le(raw,at+72,4,c.U2);binary.write_le(raw,at+76,4,c.V2);}
 }
+// Reusable font-generation and exact physical-pixel glyph atlas batching.
+// Rasterizer and atlas packer remain independently owned typed packages.
+pub class GlyphFontSelection { ContentSha256:string;FaceIndex:int32;DevicePpemQuarter:int64;HintMode:string;StyleKey:string;VariationSha256:string;FallbackSha256:string; }
+pub class GlyphPageBinding { PageIndex:int32;Width:int32;Height:int32;ContentSha256:string;Handle:int64; }
+pub class GlyphAtlasDraw { Key:string;GlyphId:int32;PhaseX:int32;PhaseY:int32;PageIndex:int32;AtlasX:int32;AtlasY:int32;Width:int32;Height:int32;ScreenX:int64;ScreenY:int64;RGB:int64;Opacity:int64; }
+pub class GlyphBatchReceipt { Ok:bool;Code:string;SelectionKey:string;AtlasGenerationSha256:string;Glyphs:int32;Commands:int32; }
+fn GlyphBatchError(code:string)->GlyphBatchReceipt{return new GlyphBatchReceipt{Ok:false,Code:code,SelectionKey:"",AtlasGenerationSha256:"",Glyphs:0,Commands:0};}
+fn LowerSha(s:string)->bool{const b=s.AsBytes();if(b.Len()!=64){return false;}for i in 0..64{const c=b[i];if(!((c>=48&&c<=57)||(c>=97&&c<=102))){return false;}}return true;}
+fn StyleIdentity(s:string)->bool{const b=s.AsBytes();if(b.Len()<1||b.Len()>64){return false;}for i in 0..b.Len(){const c=b[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==46||c==95)){return false;}}return true;}
+pub fn FontSelectionKey(selection:GlyphFontSelection)->string{
+    if(!LowerSha(selection.ContentSha256)||selection.FaceIndex<0||selection.FaceIndex>65535||selection.DevicePpemQuarter<32||selection.DevicePpemQuarter>256||!StyleIdentity(selection.StyleKey)||(selection.VariationSha256!=""&&!LowerSha(selection.VariationSha256))||(selection.FallbackSha256!=""&&!LowerSha(selection.FallbackSha256))){return "";}
+    if(selection.HintMode!="Unhinted"&&selection.HintMode!="NativeNormal"&&selection.HintMode!="AutoNormal"&&selection.HintMode!="AutoLight"){return "";}
+    return Crypto.Sha256("wgfont/1:"+selection.ContentSha256+":"+ToString(selection.FaceIndex)+":"+ToString(selection.DevicePpemQuarter)+":"+selection.HintMode+":"+selection.StyleKey+":"+selection.VariationSha256+":"+selection.FallbackSha256);
+}
+fn GlyphKeyFromSelection(key:string,glyphId:int32,phaseX:int32,phaseY:int32)->string{if(key==""||glyphId<=0||phaseX<0||phaseX>3||phaseY<0||phaseY>3){return "";}return "glyph:"+Crypto.Sha256("wgglyph/1:"+key+":"+ToString(glyphId)+":"+ToString(phaseX)+":"+ToString(phaseY));}
+pub fn GlyphAtlasKey(selection:GlyphFontSelection,glyphId:int32,phaseX:int32,phaseY:int32)->string{return GlyphKeyFromSelection(FontSelectionKey(selection),glyphId,phaseX,phaseY);}
+fn GlyphQ16(n:int32,total:int32)->int64{return ((n as int64)*65536+total/2)/total;}
+fn ValidateGlyphAtlas(selection:GlyphFontSelection,atlasPlanSha256:string,pages:ReadOnlyList<GlyphPageBinding>,glyphs:ReadOnlyList<GlyphAtlasDraw>)->GlyphBatchReceipt{
+    const key=FontSelectionKey(selection);if(key==""||!LowerSha(atlasPlanSha256)||pages.Len()>8||glyphs.Len()>1024){return GlyphBatchError("InvalidFontOrAtlas");}if(glyphs.Len()>0&&pages.Len()==0){return GlyphBatchError("MissingPage");}
+    const canonical:List<string> = List.New();canonical.Push("wgfontatlas/1:"+key+":"+atlasPlanSha256+":"+ToString(pages.Len())+":");var pixels:int64=0;
+    for i in 0..pages.Len(){const p=pages[i];if(p.PageIndex!=i||p.Width<1||p.Width>4096||p.Height<1||p.Height>4096||(p.Width as int64)*(p.Height as int64)>2097152||p.Handle<=0||!LowerSha(p.ContentSha256)){return GlyphBatchError("InvalidPage");}pixels+=(p.Width as int64)*(p.Height as int64);if(pixels>8388608){return GlyphBatchError("PageLimit");}for j in 0..i{if(pages[j].Handle==p.Handle){return GlyphBatchError("DuplicatePageHandle");}}canonical.Push(ToString(i)+":"+ToString(p.Width)+":"+ToString(p.Height)+":"+p.ContentSha256+":");}
+    const seen:Map<string,int32> = Map.New();const positions:Map<string,string> = Map.New();for i in 0..glyphs.Len(){const g=glyphs[i];if(g.Key!=GlyphKeyFromSelection(key,g.GlyphId,g.PhaseX,g.PhaseY)||g.Key==""||g.PageIndex<0||g.PageIndex>=pages.Len()||g.Width<1||g.Width>128||g.Height<1||g.Height>128||!ValidRect(g.ScreenX,g.ScreenY,g.Width,g.Height)||!ValidColor(g.RGB,g.Opacity)){return GlyphBatchError("InvalidGlyph");}const p=pages[g.PageIndex];if(g.AtlasX<0||g.AtlasY<0||g.Width>p.Width-g.AtlasX||g.Height>p.Height-g.AtlasY){return GlyphBatchError("GlyphOutsidePage");}
+        if(seen.Has(g.Key)){const old=glyphs[seen.Get(g.Key)];if(old.PageIndex!=g.PageIndex||old.AtlasX!=g.AtlasX||old.AtlasY!=g.AtlasY||old.Width!=g.Width||old.Height!=g.Height){return GlyphBatchError("ConflictingGlyphPlacement");}}else{const pos=ToString(g.PageIndex)+":"+ToString(g.AtlasX)+":"+ToString(g.AtlasY)+":"+ToString(g.Width)+":"+ToString(g.Height);if(positions.Has(pos)){return GlyphBatchError("DuplicateGlyphPlacement");}positions.Set(pos,g.Key);seen.Set(g.Key,i);}
+    }
+    return new GlyphBatchReceipt{Ok:true,Code:"",SelectionKey:key,AtlasGenerationSha256:Crypto.Sha256(canonical.Join("")),Glyphs:glyphs.Len(),Commands:0};
+}
 pub class TextureFrame {
     Width:int64;Height:int64;ClearRGB:int64;Budget:int32;Ok:bool;Semantic:DrawList;Records:List<TextureRecord>;
     pub fn Count()->int32{return self.Records.Len();}
@@ -267,6 +293,15 @@ pub class TextureFrame {
         if(opacity==0){return true;}if(self.Records.Len()+2>self.Budget){return false;}
         const a=x*256;const b=y*256;const c=(x+w)*256;const d=(y+h)*256;
         return self.TextureTriangle(handle,sampler,a,b,c,b,a,d,u0,v0,u1,v0,u0,v1,rgb,opacity)&&self.TextureTriangle(handle,sampler,a,d,c,b,c,d,u0,v1,u1,v0,u1,v1,rgb,opacity);
+    }
+    // All glyph geometry is exactly its physical raster size, no stretch.
+    // Selection and page content keys are advisory identity; only backend
+    // resource handle validation proves access. One face layer, explicit
+    // fallback layers handled by caller. Preflight whole batch before append.
+    pub fn AppendGlyphAtlas(selection:GlyphFontSelection,atlasPlanSha256:string,pages:ReadOnlyList<GlyphPageBinding>,glyphs:ReadOnlyList<GlyphAtlasDraw>)->GlyphBatchReceipt{
+        if(!self.Ok||glyphs.Len()>1024||self.Records.Len()>self.Budget||glyphs.Len()>(self.Budget-self.Records.Len())/2){return GlyphBatchError("CommandLimit");}const admitted=ValidateGlyphAtlas(selection,atlasPlanSha256,pages,glyphs);if(!admitted.Ok){return admitted;}const before=self.Records.Len();
+        for i in 0..glyphs.Len(){const g=glyphs[i];const p=pages[g.PageIndex];if(!self.TextureRectangle(p.Handle,0,g.ScreenX,g.ScreenY,g.Width,g.Height,GlyphQ16(g.AtlasX,p.Width),GlyphQ16(g.AtlasY,p.Height),GlyphQ16(g.AtlasX+g.Width,p.Width),GlyphQ16(g.AtlasY+g.Height,p.Height),g.RGB,g.Opacity)){return GlyphBatchError("GlyphAppendFailed");}}
+        return new GlyphBatchReceipt{Ok:true,Code:"",SelectionKey:admitted.SelectionKey,AtlasGenerationSha256:admitted.AtlasGenerationSha256,Glyphs:admitted.Glyphs,Commands:self.Records.Len()-before};
     }
     pub fn PacketV2()->DrawPacket{
         if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Records.Len()>self.Budget||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget)){return PacketError("invalid v2 frame");}

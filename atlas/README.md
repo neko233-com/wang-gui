@@ -28,5 +28,6 @@ caps, missing/extra/shape/duplicate payload failclosed; real synthetic
 compressed RGBA PNG encoded SHA256
 9e11cc1794fc960393092b378019032792a96fa1b8db03aa9a3d6347a7f4fd3a,
 actual decoded 2×2 pixel bytes and negative digest/CRC/input/output/work
-limits. No actual file-reading or own font page/GPU atlas claim in this scoped
-stage. Typed v2 GPU provider remains pending integration.
+limits. No actual file-reading in that scoped gate. Subsequent real own font
+page upload/CPU+Metal atlas exact four-DPI [consumer](../drawlist/GlyphAtlas.md)
+uses this canonical layout/materialization; typed Metal v2 actual separately.

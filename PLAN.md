@@ -355,3 +355,15 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   synthetic mostly-clear/opaque fixture), one dirty render/commit54µs,
   prepare337µs/hash76.363ms/total80.529ms. Native35299276 no GPU dylib,
   affected VM/native11/11. No complex scene/visible or sustained FPS claim.
+
+- [x] Generic exact font content/face/device ppem/hint/style/variation/fallback
+  identity and glyph phase key, immutable page generation independent backend
+  handle, physical mask-size batch no stretch, complete preflight. Actual
+  licensed Noto 100/125/150/200% native 320×80: text widths69/86/103/137px,
+  seven nonempty glyphs14 ordered triangle records one page each, CPU atlas
+  exact own direct grayscale spans AND actual Metal all102400 RGBA bytes
+  max0, tiled CPU exact. Four generation changes, invalid face-key candidate
+  leaves active revision/old atlas, release only after commit. Cache36/peak
+  5666B, candidate incl raster/layout/atlas8.2–10.0ms. Native3c7aea88; generic
+  VM/native2/2. [Exact receipt](drawlist/GlyphAtlas.md). Same pinned Noto DPI
+  switch, not arbitrary custom font provider/headless full shaping/hinting.

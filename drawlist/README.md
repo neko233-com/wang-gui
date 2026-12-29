@@ -116,3 +116,7 @@ VM5/5 unchanged; native v2 provider pending and v1 rejects v2.
 Explicit [portable CPU backend](CpuBackend.md): actual stock0 v1 offscreen
 RGBA, same canonical packet and geometry, no GPU dependencies; v2/v3 CPU
 resource/material and visible window separate.
+
+[Exact physical glyph atlas generation/batch](GlyphAtlas.md): actual native
+100/125/150/200% own font CPU/direct alpha/Metal exact, explicit immutable
+DPI switch; custom arbitrary font provider separate.
