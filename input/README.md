@@ -53,7 +53,7 @@ Kinds (unused fields zero; no pointer or key injection API):
 |8|CompositionUpdate|A/B selected preedit byte start/length, empty allowed|
 |9|CompositionCancel|zero|
 |10|Focus|A 0 lost,1 gained|
-|11|Resize|A/B backing pixel w/h, C/D logical point extent Q8; backing 1..4096, ≤2,097,152 pixels|
+|11|Resize|A/B backing pixel w/h, C/D logical point extent Q8; backing 1..4096, ≤8,388,608 visible pixels (offscreen cap unchanged)|
 |12|CloseRequested|zero, advisory until app explicitly closes|
 |13|Visibility|A 0 hidden/minimized,1 visible; no fake zero-sized drawable|
 |14|PointerCancel|zero, app cancels capture/drag|
@@ -95,3 +95,10 @@ native Mach-O `3e792ec85848e7ba1bbd465849ae2a1d86e07e31d5874ff75dd1266a7083f5a6`
 foreign/stale/malformed no mutation, input copy, explicit overflow ack,
 64 records/16KiB text and exact max signed sequence boundaries. Tiny
 synthetic observations only; native window/provider remains unchecked.
+
+
+[Actual isolated AppKit window provider feasibility and cross-platform typed
+window design](WindowProvider.md): real own nonkey lifecycle resize and
+CAMetalLayer drawable GPU readback; present callback not observed, direct
+IME/overflow callback fixtures synthetic. Actual stock0 parser VM/native
+identical. Pure WGIE resize visible cap expanded, old offscreen unchanged.

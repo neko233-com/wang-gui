@@ -25,7 +25,7 @@ fn ExactResetAndSequenceBounds(){
 }
 @Test
 fn BoundariesAndInvalidSemantics(){
-    Assert(!input.Encode(37,0,0,[Event(8,1,0,0,0,2,0,0,0,"A中")]).Ok);Assert(!input.Encode(37,0,0,[Event(7,1,0,0,0,0,0,0,0,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(11,1,0,0,0,4096,4096,1,1,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(2,1,0,0,0,6,0,0,0,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(5,1,0,0,0,3,0,0,0,"")]).Ok);
+    Assert(!input.Encode(37,0,0,[Event(8,1,0,0,0,2,0,0,0,"A中")]).Ok);Assert(!input.Encode(37,0,0,[Event(7,1,0,0,0,0,0,0,0,"")]).Ok);Assert(input.Encode(37,0,0,[Event(11,1,0,0,0,2560,1440,327680,184320,"")]).Ok);Assert(input.Encode(37,0,0,[Event(11,1,0,0,0,4096,2048,524288,262144,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(11,1,0,0,0,4096,2049,524288,262272,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(11,1,0,0,0,4096,4096,1,1,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(2,1,0,0,0,6,0,0,0,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(5,1,0,0,0,3,0,0,0,"")]).Ok);
     const e=Event(5,1,0,0,0,4,0,0,0,"");e.Flags=1;e.Modifiers=31;Assert(input.Encode(37,0,0,[e]).Ok);e.Flags=2;Assert(!input.Encode(37,0,0,[e]).Ok);
     const chars=Bytes.New(1024);for i in 0..1024{chars[i]=97;}const text=chars.AsString();const events:List<input.InputEvent> = List.New();for i in 0..16{events.Push(Event(7,i+1,0,0,0,0,0,0,0,text));}Assert(input.Encode(37,0,0,events).Ok);events.Push(Event(7,17,0,0,0,0,0,0,0,text));Assert(!input.Encode(37,0,0,events).Ok);
     const moves:List<input.InputEvent> = List.New();for i in 0..64{moves.Push(Event(1,i+1,0,0,0,0,0,0,0,""));}Assert(input.Encode(37,0,0,moves).Ok);moves.Push(Event(1,65,0,0,0,0,0,0,0,""));Assert(!input.Encode(37,0,0,moves).Ok);

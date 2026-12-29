@@ -33,7 +33,7 @@ fn ValidEvent(e:InputEvent)->bool{
         if(e.A<0||e.B<0||e.A>text.Len()||e.B>text.Len()-e.A){return false;}return Boundary(text,e.A)&&Boundary(text,e.A+e.B);}
     if(e.Modifiers!=0){return false;}
     if(e.Kind==10||e.Kind==13){return (e.A==0||e.A==1)&&e.B==0&&e.C==0&&e.D==0;} // focus or visibility
-    if(e.Kind==11){return e.A>=1&&e.A<=4096&&e.B>=1&&e.B<=4096&&(e.A as int64)*(e.B as int64)<=2097152&&e.C>=1&&e.C<=1048576&&e.D>=1&&e.D<=1048576;} // backing extent + logical Q8
+    if(e.Kind==11){return e.A>=1&&e.A<=4096&&e.B>=1&&e.B<=4096&&(e.A as int64)*(e.B as int64)<=8388608&&e.C>=1&&e.C<=1048576&&e.D>=1&&e.D<=1048576;} // backing extent + logical Q8
     return e.A==0&&e.B==0&&e.C==0&&e.D==0; // composition cancel, close requested, pointer cancel
 }
 // Decoder rejects every malformed record before returning any observations.

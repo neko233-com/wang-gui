@@ -281,12 +281,19 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   reset ack, backing Q8 pointer/scroll, key usage separate commit/preedit,
   actual VM/native4/4, canonical 1015B output identical119ec001…, binary
   3e792ec8. Native window/input/IME not yet implemented by this package.
-- [ ] Typed visible window host (AppKit then Windows + appropriate Linux OS
-  service), explicit open/poll/present/close, actual owner-thread native
-  lifecycle, resize/backing scale, physical pointer/capture/focus/IME and
-  optional system picker lease. No native widgets, global event injection
-  or implicit focus; Agent logical control separate. Visible legacy raw Ptr
-  editor remains migration evidence only. Integrate WGIE and typed textures.
+- [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
+  NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,
+  actual resize160×96→176×100, nonkey/closed; present scheduled/completed
+  but callback not observed. Synthetic direct IME/preedit/overflow separate,
+  no physical input injection. Actual native/VM WGIE reader identical,
+  sequence74 reset/ack; VM/native4/4 pure, visible resize shape cap8,388,608
+  (offscreen unchanged). [Provider design/evidence](input/WindowProvider.md).
+- [ ] Integrated typed visible window host (AppKit then Windows + Linux),
+  actual open/poll/present/close, resize epoch/backing, physical input/IME
+  and optional system picker lease. Explicit backend and CPU tiled native
+  presentation path; no native widgets/global injection/implicit focus.
+  Visible legacy raw Ptr editor remains migration evidence only; actual
+  typed OpenSpine window integration and accepted present callback pending.
 - [x] Scoped stock0 Windows D3D12 hardware2/WARP4 v1 provider crosslink
   Wang500e4b59. Canonical nested `surface/v1` four checked calls, texture-
   capable Apple parent composes same source. Actual 57034B combined HW/WARP
