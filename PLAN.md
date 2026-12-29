@@ -382,3 +382,16 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   5666B, candidate incl raster/layout/atlas8.2–10.0ms. Native3c7aea88; generic
   VM/native2/2. [Exact receipt](drawlist/GlyphAtlas.md). Same pinned Noto DPI
   switch, not arbitrary custom font provider/headless full shaping/hinting.
+
+- [x] Actual GPU-less app native OS view feasibility on Mac: stock0 Wang CPU
+  actual 5 bounded new-only tile buffers bcb9711f (only libSystem), initial
+  160×96 all15360 own-view RGBA exact max0, dirty right tile commit old
+  unchanged until acceptance, actual resize176×100 old clear/no stretch
+  then all17600 pixels max0, nonkey/closed, isolated CoreGraphics native
+  66afc553 no app Metal/D3D import. Not physical screen/compositor or
+  bundled typed provider. [CPU window receipt and Win DIB design](input/CpuWindowPresentation.md).
+- [ ] Actual typed CPU native window provider with bounded owned OS backing
+  transaction, Windows DIBSection/BitBlt1:1 actual own HWND, Apple actual
+  class/window provider integration, Linux explicit OS service. No GPU
+  app dependency, no old-size stretch or hidden OS style; actual visible
+  physical presentation and sustained FPS separate.

@@ -102,3 +102,8 @@ window design](WindowProvider.md): real own nonkey lifecycle resize and
 CAMetalLayer drawable GPU readback; present callback not observed, direct
 IME/overflow callback fixtures synthetic. Actual stock0 parser VM/native
 identical. Pure WGIE resize visible cap expanded, old offscreen unchanged.
+
+[Actual own CPU-native window tile presentation](CpuWindowPresentation.md)
+uses stock0 Wang CPU tiles and isolated AppKit/CoreGraphics exact own-view
+readback, no GPU API; Windows DIB/BitBlt explicit design and typed native
+provider still separate.

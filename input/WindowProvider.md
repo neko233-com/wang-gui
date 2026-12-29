@@ -108,6 +108,11 @@ manifest/dirty set, `WriteCpuTile` owned exact RGBA and bounds/revision,
 store may be bounded full window (OS presentation cost explicitly separate
 from Wang tile memory); no arbitrary path or full CPU array copy from Wang.
 Actual OS atomic swap/dirty presentation, if unavailable explicit failure,
-not guessed. This path does not yet exist; no GPU-less visible/sustained FPS
-claim. Agent semantic action routes own controls only; never OS key/mouse
+not guessed. Isolated own CPU-native feasibility is actual separately;
+no integrated typed provider or sustained/physical presentation claim. Agent semantic action routes own controls only; never OS key/mouse
 injection. User OS file picker optional typed permission lease separate.
+
+See [actual own CPU-native AppKit/CoreGraphics tile presentation and Windows
+DIB/BitBlt design](CpuWindowPresentation.md): actual Wang tile bytes and own
+view readback max0 before/after dirty and resize, no app GPU API; not a
+physical screen presentation or integrated typed provider.

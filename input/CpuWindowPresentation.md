@@ -1,0 +1,102 @@
+# Native-density CPU window presentation (official provider design)
+
+The CPU renderer is Wang-owned, no GPU API needed. An OS window/compositor
+service is still required to display a desktop window; that does not mean
+the app imports Metal/D3D or delegates font/widget style to OS. Exact
+backing pixel dimensions and per-tile RGBA, no scaling old frame or glyph.
+This is actual isolated feasibility, not yet a bundled Wang typed window.
+
+## Actual Wang tiles → own native AppKit/CoreGraphics view
+
+`surface/examples/CpuWindowTiles.wang` real stock0 pure CPU tiled v1,
+initial160×96 two tiles, one dirty right tile, resize176×100 two tiles.
+Exact new-only bounded `fs.write_byte_buf_new_atomic_result` fixture names
+in caller-owned empty scratch. No whole-window Wang RGBA carrier or user
+project. Compiler SHA `454d33da279383ff1a10bf77bdf90ec0e17f8f60696655c9139491e3f5e98a4e`.
+Strict5 modules/332 funcs/49 structs ownership0; native SHA
+`bcb9711f64aad8f579c2a6ce92aa268112a65492a9387b0385c1bc68a4f7d78b`,
+only libSystem (no GPU/graphics dependency). Actual raw RGBA SHA256:
+
+| Tile | Bytes | SHA256 |
+|---|---:|---|
+|Initial0|49152|c5183046a72cb9c1b0a2dde7fb34dcdc1c7b3d1d8357fdad0d701e880e8eb4e1|
+|Initial1|12288|9aee8fe4ac56ee6a03efb25b0789b01139cc1721ee47576e82b60bd60a645a22|
+|Dirty1|12288|8735aa8965a8750da5d1aea1b5e69ea4283dbfc1957cb93c8bfb61cb61007eed|
+|Resize0|51200|b6aa346b6a5f1d0e97f234949272bf47da3fc7b9b7cb12f9dd747879dab1347e|
+|Resize1|19200|0f38f46d5b1da3d899c43269fb024d77007d5d56a7c83fcc75b4b8a388f17a63|
+
+Isolated maintainer native prototype source
+`90108a8cbd60969e74be4d400f5dbef3b2c0eb44587706cb9e5078ec73e3bb7d`,
+binary `66afc553d91e019e68c79de2bef412ba7b0593741548652682e7f4e9a92f62f3`.
+Own tiny accessory AppKit window ordered behind, never key, ignores mouse,
+no activation or global input/desktop capture. Actual own custom NSView
+CPU CoreGraphics `CGImage` device RGB RGBA8, no antialias/scale interpolation,
+exact native backing pixels, own view `cacheDisplayInRect` bitmap readback
+(not screenshot of desktop or another window). Direct imports only AppKit,
+Foundation, CoreGraphics, CoreFoundation, libobjc, libSystem; **no app
+Metal/D3D GPU API**. OS compositor implementation/hardware and physical
+screen presentation not claimed. Actual direct own drawRect called10 times.
+
+- Initial actual 160×96 all15,360 own-view RGBA pixels equal independent
+  Wang tile data, max channel delta0. Duplicate/malformed length/incomplete
+  commit refused before accepted backing updated.
+- One changed right tile staged, actual old view readback unchanged until
+  explicit whole candidate commit. New view all pixels exact, max0.
+- Actual OS own-window resize176×100 increments epoch; old-sized image
+  excluded, actual clear all pixels exact, no stretch. Stale old epoch and
+  partial initial resize manifest reject. New full backing commit all17,600
+  pixels exact max0. Nonkey and closed, buffers released.
+
+Native OS-presentation backing necessarily full but bounded (actual
+70,400B max extent each; active/pending and short immutable accepted copy
+may coexist). Wang renderer emits only bounded tiles (actual largest
+51,200B), no full RGBA Wang allocation. Future provider can own two native
+backings/swap without extra copy, account separate aggregate/transient cap.
+Source retained as maintainer prototype for compiler integration, no foreign
+bridge published in this pure GUI repository; fixture source reproducible.
+No sustained application FPS or actual Windows/Linux CPU presentation yet.
+
+## Future bounded official typed presentation ABI
+
+Use provider-owned HWND/NSWindow/OS surface generation + exact actual
+`resizeEpoch` (new backing requires complete new frame). `BeginCpuFrame`
+requires expected active revision, fresh monotonic candidate revision,
+canonical declared dirty-tile manifest across 128/256 tile grid (≤256),
+actual backing dimensions ≤4096 each/8,388,608 px, explicit process cap;
+no pending overlap. First frame/resize requires every tile; unchanged content
+can preserve current native backing. `WriteCpuTile` exact expected index,
+rectangle and owned RGBA, all opaque alpha255, validate full bounds/length
+before copy/convert, no duplicate/stale/foreign. Writes only candidate.
+`CommitCpuFrame` after all expected tiles and exact revision/epoch; native
+atomically activates staged backing and schedules own paint. `Cancel` leaves
+accepted prior backing, old-size backing never stretched to new view. Actual
+present state distinct from CPU commit/paint completion. No arbitrary file
+path/pointer from Wang, no OS input injection. Readback optional explicitly
+owned view/tile, never global screen capture.
+
+### Windows GPU-less native DIB/BitBlt
+
+Own HWND UI thread, per-monitor-v2 DPI awareness for app only (no system
+setting), `GetClientRect` actual backing, `WM_DPICHANGED` suggested own
+window rect and `WM_SIZE` generation. Native top-down 32-bit `BI_RGB`
+DIBSection (negative height), exact RGBA→BGRA per admitted opaque tile;
+separate active/pending native bitmap and complete commit. `WM_PAINT`
+`BeginPaint`/`EndPaint`, own compatible memory DC, `SelectObject` DIB and
+`BitBlt` 1:1 exact coordinates, **never StretchBlt or system font/widget**;
+restore previous object, DeleteObject/DeleteDC on owned cleanup. `WM_PRINTCLIENT`
+into separately owned test DIB/DC with same 1:1 paint to read actual own
+client pixels (not screenshot/screen DC/other-window capture); all RGB
+exact, native alpha format explicitly BGRX if GDI ignores alpha, canonical
+input alpha255. No D3D/DXGI GPU dependency required on this CPU path.
+Prototype test small owned nonactivating HWND (`WS_EX_NOACTIVATE`,
+`WS_EX_TOOLWINDOW`, SW_SHOWNOACTIVATE/HWND_BOTTOM) no focus/global hooks;
+actual DIB paint, dirty/stale/resize transaction with same Wang tile fixture.
+Physical Windows CPU view test coordinated separately, not claimed yet.
+
+### Apple / Linux
+
+Apple own AppKit/CoreGraphics custom view as actual above, no Metal import
+needed for CPU-only app. Linux use explicit available OS window service
+(X11 own `XPutImage`, Wayland own `wl_shm`) with exact backing and native
+commit/paint status; no GTK/Qt/browser fallback. If unavailable explicit
+Unsupported; headless pure CPU renderer remains independent.
