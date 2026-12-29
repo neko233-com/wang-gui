@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-surface"
+version = "0.1.0"
+entry = "src/Surface.wang"
+description = "Checked stock0 native GPU surface facade over compiler-owned WGDL provider"

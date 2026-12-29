@@ -406,3 +406,9 @@ The independent pure [drawlist subpackage](drawlist/README.md) provides WGDL/v1,
 [Own pinned font](font/README.md): independently installable stock0 Wang sfnt/cmap/hmtx/loca/glyf simple outline reader, bounded scalar-line layout/optional pinned GPOS xAdvance kerning and deterministic integer alpha masks from existing OFL NotoSansSC, verified held ≤256KiB windows, exact Latin/CJK VM/native tests without system font. Full shaping/composites and actual GPU atlas/render remain separate.
 
 Small owned font alpha masks can record deterministic shared WGDL nonoverlap alpha spans via AlphaMask/paint_own_glyph. Actual pinned Latin/CJK stock0 VM/native same byte packet; small/debug only, typed atlas/GPU provider separate.
+
+[Typed stock0 GPU surface](surface/README.md): independent same-repo Wang
+module `surface/`, exact compiler-owned Metal offscreen, no raw Ptr or
+hosted fallback. Actual M4 native own Noto A/中 alpha mask WGDL full-pixel
+comparison; legacy visible GUI entrypoint still awaits typed window/input/
+texture/material migration. VM/WBC explicit Unsupported in first provider.

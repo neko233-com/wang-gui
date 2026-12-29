@@ -1,0 +1,48 @@
+# Typed stock0 GPU surface facade
+
+Independent Wang-only subpackage. Declare an exact reviewed typed Git
+module (same repo as `drawlist` and `font`, use consistent exact commit):
+
+```toml
+surface = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "surface" } }
+```
+
+`OpenOffscreen(width:int32,height:int32,backend:int32)` returns
+`SurfaceSession` with `Ok`, `Code` and explicit owned handle. Backend1
+Metal; other modes/backends explicit unsupported in current compiler.
+`Submit(session,packet:bytes)->Result<bool,string>`,
+`Readback(session,maxBytes:int64)->Result<bytes,string>`,
+`Close(session)->Result<bool,string>` use only four checked compiler
+builtins, no arbitrary system call, foreign ABI, plugin, installed tool
+or substitute renderer. Close retires local session handle only after
+provider success. Always explicitly close on all application exits; don't
+copy/forge handles or treat the pure drawlist shape as GPU trust. Current
+first provider Mac arm64 Metal AOT stock0, VM/WBC explicit Unsupported;
+other target builds fail closed. See actual compiler-owned [provider
+receipt](https://github.com/neko233-com/wang-mig/blob/cee7e757488e254e74eba83eadd17db6b3847001/docs/gui-stock-surface.md).
+
+`drawlist` and `font` remain separate pure same-repo modules (hostless
+pure controls/semantic hit model and own licensed font masks). Pass
+actual `DrawPacket.Data` or independently admitted owned frame bytes;
+provider validates canonical WGDL again. No visible window/input/IME,
+textures/atlas/liquid glass render, platform widget or legacy raw GUI
+entrypoint migration yet. Do not silently use `CWANG=1` or legacy host.
+
+## Actual native glyph/readback proof
+
+`surface/examples/OwnGlyphGpu.wang` uses exact licensed pinned NotoSansSC
+own A/中 masks (stored font under repo `fonts/` with original OFL notice),
+WGDL `AlphaMask`, transparent straight-alpha and a separate semantic hit.
+Actual 64×40 Metal native surface, **compare every pixel in both actual
+mask bounding rectangles** to expected integer source-over (±1 channel),
+including zero alpha, full/partial coverage, opacity255/160 and opaque
+clear. 87/132 nonzero glyph coverage pixels. Actual RGBA SHA256
+`234acf1599a57c59f4bc0794e06e5960dae4027651aaa20d2927ce558a28a3a7`,
+WGDL `30bd25f0c14091eba46ec1e5518aea715ff61d82161931e68780255005fad176`,
+hit `c1ab3707cf1ccb6c1e08fb9ae45530b5124931d6e9999306850d1795279046a0`.
+Closed session rejects use. Exact compiler stock0 SHA
+`0e5cca784e06c41dea1f259b2ca2af40bf61fbf2220c4f8d932457198c9f61b9`,
+native Mach-O `6b027916968f459c38183737562512ad703854e7e26caf14b175bad482cf0224`.
+Strict source10 modules/281 funcs/40 types, ownership0; availability close
+VM/native1/1, source guard7/7. This is actual GPU own text coverage, not
+full text shaping, system raster, native visible GUI or OS parity.

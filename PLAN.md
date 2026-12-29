@@ -213,3 +213,14 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   VM/native stock0 2/2; canonical existing DrawList VM5/5. [Native ABI and
   tiny actual GPU acceptance contract](drawlist/SurfaceProviderV1.md) with
   exact packet and sample coordinates; no native provider/render claim.
+
+- [x] Initial actual Apple arm64 compiler-owned typed GPU offscreen provider
+  public Wang [cee7e757](https://github.com/neko233-com/wang-mig/commit/cee7e757488e254e74eba83eadd17db6b3847001),
+  independent Wang-only `surface/` wrapper, strict/no raw imports, explicit
+  actual native Metal/VM-WBC Unsupported, exact owned close. Own pinned Noto
+  A/中 real 64×40 GPU alpha coverage all pixels compared (±1 channel),
+  RGBA234acf1599a57c59f4bc0794e06e5960dae4027651aaa20d2927ce558a28a3a7,
+  WGDL30bd25f0... hitc1ab3707..., 87/132 coverage, VM/native wrapper1/1,
+  source7/7. Actual compiler0e5cca78, native6b027916. This resolves only
+  typed offscreen primitive/text path; visible window/input/IME, full texture
+  atlas/material/Glass, Windows/Linux, Dev/Release OpenSpine migration open.
