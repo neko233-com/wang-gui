@@ -39,7 +39,7 @@ returns empty code only on complete success, otherwise old frame untouched;
 storage. Do not mutate backing fields directly or mix CPU frame storage with
 opaque native GPU handles. No frame on start, failed/stale close rejected.
 The exact v1 API remains unchanged; `SubmitV2` below accepts v2 separately.
-V3 is not yet supported and is never silently flattened into solids.
+V3 single-buffer material below, tiled v3 pending; never silently flatten to solids.
 
 ## Actual proof
 
@@ -204,3 +204,37 @@ hash76.363ms, total80.529ms; one dirty render+commit54µs vs prior706µs.
 This is not sustained application FPS, complex textured/translucent scene,
 OS presentation or text shaping rate; the real render-only time excludes
 test hashing. No full image, same bounded scratch/cache policy.
+
+
+## Actual CPU WGDL/v3 sampled material (single bounded surface)
+
+`CpuSurface.SubmitV3(packet)` admits existing canonical v3 parser and all
+immutable v2 resources, exact sorted record order, work cap before pixel
+allocating. On first kind4, copy the already rendered opaque base **once**
+(≤8MiB extra); each later pane samples that same immutable base even if an
+earlier pane/foreground overlay covered it. CPU rounded signed distance
+mask uses original logical rectangle, half-open clip, radial edge-weighted
+refraction, 3×3 separable 1/2/1 linear sample clamp to global image edges,
+straight tint, top-weighted smooth rim, opaque output. Work charges 36
+bilinear texel taps per conservative clipped pane pixel and one snapshot
+copy area; same existing max16,777,216 default budget. Identity/tint or
+reduced solid do not require a fake backend. Explicit `SolidRoundedRect`
+produces no material records, uses pure solid paint/zero backdrop copy.
+No silent reduction when material cannot fit; choose policy explicitly.
+
+Actual pure Mac stock0 VM/native3/3, strict5 modules/235 funcs/37 types
+ownership0. `examples/CpuMaterialProbe.wang` exact canonical existing WGDL
+v3 packet `7cee987033da0d8f2b96029bb1f5b8ca53c902eaadc2c2078fbe9558c99c7c1b`,
+actual 64×32 CPU VM/native identical RGBA lower-hex SHA
+`e70d96b7a9cd71f9a7bd0959f4229127fd514c82c2d1a3e45c2943cee74f643e`,
+base `269e54f1271fcc7a8553bd3c049a16fbc7ce6c6fd40f4f633b6a0b12c78c4fb7`,
+1104 actual changed pixels inside rounded shape, corners/outside unchanged,
+all alpha255, work47616. Native SHA
+`954d87fe8791fc30e2e33f732f629b187e9bf12d807e0591af940a09a80ad945`,
+links only libSystem. Independent tests identity exact, blur and refraction
+change separately, second pane restores original base despite earlier red
+pane and foreground, malformed/foreign/work refuse without prior mutation,
+reduced solid exact v1; material/v2 adjacent VM3+3. CPU v3 now actual,
+official GPU v3 integration and CPU/GPU exact sample comparison remain open
+(the earlier isolated prototype uses a different gradient). No iOS fidelity
+or broad high-DPI material FPS claim. Next tiled immutable per-tile halo.

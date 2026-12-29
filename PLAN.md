@@ -317,10 +317,17 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   dylib. Cache hit/copy/eviction/cancel and exact active retag.
 - [ ] Actual native CPU window presentation, representative sustained
   workload/throughput (no FPS promise from synthetic offscreen measurement).
-- [ ] CPU v3 sampled material immutable backdrop incl tile halo or explicit
-  reduced-transparency fallback; real Windows/Linux CPU native offscreen
-  and later visible presentation. CPU/GPU tolerances stated, throughput
-  not assumed. No silent renderer selection.
+- [x] Actual CPU v3 bounded single-surface sampled immutable backdrop,
+  one base copy at first pane, 3×3 blur/radial refraction/tint/rim, exact
+  original shape/clip, work bound. Public64×32 packet7cee9870 unchanged,
+  pure VM/native identicale70d96b7…, 1104 rounded pixels, native954d87fe
+  only libSystem; identity/blur/refract/overlap and prior preservation,
+  actual explicit solid reduced transparency, VM/native3/3. No GPU v3
+  parity claim.
+- [ ] CPU v3 tiled immutable backdrop halo, exact seam and dependency/dirty
+  rendering across tiles, bounded extra scratch or explicit app-chosen
+  solid reduced-transparency. Windows/Linux actual CPU and visible host
+  separate; no renderer switching or throughput assumption.
 - [ ] Crisp performant self-drawn text: high-DPI fractional positioning,
   deterministic hinted tiny glyph grayscale, bounded font/glyph/scale cache
   and incremental texture atlas/batched glyph quads; correct fallback,

@@ -2,8 +2,8 @@
 
 Original Apple-inspired material, not Apple's proprietary implementation or a
 claim of iOS-version pixel parity. Existing style theme's historical sampled
-host path is separate. Actual current stock0 provider v1 and pure v2 parser
-remain unchanged. Native v3/compiler integration not yet available.
+host path is separate. Actual current stock0 GPU provider v1/v2 remains unchanged, GPU v3 compiler
+integration not yet available. CPU v3 single-surface now actual separately.
 
 ## Real material, not opaque tint approximation
 
@@ -84,3 +84,12 @@ packet SHA `7cee987033da0d8f2b96029bb1f5b8ca53c902eaadc2c2078fbe9558c99c7c1b`,
 hit `969da373cc5d2c68b63e7eee4692c5c8ba7eb630b8937fa8e9a394a9248b7b49`.
 This pure packet remains a future actual integrated GPU fixture, not the
 above isolated shader result itself. No native v3 provider yet.
+
+
+Actual pure stock0 [CPU v3 implementation](CpuBackend.md#actual-cpu-wgdlv3-sampled-material-single-bounded-surface)
+uses this sampled kernel and one immutable opaque base copy. Exact public
+64×32 canonical packet unchanged, VM/native digest e70d96b7…, 1104 changed
+rounded pixels, all opaque, actual identity and overlapping immutable base
+proof; no GPU dylib. This is distinct from earlier isolated Metal prototype
+and does not certify native typed GPU v3. Tiled halo and visible material
+performance separate; explicit reduced solid only when app chooses.
