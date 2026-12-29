@@ -93,6 +93,8 @@ fn wang_source(path: string, text: string) -> bool {
                 i += 1;
                 continue;
             }
+            // Exactly one same-repository checked pure drawlist subpackage.
+            if(path=="gui.wang"&&line=="import \"../drawlist/src/DrawList.wang\" as paint;"){i+=1;continue;}
             // AssetBrowser uses the standard library's read-only GUID index.
             if (path == "AssetBrowser.wang" && line == "import fs;") {
                 i += 1;
@@ -184,4 +186,17 @@ fn reject_accidental_bridges() {
     Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
     Assert(wang_source("dx12_host.wang", "Ptr.Resolve(\"d3d12.dll\", name)"));
     Assert(!wang_source("dx12_host.wang", "Ptr.Resolve(\"d3d12.dll\", name2); Ptr.Resolve(lib, name)"));
+}
+
+@Test
+fn pure_drawlist_is_host_independent(){
+    Assert(package_only(contents("drawlist/wang.toml")));
+    const source=contents("drawlist/src/DrawList.wang");const lines=source.Split("\n");
+    for i in 0..lines.Len(){
+        const line=lines[i].Trim();
+        if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import utf8;");}
+        Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
+    }
+    Assert(wang_source("gui.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
+    Assert(!wang_source("TreeRows.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
 }

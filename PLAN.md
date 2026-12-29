@@ -72,3 +72,44 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
 - [x] Bounded immutable stable local command catalog/optional palette row `gui.CommandCatalogSnapshot`, `CommandSpec`, `CommandControl`: ≤4096 exact IDs/≤1MiB input text, ≤16 explicit ordered active scopes, normalized single Ctrl/Alt/Shift/Meta chord with explicit platform Primary, same-scope duplicate/conflict refusal, disabled local shadow (no global fallback), deterministic AND ranked search/paging≤64, stable command semantic ID, pending→one-shot receipt exact context/catalog revisions/scope/platform/record/chord and explicit app policy. No OS hotkeys/input/eval/callbacks. Strict GUI23 modules/1374 functions/102 structs, focused5/5 VM/native. Actual M4 Metal no-window 320×200 external Dev typed search, disabled row/action/shortcut shadow refusal, selected ID reflow with actual verified pixels, pending no execution, stale context/scope rejection and app-only memory command dispatch one-shot. Compiler `c9920faadccf02bb16526f75d3e7483bac4bf053b89dbb042debaea0174c9652`, fixture `8a47bdfabab40def121421c245ba82a36eabce5e22c7bc487c42666321341662`, BMP hashes `a93f5db7f4316d957c172c3edc7fa64eca1ea1e11afe64f088ccad74174e390a` / `f95b5acd8d2199d789206a421cc27b6be3a1a2c2a1d7e59b05920ab7ebe3c5ef` / `868624c1c9945857dcf0052799c0d3f4d107bd417535a4f06ec93a9935bfe08b` / `06df4c6d78bf567dae793202abfd2054a9bb9894674793e45933512db78a6f5f`. Exact own scratch/process cleaned; no Windows/Linux native/physical input or opaque action claim.
 
 - [x] Source-backed bilingual local API reference for separate GUI and optional Dev public entry declarations. Checked compiler `wang symbols` source spans, exact signatures, case visibility, SHA-256 anchor IDs, four deterministic ignored HTML/JSON outputs and tracked reviewed family metadata. Current compiler `c9920faadccf02bb16526f75d3e7483bac4bf053b89dbb042debaea0174c9652`: 409 exact declarations, 119 curated-family (11 reviewed families), 290 structural-only; no claim of individually translated or complete transitive API. Independent generation twice, read-only Check, exact source signature and both 409-anchor HTML/JSON crosslinks pass. Search SHA `4906acd94030706d1557427996352d5d26e593eab5df213ebe1bd73cec3373bd`, EN HTML `3379a58f063203d3cf66f725832387fc12e361254950ffd2fbad5b38ff3335d9`, ZH HTML `3e3375f4d2cd029f8db076d916e2a3adb4463796839628bfbac37b6a1e0ae5ae`. No runtime/deployment/Actions, no generated output committed. See [reference generator](docs/api-reference.md).
+
+
+## Self-drawn stock0 GUI migration
+
+- [x] Independent pure typed same-repository drawlist module; WGDL/v1 exact
+  bounded LE paint protocol (32+48n bytes, n≤4096; surfaces≤4096²), RGB +
+  straight alpha, half-open clip, independent strict parser (unknown,
+  reserved, length, count, geometry), deterministic integer rounded rect,
+  switch, checkbox/mixed, radio, separate clipped ordered semantic hits +
+  stable occurrence ordinals and exact digests. Root facade consumes the
+  single source; strict ownership0 and VM4/4 plus boundary4/4. Detached
+  Apple arm64 actual stock0 compiler SHA f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18,
+  pre-relocation same source native Mach-O SHA
+  883e07af3149fe38258c023b6267db97686d8a4006777ddcfafe3b4dde6da66c,
+  exact VM/native d7d88bb83d1947c31f39fe915bcddfaf1f2d04ad5ff1d89bb743d1d77525c343
+  paint and 08f2c00a82170c238cb148165b184492c88616755b316f16178443e789c903eb
+  hits, 182 commands/3 registered hits. No OS/system GUI imports; no
+  actual GPU/pixel claim from this pure detached proof.
+- [ ] Typed compiler-owned stock0 GUI provider: validated bounded surface
+  handle generation/close/frame submit/present/readback and OS window/input
+  ABI, bundled exact provider symbols, no arbitrary Ptr or user external
+  C toolchain. Actual OpenSpine rotation native stock0 compile using
+  integrated compiler037f6ff failed closed Ptr.CallVoid external C FFI
+  requires CWANG=1; no hosted fallback. Existing legacy platform GPU
+  bridges transition-only until typed provider succeeds.
+- [ ] Shared deterministic own licensed-font shaping/metrics/rasterization
+  and cache, image decode/upload, texture/material/scene protocol extension
+  with exact resource lifetime. Current system CoreText/GDI/Xft raster
+  and system image decode historical host-dependent paths, not final
+  cross-platform self-drawn parity or stock0 acceptance.
+- [ ] File picker explicit WangSelfDrawn/SystemNative modes, recoverable
+  OpenFile/SaveFile/ChooseFolder with bounded safe selection/filter/cancel;
+  Wang-owned pure picker model and app-owned file actions. Optional system
+  NSOpenPanel/NSSavePanel, IFileDialog COM, XDG portal only via shipped
+  typed provider under CWANG0, no third-party toolkit/raw Ptr; unsupported
+  service returns explicit Unsupported, no silent alternate path or
+  permission escalation. Actual system modal/physical evidence separate.
+- [ ] Exact cross-platform semantic/draw geometry and actual native GPU
+  pixel-tolerance gates, window/input/IME/accessibility/clipboard adapters,
+  OpenSpine real application stock0; physical interaction separate.
+  All official optional modules stock0; mode1 explicit user foreign C only.

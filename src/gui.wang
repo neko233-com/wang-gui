@@ -18,6 +18,7 @@ import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
 import "Splitter.wang" as split;
 import "TreeRows.wang" as tree;
+import "../drawlist/src/DrawList.wang" as paint;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -1148,3 +1149,16 @@ pub fn command_palette_row(v:Ui,row:command.Entry,selectedId:string,x:int64,y:in
     if(row.Enabled){return button_sized(v,row.SemanticId,x,y,w,h,caption,fg,fill);}
     box(v,x,y,w,h,disabledBg);const labelH=Math.Imin(24,h-4);return label_sized(v,x+6,y+(h-labelH)/2,w-12,labelH,caption,disabledFg,disabledBg);
 }
+
+pub class PaintControl { Model:paint.DrawList; }
+pub fn paint_control(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->PaintControl{return new PaintControl{Model:paint.Create(width,height,clearRGB,budget,hitBudget)};}
+pub fn paint_packet(c:PaintControl)->paint.DrawPacket{return c.Model.Packet();}
+pub fn paint_rectangle(c:PaintControl,x:int64,y:int64,w:int64,h:int64,rgb:int64,alpha:int64)->bool{return c.Model.Rectangle(x,y,w,h,rgb,alpha);}
+pub fn paint_triangle(c:PaintControl,ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,rgb:int64,alpha:int64)->bool{return c.Model.Triangle(ax,ay,bx,by,cx,cy,rgb,alpha);}
+pub fn paint_clip_push(c:PaintControl,x:int64,y:int64,w:int64,h:int64)->bool{return c.Model.PushClip(x,y,w,h);}
+pub fn paint_clip_pop(c:PaintControl)->bool{return c.Model.PopClip();}
+pub fn paint_hit(c:PaintControl,id:string,x:int64,y:int64,w:int64,h:int64)->bool{return c.Model.Hit(id,x,y,w,h);}
+pub fn paint_rounded_rect(c:PaintControl,x:int64,y:int64,w:int64,h:int64,r:int64,rgb:int64,alpha:int64)->bool{return c.Model.RoundedRect(x,y,w,h,r,rgb,alpha);}
+pub fn paint_switch(c:PaintControl,id:string,x:int64,y:int64,w:int64,h:int64,on:bool,enabled:bool,onRGB:int64,offRGB:int64,mutedRGB:int64,knobRGB:int64)->bool{return c.Model.Switch(id,x,y,w,h,on,enabled,onRGB,offRGB,mutedRGB,knobRGB);}
+pub fn paint_checkbox(c:PaintControl,id:string,x:int64,y:int64,size:int64,state:int32,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,ink:int64)->bool{return c.Model.Checkbox(id,x,y,size,state,enabled,border,field,accent,muted,ink);}
+pub fn paint_radio(c:PaintControl,id:string,x:int64,y:int64,size:int64,on:bool,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,dot:int64)->bool{return c.Model.Radio(id,x,y,size,on,enabled,border,field,accent,muted,dot);}

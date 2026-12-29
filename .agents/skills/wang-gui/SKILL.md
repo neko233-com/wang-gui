@@ -5,6 +5,8 @@ description: Build or extend native Wang GPU interfaces, editor panels, virtual 
 
 # Wang GUI
 
+Follow root AGENTS.md: normal check/build/test/CI explicit CWANG=0. All official optional Wang modules eventually stock0, mode1 only explicit user-supplied foreign C ABI/external provider. Current raw host and system text raster are transition evidence; no silent hosted fallback or native widget appearance. For pure paint use same-repo typed drawlist subpackage and [WGDL contract](../../../drawlist/README.md); root gui.PaintControl wraps single source. Packet equality is not actual GPU/pixel/input acceptance. SystemNative file picker is explicit optional typed OS service with recoverable Unsupported, WangSelfDrawn separate; no silent fallback.
+
 Use the public package entry (`import gui;`). For the v0.7.0 release, declare `gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.7.0" }` under `[dependencies]`. Run `wang get --update .` for an upgrade, review the exact commits in `wang.lock`, and keep both files together for rollback. Use `wang get .` for the locked installation. Wang 1.0.10 supports the package syntax (`const`/`var`, `@Version`, `@Test`). See [README](../../../README.md) and [component contracts](../../../docs/components.md) for exact argument types and bounds. Do not use a private native host module to bypass the package entry or add a C/C++/Rust/JS host bridge.
 
 ## Compose an editor

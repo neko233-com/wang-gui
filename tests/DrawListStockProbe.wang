@@ -1,0 +1,15 @@
+import "../drawlist/src/DrawList.wang" as draw;
+@Version("1")
+fn main(){
+    var d=draw.Create(320,180,0x1a1c20,512,16);
+    Assert(d.PushClip(8,8,304,164));
+    Assert(d.RoundedRect(0,0,120,60,12,0x253349,255));
+    Assert(d.Triangle(-8,30,40,4,100,40,0x8844ff,128));
+    Assert(d.Switch("switch:on",24,72,50,24,true,true,0x3388ff,0x333333,0x444444,0xffffff));
+    Assert(d.Switch("switch:disabled",88,72,50,24,false,false,0x3388ff,0x333333,0x444444,0xffffff));
+    Assert(d.Checkbox("check",24,110,24,1,true,0x333333,0x111111,0x3388ff,0x444444,0xffffff));
+    Assert(d.Radio("radio",72,110,24,true,true,0x333333,0x111111,0x3388ff,0x444444,0xffffff));
+    Assert(d.PopClip());const packet=d.Packet();Assert(packet.Ok);AssertEq(packet.Hits,3);AssertEq(d.TopHit(25,75).Id,"switch:on");AssertEq(d.TopHit(90,75).Id,"");
+    const inspected=draw.InspectPacket(packet.Data);Assert(inspected.Ok);AssertEq(inspected.Sha256,packet.Sha256);
+    Io.Println("WGDL/v1 "+packet.Sha256+" "+packet.HitSha256+" commands="+ToString(packet.Commands)+" hits="+ToString(packet.Hits));
+}

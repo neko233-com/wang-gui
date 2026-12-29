@@ -1,0 +1,70 @@
+# Wang GUI deterministic draw list (host-independent)
+
+Pure standalone package, no OS windows, native widget, font or graphics
+imports. Root GUI convenience PaintControl/paint functions reference this
+exact source; no second implementation.
+
+For a separate pure consumer, declare an exact reviewed Git module:
+    paint = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "drawlist" } }
+Review and retain the installed commit lock; use import paint and
+paint.Create(width,height,clearRGB,commandBudget,hitBudget). The pure path
+is valid for stock0 independent of the pending official native GUI provider.
+
+## WGDL/v1 bounded paint wire
+
+All fields little endian. Pixel coordinates are logical client coordinates,
+straight RGB and integer opacity 1–255, authored submission order.
+No font shaping, texture, arbitrary shader, raw handles, OS widget appearance,
+input or file paths in this version. Complete validation precedes any future
+provider drawing. Header 32 bytes:
+
+| Offset | Field |
+|---:|---|
+| 0 | ASCII WGDL |
+| 4 | u16 version 1 |
+| 6 | u16 header size 32 |
+| 8,12 | u32 width,height 1..4096 inclusive |
+| 16 | u32 record count 0..4096 |
+| 20 | u32 clear RGB ≤0xFFFFFF |
+| 24,28 | zero u32 reserved |
+
+Exact total = 32 + 48×count, ≤196,640 bytes. Each record:
+
+| Offset | Field |
+|---:|---|
+| 0 | u8 kind: 1 rectangle or 2 triangle |
+| 1 | u8 opacity 1..255 |
+| 2 | zero u16 reserved |
+| 4 | u32 RGB ≤0xFFFFFF |
+| 8..28 | six signed i32 coordinates AX,AY,BX,BY,CX,CY each ±1,000,000 |
+| 32..44 | u32 clip x,y,width,height, nonempty and within surface |
+
+Rectangles are already clipped half-open [AX,BX) × [AY,BY), CX=CY=0,
+nonempty, within clip. Triangle must have nonzero signed area; bounding
+box intersects the clip. Native clipping is independently enforced by
+the future renderer. Unknown commands, invalid lengths, fields, bounds
+and nonzero reserved fields refuse the whole packet via InspectPacket.
+Native provider repeats validation independently, not trusting a Wang
+producer/hash. No resource submission occurs here.
+
+PushClip/PopClip intersect up to 16 nested clips. Rectangle, Triangle,
+RoundedRect, Switch, Checkbox and Radio record pure integer geometry
+with bounded transactional admission. Rounded corners use discrete
+nonoverlapping pixel-center spans, including alpha. Switch/checkbox/radio
+are geometry only, no native controls or text glyphs. App owns state,
+palette, actions and focus; enabled controls register clipped semantic hits,
+disabled ones do not. Visible repeated IDs have zero-based occurrence
+ordinal; TopHit returns latest hit in half-open bounds. IDs are bounded
+one-line UTF-8, 1..128 bytes. Hits are separate from renderer wire and have
+their own deterministic digest. CommandAt/HitAt return owned copies; Packet
+requires balanced clips and revalidates records/hits, returns independent
+byte snapshot and SHA-256. Any later byte mutation changes the digest.
+Whole packet validation, not a digest alone, is the admission rule.
+
+## Evidence
+
+Source/ownership and VM geometry/negative cases, plus actual detached Apple
+arm64 stock0 fixture. This verifies paint/semantic packet equivalence,
+not actual GPU pixels, physical input, window system, system fonts or old
+raw FFI hosts in stock0. Those need the separately bundled checked typed
+GUI provider.

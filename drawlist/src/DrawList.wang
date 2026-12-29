@@ -1,0 +1,160 @@
+// WGDL/v1: deterministic Wang-owned paint commands. No host/system calls.
+// Logical client pixels, straight RGB + opacity, half-open clip.
+import binary;
+import utf8;
+@Version("1")
+pub class PaintRect { X:int64;Y:int64;Width:int64;Height:int64; }
+pub class PaintCommand {
+    Kind:int32;RGB:int64;Opacity:int64;
+    AX:int64;AY:int64;BX:int64;BY:int64;CX:int64;CY:int64;
+    ClipX:int64;ClipY:int64;ClipW:int64;ClipH:int64;
+}
+pub class PaintHit { Id:string;Ordinal:int32;X:int64;Y:int64;Width:int64;Height:int64; }
+pub class DrawPacket { Ok:bool;Error:string;Data:bytes;Sha256:string;HitSha256:string;Commands:int32;Hits:int32; }
+fn Rect(x:int64,y:int64,w:int64,h:int64)->PaintRect{return new PaintRect{X:x,Y:y,Width:w,Height:h};}
+fn Intersect(a:PaintRect,b:PaintRect)->PaintRect{
+    const x=Math.Imax(a.X,b.X);const y=Math.Imax(a.Y,b.Y);
+    return Rect(x,y,Math.Imax(0,Math.Imin(a.X+a.Width,b.X+b.Width)-x),Math.Imax(0,Math.Imin(a.Y+a.Height,b.Y+b.Height)-y));
+}
+fn Coord(v:int64)->bool{return v>=-1000000&&v<=1000000;}
+fn ValidRect(x:int64,y:int64,w:int64,h:int64)->bool{return Coord(x)&&Coord(y)&&w>=0&&w<=1000000&&h>=0&&h<=1000000&&Coord(x+w)&&Coord(y+h);}
+fn ValidColor(rgb:int64,alpha:int64)->bool{return rgb>=0&&rgb<=0xffffff&&alpha>=0&&alpha<=255;}
+fn ValidFrame(w:int64,h:int64,rgb:int64,budget:int32,hitBudget:int32)->bool{return w>=1&&w<=4096&&h>=1&&h<=4096&&ValidColor(rgb,255)&&budget>=1&&budget<=4096&&hitBudget>=0&&hitBudget<=4096;}
+fn ValidId(id:string)->bool{
+    const b=id.AsBytes();if(b.Len()<1||b.Len()>128||utf8.first_error(b)>=0){return false;}
+    for i in 0..b.Len(){if(b[i]<32||b[i]==127){return false;}}return true;
+}
+fn BlankCommand()->PaintCommand{return new PaintCommand{Kind:0,RGB:0,Opacity:0,AX:0,AY:0,BX:0,BY:0,CX:0,CY:0,ClipX:0,ClipY:0,ClipW:0,ClipH:0};}
+fn CopyCommand(c:PaintCommand)->PaintCommand{return new PaintCommand{Kind:c.Kind,RGB:c.RGB,Opacity:c.Opacity,AX:c.AX,AY:c.AY,BX:c.BX,BY:c.BY,CX:c.CX,CY:c.CY,ClipX:c.ClipX,ClipY:c.ClipY,ClipW:c.ClipW,ClipH:c.ClipH};}
+fn BlankHit()->PaintHit{return new PaintHit{Id:"",Ordinal:-1,X:0,Y:0,Width:0,Height:0};}
+fn CopyHit(h:PaintHit)->PaintHit{return new PaintHit{Id:h.Id.AsBytes().AsString(),Ordinal:h.Ordinal,X:h.X,Y:h.Y,Width:h.Width,Height:h.Height};}
+fn FrameRect(x:int64,y:int64,w:int64,h:int64,width:int64,height:int64)->bool{return x>=0&&y>=0&&w>0&&h>0&&x<=width&&y<=height&&w<=width-x&&h<=height-y;}
+fn ValidCommand(c:PaintCommand,w:int64,h:int64)->bool{
+    if(!ValidColor(c.RGB,c.Opacity)||c.Opacity==0||!FrameRect(c.ClipX,c.ClipY,c.ClipW,c.ClipH,w,h)||!Coord(c.AX)||!Coord(c.AY)||!Coord(c.BX)||!Coord(c.BY)||!Coord(c.CX)||!Coord(c.CY)){return false;}
+    if(c.Kind==1){return c.AX>=c.ClipX&&c.AY>=c.ClipY&&c.BX<=c.ClipX+c.ClipW&&c.BY<=c.ClipY+c.ClipH&&c.BX>c.AX&&c.BY>c.AY&&c.CX==0&&c.CY==0;}
+    if(c.Kind!=2||(c.BX-c.AX)*(c.CY-c.AY)==(c.BY-c.AY)*(c.CX-c.AX)){return false;}
+    return Math.Imax(c.AX,Math.Imax(c.BX,c.CX))>c.ClipX&&Math.Imax(c.AY,Math.Imax(c.BY,c.CY))>c.ClipY&&Math.Imin(c.AX,Math.Imin(c.BX,c.CX))<c.ClipX+c.ClipW&&Math.Imin(c.AY,Math.Imin(c.BY,c.CY))<c.ClipY+c.ClipH;
+}
+fn WriteRecord(data:bytes,at:int32,c:PaintCommand){
+    binary.write_le(data,at,1,c.Kind as int64);binary.write_le(data,at+1,1,c.Opacity);binary.write_le(data,at+4,4,c.RGB);
+    binary.write_signed_le(data,at+8,4,c.AX);binary.write_signed_le(data,at+12,4,c.AY);binary.write_signed_le(data,at+16,4,c.BX);binary.write_signed_le(data,at+20,4,c.BY);
+    binary.write_signed_le(data,at+24,4,c.CX);binary.write_signed_le(data,at+28,4,c.CY);
+    binary.write_le(data,at+32,4,c.ClipX);binary.write_le(data,at+36,4,c.ClipY);binary.write_le(data,at+40,4,c.ClipW);binary.write_le(data,at+44,4,c.ClipH);
+}
+fn PacketError(error:string)->DrawPacket{return new DrawPacket{Ok:false,Error:error,Data:Bytes.New(0),Sha256:"",HitSha256:"",Commands:0,Hits:0};}
+pub class DrawList{
+    Width:int64;Height:int64;ClearRGB:int64;Budget:int32;HitBudget:int32;Ok:bool;
+    Clips:List<PaintRect>;Commands:List<PaintCommand>;Hits:List<PaintHit>;Ordinals:Map<string,int32>;
+    pub fn Count()->int32{return self.Commands.Len();}
+    pub fn HitCount()->int32{return self.Hits.Len();}
+    pub fn ClipDepth()->int32{return self.Clips.Len()-1;}
+    pub fn CommandAt(index:int32)->PaintCommand{if(index<0||index>=self.Commands.Len()){return BlankCommand();}return CopyCommand(self.Commands[index]);}
+    pub fn HitAt(index:int32)->PaintHit{if(index<0||index>=self.Hits.Len()){return BlankHit();}return CopyHit(self.Hits[index]);}
+    pub fn TopHit(x:int64,y:int64)->PaintHit{
+        for i in 0..self.Hits.Len(){const h=self.Hits[self.Hits.Len()-1-i];if(x>=h.X&&x<h.X+h.Width&&y>=h.Y&&y<h.Y+h.Height){return CopyHit(h);}}return BlankHit();
+    }
+    pub fn PushClip(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.Ok||!ValidRect(x,y,w,h)||self.Clips.Len()>=17){return false;}
+        self.Clips.Push(Intersect(self.Clips[self.Clips.Len()-1],Rect(x,y,w,h)));return true;
+    }
+    pub fn PopClip()->bool{if(!self.Ok||self.Clips.Len()<=1){return false;}self.Clips.Pop();return true;}
+    fn Append(op:int32,a:int64,b:int64,c:int64,d:int64,e:int64,f:int64,rgb:int64,alpha:int64,clip:PaintRect)->bool{
+        if(self.Commands.Len()>=self.Budget){return false;}
+        self.Commands.Push(new PaintCommand{Kind:op,RGB:rgb,Opacity:alpha,AX:a,AY:b,BX:c,BY:d,CX:e,CY:f,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height});return true;
+    }
+    pub fn Rectangle(x:int64,y:int64,w:int64,h:int64,rgb:int64,alpha:int64)->bool{
+        if(!self.Ok||!ValidRect(x,y,w,h)||!ValidColor(rgb,alpha)){return false;}
+        if(w==0||h==0||alpha==0){return true;}
+        const clip=self.Clips[self.Clips.Len()-1];const actual=Intersect(clip,Rect(x,y,w,h));
+        if(actual.Width==0||actual.Height==0){return true;}
+        return self.Append(1,actual.X,actual.Y,actual.X+actual.Width,actual.Y+actual.Height,0,0,rgb,alpha,clip);
+    }
+    pub fn Triangle(ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,rgb:int64,alpha:int64)->bool{
+        if(!self.Ok||!Coord(ax)||!Coord(ay)||!Coord(bx)||!Coord(by)||!Coord(cx)||!Coord(cy)||!ValidColor(rgb,alpha)){return false;}
+        if(alpha==0||(bx-ax)*(cy-ay)==(by-ay)*(cx-ax)){return true;}
+        const clip=self.Clips[self.Clips.Len()-1];
+        const candidate=new PaintCommand{Kind:2,RGB:rgb,Opacity:alpha,AX:ax,AY:ay,BX:bx,BY:by,CX:cx,CY:cy,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height};
+        if(!ValidCommand(candidate,self.Width,self.Height)){return true;}
+        return self.Append(2,ax,ay,bx,by,cx,cy,rgb,alpha,clip);
+    }
+    pub fn Hit(id:string,x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.Ok||!ValidId(id)||!ValidRect(x,y,w,h)){return false;}
+        const actual=Intersect(self.Clips[self.Clips.Len()-1],Rect(x,y,w,h));if(actual.Width==0||actual.Height==0){return true;}
+        if(self.Hits.Len()>=self.HitBudget){return false;}var ordinal:int32=0;if(self.Ordinals.Has(id)){ordinal=self.Ordinals.Get(id);}
+        self.Ordinals.Set(id,ordinal+1);self.Hits.Push(new PaintHit{Id:id.AsBytes().AsString(),Ordinal:ordinal,X:actual.X,Y:actual.Y,Width:actual.Width,Height:actual.Height});return true;
+    }
+    // Integer pixel-center corner geometry. Nonoverlapping spans blend once.
+    // Conservative budget preflight makes the complete shape transactional.
+    pub fn RoundedRect(x:int64,y:int64,w:int64,h:int64,r:int64,rgb:int64,alpha:int64)->bool{
+        if(!self.Ok||!ValidRect(x,y,w,h)||!ValidColor(rgb,alpha)||r<0||r>32||r*2>w||r*2>h){return false;}
+        if(r==0){return self.Rectangle(x,y,w,h,rgb,alpha);}if(alpha==0){return true;}
+        if(self.Commands.Len()+r*2+1>self.Budget){return false;}
+        var inset:[int64]=[];for row in 0..r{var n:int64=0;const dy=r*2-row*2-1;
+            while(n<r){const dx=r*2-n*2-1;if(dx*dx+dy*dy<=r*r*4){break;}n+=1;}inset.Push(n);}
+        for row in 0..r{const n=inset[row as int32];if(!self.Rectangle(x+n,y+row,w-n*2,1,rgb,alpha)){return false;}}
+        if(!self.Rectangle(x,y+r,w,h-r*2,rgb,alpha)){return false;}
+        for row in 0..r{const n=inset[(r-1-row) as int32];if(!self.Rectangle(x+n,y+h-r+row,w-n*2,1,rgb,alpha)){return false;}}return true;
+    }
+    // Text-independent switch. The app owns state and action dispatch.
+    pub fn Switch(id:string,x:int64,y:int64,w:int64,h:int64,on:bool,enabled:bool,onRGB:int64,offRGB:int64,mutedRGB:int64,knobRGB:int64)->bool{
+        if(!self.Ok||!ValidId(id)||!ValidRect(x,y,w,h)||h<16||h>40||w<h+8||w>96||!ValidColor(onRGB,255)||!ValidColor(offRGB,255)||!ValidColor(mutedRGB,255)||!ValidColor(knobRGB,255)){return false;}
+        if(self.Commands.Len()+h*2+2>self.Budget||(enabled&&self.Hits.Len()>=self.HitBudget)){return false;}
+        var bg=offRGB;if(on){bg=onRGB;}if(!enabled){bg=mutedRGB;}
+        const diameter=h-4;var knobX=x+2;if(on){knobX=x+w-diameter-2;}
+        if(!self.RoundedRect(x,y,w,h,h/2,bg,255)){return false;}if(!self.RoundedRect(knobX,y+2,diameter,diameter,diameter/2,knobRGB,255)){return false;}
+        if(enabled){return self.Hit(id,x,y,w,h);}return true;
+    }
+    // Checkbox off/on/mixed; deterministic vector check, not a font glyph.
+    pub fn Checkbox(id:string,x:int64,y:int64,size:int64,state:int32,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,ink:int64)->bool{
+        if(!self.Ok||!ValidId(id)||!ValidRect(x,y,size,size)||size<16||size>40||state<0||state>2||!ValidColor(border,255)||!ValidColor(field,255)||!ValidColor(accent,255)||!ValidColor(muted,255)||!ValidColor(ink,255)){return false;}
+        if(self.Commands.Len()+22>self.Budget||(enabled&&self.Hits.Len()>=self.HitBudget)){return false;}
+        var outer=border;var inner=field;if(state>0){outer=accent;inner=accent;}if(!enabled){outer=muted;inner=field;}
+        if(!self.RoundedRect(x,y,size,size,4,outer,255)||!self.RoundedRect(x+2,y+2,size-4,size-4,3,inner,255)){return false;}
+        if(state==1){
+            const ax=x+size/5;const ay=y+size/2;const bx=x+size*2/5;const by=y+size*7/10;const cx=x+size*4/5;const cy=y+size/4;const t=Math.Imax(1,size/10);
+            if(!self.Triangle(ax,ay-t,ax-t,ay,bx,by+t,ink,255)||!self.Triangle(ax,ay-t,bx,by+t,bx+t,by,ink,255)||!self.Triangle(bx-t,by,bx,by+t,cx+t,cy,ink,255)||!self.Triangle(bx-t,by,cx+t,cy,cx,cy-t,ink,255)){return false;}
+        }else if(state==2){if(!self.Rectangle(x+size/4,y+size/2-1,size-size/2,Math.Imax(2,size/10),ink,255)){return false;}}
+        if(enabled){return self.Hit(id,x,y,size,size);}return true;
+    }
+    pub fn Radio(id:string,x:int64,y:int64,size:int64,on:bool,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,dot:int64)->bool{
+        if(!self.Ok||!ValidId(id)||!ValidRect(x,y,size,size)||size<16||size>40||!ValidColor(border,255)||!ValidColor(field,255)||!ValidColor(accent,255)||!ValidColor(muted,255)||!ValidColor(dot,255)){return false;}
+        if(self.Commands.Len()+size*3+3>self.Budget||(enabled&&self.Hits.Len()>=self.HitBudget)){return false;}
+        var outer=border;if(on){outer=accent;}if(!enabled){outer=muted;}
+        if(!self.RoundedRect(x,y,size,size,size/2,outer,255)||!self.RoundedRect(x+2,y+2,size-4,size-4,(size-4)/2,field,255)){return false;}
+        if(on){const diameter=size/2;const offset=(size-diameter)/2;var fill=dot;if(!enabled){fill=muted;}if(!self.RoundedRect(x+offset,y+offset,diameter,diameter,diameter/2,fill,255)){return false;}}
+        if(enabled){return self.Hit(id,x,y,size,size);}return true;
+    }
+    pub fn Packet()->DrawPacket{
+        if(!self.Ok||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.HitBudget)||self.Clips.Len()!=1||self.Commands.Len()>self.Budget||self.Hits.Len()>self.HitBudget){return PacketError("invalid frame or unbalanced clip stack");}
+        const count=self.Commands.Len();for i in 0..count{if(!ValidCommand(self.Commands[i],self.Width,self.Height)){return PacketError("invalid paint command");}}
+        var semantic="WGDL-hits/v1";var ordinals:Map<string,int32> = Map.New();
+        for i in 0..self.Hits.Len(){const h=self.Hits[i];var ordinal:int32=0;if(ordinals.Has(h.Id)){ordinal=ordinals.Get(h.Id);}
+            if(!ValidId(h.Id)||h.Ordinal!=ordinal||!FrameRect(h.X,h.Y,h.Width,h.Height,self.Width,self.Height)){return PacketError("invalid semantic hit");}
+            ordinals.Set(h.Id,ordinal+1);semantic+="|"+ToString(h.Id.AsBytes().Len())+":"+h.Id+":"+ToString(h.Ordinal)+":"+ToString(h.X)+":"+ToString(h.Y)+":"+ToString(h.Width)+":"+ToString(h.Height);
+        }
+        const raw=Bytes.New(32+count*48);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,1);binary.write_le(raw,6,2,32);
+        binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);
+        for i in 0..count{WriteRecord(raw,32+i*48,self.Commands[i]);}
+        return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw)),HitSha256:Crypto.Sha256(semantic),Commands:count,Hits:self.Hits.Len()};
+    }
+}
+pub fn Create(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->DrawList{
+    const ok=ValidFrame(width,height,clearRGB,budget,hitBudget);const clips:List<PaintRect> = List.New();if(ok){clips.Push(Rect(0,0,width,height));}
+    return new DrawList{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,HitBudget:hitBudget,Ok:ok,Clips:clips,Commands:List.New(),Hits:List.New(),Ordinals:Map.New()};
+}
+// Independent strict wire reader. Future native providers must implement
+// the same checks before issuing any GPU commands; a hash is not validation.
+pub class PacketInfo { Ok:bool;Error:string;Width:int64;Height:int64;ClearRGB:int64;Count:int32;Sha256:string; }
+fn BadInfo(reason:string)->PacketInfo{return new PacketInfo{Ok:false,Error:reason,Width:0,Height:0,ClearRGB:0,Count:0,Sha256:""};}
+pub fn InspectPacket(raw:bytes)->PacketInfo{
+    if(raw.Len()<32||raw.Len()>196640||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=0||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL header");}
+    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*48){return BadInfo("invalid WGDL dimensions/count/length");}
+    for i in 0..count{
+        const at=32+(i as int32)*48;
+        if(binary.read_le(raw,at+2,2)!=0){return BadInfo("nonzero WGDL record reserved field");}
+        const c=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+        if(!ValidCommand(c,w,h)){return BadInfo("invalid WGDL paint command");}
+    }
+    return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
