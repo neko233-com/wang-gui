@@ -1,0 +1,8 @@
+version = 3
+
+[[packages]]
+name = "installer"
+git = "https://github.com/neko233-com/wang-pc-installer"
+selector = "branch"
+tag = "main"
+commit = "cb3653704d43c15dfbd3b08244ef902e03239963"

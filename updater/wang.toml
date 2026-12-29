@@ -1,0 +1,8 @@
+[package]
+name = "wang-gui-app-updater"
+version = "0.1.0"
+entry = "src/Updater.wang"
+description = "Installed desktop update review and dry-run UI; no installer execution"
+
+[dependencies]
+installer = { git = "https://github.com/neko233-com/wang-pc-installer", branch = "main" }

@@ -128,3 +128,26 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   pixel-tolerance gates, window/input/IME/accessibility/clipboard adapters,
   OpenSpine real application stock0; physical interaction separate. Native permission-scoped selection requires an opaque exact operation-bound lease/URL, explicit close/revoke/cancel, no path-only privilege; persistent bookmark only with separate authorization.
   All official optional modules stock0; mode1 explicit user foreign C only.
+
+## Installed PC app update model
+- [x] Independently typed updater package exact installer root v3 pin
+  cb3653704d43c15dfbd3b08244ef902e03239963; actual manifest shape/version/
+  Ed25519 transcript and ownership dry-run plan, no duplicate verifier/
+  caller verified bool. Manual default, explicit auto preference but
+  effective auto apply false; exact sequence/channel/manifest/identity and
+  stale/downgrade/same-version mismatch refusals. AOT restart only; optional
+  WBC metadata match still awaiting signed runtime proof, mismatch explicit
+  reinstall/restart pending, no loaded-code patch. Repair/reinstall,
+  conditional rollback and conflict preview, exact semantic GUI layout
+  fingerprint/action IDs, Stage/Apply always disabled. Strict ownership
+  zero4 modules/133 functions/33 structs, scoped VM5/5. Actual stock0 Apple
+  native full updater test file with compiler f53016 refused bounded Mach-O
+  fixed slot capacity (0 pass/1 unsupported, no hosted fallback). Separate
+  small installed ordinary sample and scalability/typed provider remain
+  gates. No actual downloads, mutations, restart or installation.
+- [ ] Real stock Ed25519 verification with opaque trusted installer receipt,
+  signed channel update check, verified bounded staged generation,
+  installer MSI/DMG install/repair/uninstall/rollback preserving nonowned
+  user data, AOT replacement-on-restart or independently verified compatible
+  WBC activation. Real app GUI/Agent action acceptance and no silent
+  mode1. Mac managed .app DMG receipt, App Store/notarization separate.

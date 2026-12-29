@@ -2,7 +2,7 @@
 
 本库公开维护。只将本库的通用源码、许可资产、示例、规格和验证资料发布到 `neko233-com/wang-gui` 的 `main`。推送前核对公开远端、默认分支与授权，验收后发布新版本标签。已发布标签不移动。使用方以最新稳定 Release 标签和 wang.lock 中审核过的完整提交为准。
 
-纯 Wang 库，主实现目录 src/，仅显式独立模块 drawlist/src/、picker/src/、dev/src/ 作为同仓受控子包。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；平台 ABI 边界：src/windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/metal_host.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。Windows x64 的 src/dx12_host.wang 负责显式 Direct3D 12 宿主。控件模块只通过公开入口连接宿主。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
+纯 Wang 库，主实现目录 src/，仅显式独立模块 drawlist/src/、picker/src/、updater/src/、dev/src/ 作为同仓受控子包。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或软件后端回退。布局、控件与宿主隔离；平台 ABI 边界：src/windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/metal_host.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。Windows x64 的 src/dx12_host.wang 负责显式 Direct3D 12 宿主。控件模块只通过公开入口连接宿主。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
 
 PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全局安装的最新 Wang，显式 `-WangExe` 优先于 `WANG_EXE`，指定无效时终止。使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。执行 README 的解释器和 --native 检查。渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
 
@@ -43,3 +43,5 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
   GPU frames with stated raster pixel tolerances across platforms. No fake
   physical pointer/OS accessibility claims or disruptive system picker modal
   in automated agents. Do not repeat historical hosted1 gates.
+
+- Installed app updates: use updater pure model over the exact typed wang-pc-installer manifest/transcript/dry-run planner. Installed PC MSI/DMG user/system management is the installer provider responsibility. Default AOT full signed generation replacement only on restart; optional VM WBC exact ABI/schema and independent signed compatibility verification only. Never live patch loaded native binary, self-trust arbitrary manifest digest, accept caller verified bool, auto-download/install or execute a dry-run. Manual check default, explicit optional preferences; actual auto apply disabled until real stock Ed25519 + trusted receipt + transactional provider. Conditional rollback/repair preview preserves user data, App Store/notarization separate.

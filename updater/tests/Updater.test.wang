@@ -1,0 +1,70 @@
+import installer;
+import "../src/Updater.wang" as guiUpdate;
+@Version("1")
+const A:string="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const B:string="bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+const C:string="cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+const Sig:string="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+fn Manifest(version:string,kind:string,sha:string,schema:string)->installer.Manifest{
+    const files:List<installer.PackageFile> = List.New();var entry="App.exe";var abi="";var s="";if(kind=="WBC"){entry="App.wbc";abi=A;s=schema;}
+    files.Push(new installer.PackageFile{Path:entry,Size:4,Sha256:sha});return installer.BuildUserManifest("com.example.fixture",version,"windows-x64",kind,entry,abi,s,files);
+}
+fn Receipt(m:installer.Manifest)->installer.InstalledReceipt{return new installer.InstalledReceipt{Present:true,Revision:7,Package:m};}
+fn Observations(path:string,sha:string,kind:string)->List<installer.FileObservation>{
+    const obs:List<installer.FileObservation> = List.New();var size:int64=4;if(kind=="missing"){size=0;}obs.Push(new installer.FileObservation{Path:path,Kind:kind,Size:size,Sha256:sha});return obs;
+}
+fn Observe(u:guiUpdate.Updater,offer:installer.Manifest)->bool{
+    const req=u.BeginCheck("manual",7);Assert(req.Ok&&!req.ExecutionSupported);return u.ObserveOffer(req.Sequence,7,"stable",offer,Sig);
+}
+@Test
+fn AotUpdateIsExplicitDryRunOnlyAndRestart(){
+    const old=Manifest("1.0.0","AOT",A,"");const next=Manifest("1.1.0","AOT",B,"");var u=guiUpdate.Create(Receipt(old),C,"stable");
+    AssertEq(u.State,"Idle");AssertEq(u.CheckMode,"manual");Assert(!u.EffectiveAutomaticApply());Assert(!u.BeginCheck("on-launch",7).Ok);
+    Assert(u.SetPolicy("on-launch",true,7));Assert(u.AutoUpdatePreferred&&!u.EffectiveAutomaticApply());const req=u.BeginCheck("on-launch",7);Assert(req.Ok);Assert(!u.ObserveOffer(req.Sequence,8,"stable",next,Sig));
+    Assert(u.ObserveOffer(req.Sequence,7,"stable",next,Sig));AssertEq(u.State,"UpdateAvailable");AssertEq(u.Available.VerificationStatus,"unsupported_verifier");AssertEq(u.Code,"SignatureVerifierUnavailable");
+    const plan=installer.PlanInstaller("update",Receipt(old),next,7,Observations("App.exe",A,"file"),false);Assert(plan.Ok&&plan.DryRun&&!plan.ExecutionSupported);
+    Assert(!u.ReviewPlan(plan,6));Assert(u.ReviewPlan(plan,7));AssertEq(u.Review.ReplaceOwned,1);Assert(u.Review.RestartRequired&&u.Review.StopRequired);
+    const preview=u.Preview(plan.PlanSha256,7,false);Assert(preview.Ok&&preview.DryRunOnly&&!preview.ExecutionSupported);AssertEq(preview.Route,"ReplacementOnRestart");
+    const rollback=u.Preview(plan.PlanSha256,7,true);Assert(rollback.Ok&&!rollback.ExecutionSupported);AssertEq(rollback.Route,"ConditionalRollbackPreview");
+    Assert(!u.Preview(A,7,false).Ok);const dialog=u.Layout(480,360);Assert(dialog.Ok);var stage=false;var apply=false;var dry=false;
+    for i in 0..dialog.Rows.Len(){const row=dialog.Rows[i];if(row.Id=="update:stage"){stage=true;Assert(!row.Enabled);}if(row.Id=="update:apply"){apply=true;Assert(!row.Enabled);}if(row.Id=="update:preview"){dry=row.Enabled;}}
+    Assert(stage&&apply&&dry&&!u.EffectiveAutomaticApply());Assert(u.Cancel(7));Assert(!u.Preview(plan.PlanSha256,7,false).Ok);
+}
+@Test
+fn EqualVersionRepairReinstallAndOwnershipConflict(){
+    const old=Manifest("1.0.0","AOT",A,"");var u=guiUpdate.Create(Receipt(old),C,"stable");Assert(Observe(u,old));AssertEq(u.State,"Current");
+    const repair=installer.PlanInstaller("repair",Receipt(old),old,7,Observations("App.exe","","missing"),false);Assert(repair.Ok&&u.ReviewPlan(repair,7));AssertEq(u.Review.WriteNew,1);AssertEq(u.Preview(repair.PlanSha256,7,false).Route,"ReplacementOnRestart");
+    const reinstall=installer.PlanInstaller("install",Receipt(old),old,7,Observations("App.exe",A,"file"),false);Assert(reinstall.Ok&&u.ReviewPlan(reinstall,7));AssertEq(u.Preview(reinstall.PlanSha256,7,false).Route,"AlreadyCurrentNoChanges");
+    const conflict=installer.PlanInstaller("repair",Receipt(old),old,7,Observations("App.exe",B,"file"),false);Assert(!conflict.Ok&&u.ReviewPlan(conflict,7));AssertEq(u.Code,"OwnershipConflict");Assert(!u.Preview(conflict.PlanSha256,7,false).Ok);
+    Assert(!u.EffectiveAutomaticApply());Assert(u.Cancel(7));Assert(!Observe(u,Manifest("1.0.0","AOT",B,"")));AssertEq(u.Code,"SameVersionDifferentManifest");
+}
+@Test
+fn WbcCompatibleStillNoActivationAndMismatchRefused(){
+    const old=Manifest("1.0.0","WBC",A,C);const next=Manifest("2.0.0","WBC",B,C);var u=guiUpdate.Create(Receipt(old),C,"stable");Assert(Observe(u,next));
+    const plan=installer.PlanInstaller("update",Receipt(old),next,7,Observations("App.wbc",A,"file"),false);Assert(plan.Ok&&plan.WbcMetadataCompatible);Assert(u.ReviewPlan(plan,7));const preview=u.Preview(plan.PlanSha256,7,false);Assert(preview.Ok&&!preview.ExecutionSupported&&preview.DryRunOnly);AssertEq(preview.Route,"SignedCompatibleWbcProofRequired");
+    Assert(u.Cancel(7));const mismatched=Manifest("2.0.0","WBC",B,B);Assert(Observe(u,mismatched));AssertEq(u.Code,"WbcMetadataMismatchRequiresExplicitReinstall");
+    const bad=installer.PlanInstaller("update",Receipt(old),mismatched,7,Observations("App.wbc",A,"file"),false);Assert(!bad.Ok&&!u.ReviewPlan(bad,7));
+    const rows=u.Layout(480,360).Rows;for i in 0..rows.Len(){if(rows[i].Id=="update:review"){Assert(!rows[i].Enabled);}}
+}
+@Test
+fn WrongChannelDowngradeBadSignatureAndStaleCheck(){
+    const old=Manifest("2.0.0","AOT",A,"");var u=guiUpdate.Create(Receipt(old),C,"stable");
+    Assert(!Observe(u,Manifest("1.0.0","AOT",B,"")));AssertEq(u.Code,"ReleaseNotNewer");
+    const seq=u.BeginCheck("manual",7);Assert(seq.Ok);Assert(u.Cancel(7));Assert(!u.ObserveOffer(seq.Sequence,7,"stable",Manifest("3.0.0","AOT",B,""),Sig));
+    const fresh=u.BeginCheck("manual",7);Assert(fresh.Ok&&fresh.Sequence>seq.Sequence);Assert(!u.ObserveOffer(fresh.Sequence,7,"other",Manifest("3.0.0","AOT",B,""),Sig));AssertEq(u.Code,"ReleaseIdentityMismatch");
+    const sig=u.BeginCheck("manual",7);Assert(!u.ObserveOffer(sig.Sequence,7,"stable",Manifest("3.0.0","AOT",B,""),"bad"));AssertEq(u.Code,"SignatureShapeOrUnavailable");
+    AssertEq(guiUpdate.Create(Receipt(old),"invalid","stable").State,"Invalid");Assert(!u.Layout(200,100).Ok);
+}
+@Test
+fn ExactAgentDialogActionFingerprintNeverExecutes(){
+    const old=Manifest("1.0.0","AOT",A,"");const next=Manifest("1.1.0","AOT",B,"");var u=guiUpdate.Create(Receipt(old),C,"stable");
+    const first=u.Layout(480,360);Assert(first.Ok);const action=u.Action("update:check",first.Fingerprint,7);Assert(action.Ok&&action.DryRunOnly&&!action.ExecutionSupported);AssertEq(action.Kind,"CheckRequested");
+    Assert(!u.Action("update:check",first.Fingerprint,7).Ok);Assert(u.ObserveOffer(action.Sequence,7,"stable",next,Sig));
+    const available=u.Layout(480,360);Assert(available.Fingerprint!=first.Fingerprint);Assert(!u.Action("update:apply",available.Fingerprint,7).Ok);Assert(!u.Action("update:stage",available.Fingerprint,7).Ok);Assert(!u.Action("shell",available.Fingerprint,7).Ok);
+    const request=u.Action("update:review",available.Fingerprint,7);Assert(request.Ok&&!request.ExecutionSupported);AssertEq(request.Kind,"PlanReviewRequested");AssertEq(request.ManifestSha,next.Sha256);
+    const plan=installer.PlanInstaller("update",Receipt(old),next,7,Observations("App.exe",A,"file"),false);Assert(u.ReviewPlan(plan,7));
+    const reviewed=u.Layout(480,360);Assert(reviewed.Fingerprint!=available.Fingerprint);Assert(!u.Action("update:preview",available.Fingerprint,7).Ok);Assert(!u.Action("update:preview",reviewed.Fingerprint,6).Ok);
+    const dry=u.Action("update:preview",reviewed.Fingerprint,7);Assert(dry.Ok&&!dry.ExecutionSupported);AssertEq(dry.Route,"ReplacementOnRestart");
+    const rollback=u.Action("update:rollback-preview",reviewed.Fingerprint,7);Assert(rollback.Ok&&!rollback.ExecutionSupported);AssertEq(rollback.Route,"ConditionalRollbackPreview");
+    Assert(u.Action("update:cancel",reviewed.Fingerprint,7).Ok);Assert(!u.Action("update:preview",reviewed.Fingerprint,7).Ok);
+}
