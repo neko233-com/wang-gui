@@ -310,9 +310,13 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   113.417ms, unchanged0 dirty and single dirty render+commit0.570ms (one
   measured run, no FPS promise). Exact tile seam v1/v2 linear, transactional
   revision/texture lifetime, VM/native3/3 + final cursor1/1.
-- [ ] CPU tile command bins, bounded reusable pixel tile cache and render-only
-  measurement; avoid unnecessary whole-frame recomposition, actual native
-  window presentation and sustained representative workload before FPS claim.
+- [x] CPU tile direct clipped command bins, reusable scratch ≤262KiB and
+  opt-in exact-revision LRU ≤32 tiles/8MiB; same 1440p aggregate digest,
+  native dde18d13, VM/native4/4. Actual prepare149µs, render42.130ms,
+  validation hashing62.829ms, total105.149ms, dirty single706µs, no GPU
+  dylib. Cache hit/copy/eviction/cancel and exact active retag.
+- [ ] Actual native CPU window presentation, representative sustained
+  workload/throughput (no FPS promise from synthetic offscreen measurement).
 - [ ] CPU v3 sampled material immutable backdrop incl tile halo or explicit
   reduced-transparency fallback; real Windows/Linux CPU native offscreen
   and later visible presentation. CPU/GPU tolerances stated, throughput

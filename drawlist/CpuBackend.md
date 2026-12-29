@@ -151,3 +151,35 @@ sampled immutable backdrop/halo or explicit reduced material, own text
 atlas/cache/custom font switching and high-DPI performance. Actual Windows/
 Linux native CPU and visible presentation remain unchecked, WARP is not
 this CPU renderer.
+
+
+## Binned planning, reusable scratch and opt-in tile cache
+
+Current planner builds exact clipped command bins directly from bounding tile
+ranges in record order, rather than scanning every record per tile. Same
+canonical tile digest, exact-byte equality after hash and work/reference caps.
+One reusable owner scratch buffer grows to at most262,144B; edge tiles reuse
+it without exposing unused bytes. Returned pixels are owned copies. Cache
+default disabled (0). `ConfigureCache(maxEntries,maxBytes)` with no pending
+candidate, ≤32 tiles and ≤8MiB retained pixels; explicit bounded LRU. Cache
+hit for exact current revision/digest or unchanged tile of committed plan
+proved by exact bytes, never cross-backend. Returned copy prevents mutation
+of cache. Commit retags exact unchanged items, removes invalidated items;
+cancel drops candidate items, keeps valid accepted entries where not evicted;
+cache-only eviction is not a display mutation. `CacheStats` entries/bytes/
+hits/misses/evictions/scratch bytes. Close releases cache and scratch. It is
+not a full window pixel cache or proof of OS presentation.
+
+Actual stock0 native `dde18d138f18592ac1a3ce15a58cf0dbb565e814abfac15d5cbd2c7b38ac63fe`,
+strict4 modules/223 funcs/36 structs ownership0, native only libSystem.
+Focused tile VM/native4/4 including cache hit+copy, LRU eviction, stale
+candidate/cancel and scratch reuse. Same actual 2560×1440 60-tile digest
+`9157161c6ffb2935bf32bafb658d2b178cf5efed68f5634d2b9920f2902c4f15`.
+One M4 measurement (cache disabled native output): prepare149µs,
+render-only42.130ms (includes owned tile copy; ~24 synthetic full frames/s,
+not sustained), validation hash62.829ms, total105.149ms, single dirty
+render/commit0.706ms. Prior full113.417ms includes hashing. Do not infer
+whole application/OS presentation throughput. Peak reusable scratch262KiB
+plus one owned returned tile (and explicit optional ≤8MiB cache), no full
+frame image on heap/disk. Native cache test retains one 2KiB tile then
+32B edge tile while same 2KiB scratch; no hidden retained data on close.
