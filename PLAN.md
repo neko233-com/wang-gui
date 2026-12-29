@@ -294,10 +294,16 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   actual VM/native3/3; pure native64bda317 links only libSystem, 32×16
   CPU/Metal all2048 bytes exact max0, RGBAfb962b56…. Existing v1/v2 wire
   affected tests4/4+3/3. Whole-frame stale/foreign/malformed/work refusal.
-- [ ] High-DPI tiled/dirty CPU window-size rendering beyond first native
-  single-buffer 2,097,152-pixel cap: bounded tiles and exact command/resource
-  fingerprints, controlled per-tile memory/work, 2560×1440 actual backing
-  extent, no upscaling glyphs. Preserve exact original v1/v2 limits.
+- [x] High-DPI tiled/dirty CPU beyond first 2,097,152-pixel cap: actual
+  native stock0 no GPU dylib, 2560×1440 all60 sequential tiles / 3,686,400
+  pixels, ≤262,144B one tile, no full RGBA allocation/disk image, work
+  3,725,127, exact aggregate9157161c…, binary1df66a7e. Full plan/render/hash
+  113.417ms, unchanged0 dirty and single dirty render+commit0.570ms (one
+  measured run, no FPS promise). Exact tile seam v1/v2 linear, transactional
+  revision/texture lifetime, VM/native3/3 + final cursor1/1.
+- [ ] CPU tile command bins, bounded reusable pixel tile cache and render-only
+  measurement; avoid unnecessary whole-frame recomposition, actual native
+  window presentation and sustained representative workload before FPS claim.
 - [ ] CPU v3 sampled material immutable backdrop incl tile halo or explicit
   reduced-transparency fallback; real Windows/Linux CPU native offscreen
   and later visible presentation. CPU/GPU tolerances stated, throughput
@@ -309,3 +315,11 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   safe. Tiny licensed own font pixel and repeat-layout throughput receipts.
   Existing own unhinted simple Noto glyph/GPOS pair metrics and alpha-mask
   actual GPU proof are partial, not full acceptance.
+
+- [ ] Custom font selection/switch first-class: explicit authorized exact
+  content fingerprint/face/style/DPI/fallback keys, no hidden system font,
+  invalid candidate leaves old active font/frame/atlas unchanged. New
+  immutable atlas resource generation and transactional accepted frame,
+  old generations retained only while referenced and then released. Same
+  text masks on GPU/CPU/WARP, actual changed layout/visual and high-DPI
+  clarity/throughput; custom parser/shaping engine separate `font/`.

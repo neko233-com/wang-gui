@@ -97,8 +97,57 @@ native SHA `635ac84aaf12c8a3bdefb62e99ea18d81001c723bb7b9d462fbd241a333875eb`:
 all2048 RGBA bytes exact CPU/Metal, max difference0. Actual exact copied/foreign/
 stale/limits/work failure preserving previous output. No huge fixture.
 
-Next: high-DPI tiled/dirty rendering beyond first 2,097,152-pixel single
-surface cap (per-tile allocation/work and exact command/resource fingerprints),
-v3 sampled immutable backdrop, own text atlas cache/performance. Actual
-Windows/Linux native CPU and visible presentation remain unchecked, WARP
-is not this CPU renderer.
+## High-DPI tiled/dirty offscreen CPU
+
+`CreateCpuTiledSurface(width,height,tileExtent,tileWorkLimit,frameWorkLimit,
+ownerId)` is independent from the single-buffer surface limit. Physical
+backing 1..4096 each dimension, extent128 or256, ≤256 tiles (logical surface
+up to 16,777,216 pixels), one output tile ≤256×256×4 = 262,144B. Limits
+≤4,194,304 work/tile, ≤33,554,432 work/frame, ≤65,536 references, ≤4096 paint
+records; work includes clear, clipped bounds and four samples for linear.
+The exact canonical v1/v2 packet is owned once per active/pending plan.
+No whole-window RGBA allocation, no upscale or stretching backing text.
+Caller may stream tiles to its own CPU window/presentation buffer (not yet
+implemented). Resource limits unchanged, caller-unique owner IDs and
+immutable texture generations. Active/pending texture references prevent
+closing the resource until a new plan is committed or pending canceled.
+
+`Prepare(packet,expectedActiveRevision)` validates all records, all texture
+handles and total tile/work before changing the candidate. One pending
+candidate only; revisions strictly increasing even after cancel (no replay).
+`Tile(index,revision)` supplies exact backing rectangle, digest, Dirty and
+work; fingerprints include version/extent/clear and ordered relevant exact
+record bytes (resource handles are immutable generations). Hash equality is
+followed by exact bytes comparison, no guessed positional identity. Same
+packet yields zero dirty tiles; conservative bbox selection can safely
+redraw more but not miss a touched tile. `Render(index,revision,digest)`
+returns owned tile RGBA with global pixel centers and original clipping;
+wrong candidate/digest rejects, previous accepted plan unchanged.
+`CommitPrepared(revision)` requires every dirty tile actually rendered,
+then app explicitly acknowledges its presentation; `CancelPrepared`
+preserves previous accepted plan. **This is not an OS atomic framebuffer
+swap or full-frame tile cache**. App owns visible/tile cache and should only
+ack after complete successful presentation, or cancel. Close releases both
+plans and resources.
+
+Actual stock0 Mac pure native (no GPU dylib): strict4 modules/215 functions/
+33 structs ownership0, `examples/CpuHighDpiTiles.wang` native SHA
+`1df66a7efa133b4e531aa7ca51fc0b58c80df19d9c5875c08662a3aa9e8217d0`,
+actual full 2560×1440 backing = 3,686,400 pixels, all60 sequential tiles,
+max tile RGBA262,144B, bounded work3,725,127, aggregate of ordered tile RGBA
+hashes `9157161c6ffb2935bf32bafb658d2b178cf5efed68f5634d2b9920f2902c4f15`.
+Old single-image API explicitly rejects same extent. Exact far corner/alpha
+mask and cross-tile primitives, next unchanged frame0 dirty, one changed
+far-corner tile actual verified green. Measured one run full prepare/render/
+per-tile hash 113.417ms and single dirty render/commit 0.570ms on M4. This is
+not sustained FPS, locked latency or all-app text throughput. Tiled seam
+v1/v2 linear exact vs non-tiled CPU, stale/foreign/work/cancel and active
+texture lifetime scoped VM/native3/3, existing v1/v2 VM4/4+3/3. Final
+nonreused canceled revision strengthening affected VM/native1/1; prior
+full native receipt is before that internal cursor guard, same pixel path.
+
+Next command-bin/cached tile optimization, render-only measurement, v3
+sampled immutable backdrop/halo or explicit reduced material, own text
+atlas/cache/custom font switching and high-DPI performance. Actual Windows/
+Linux native CPU and visible presentation remain unchecked, WARP is not
+this CPU renderer.

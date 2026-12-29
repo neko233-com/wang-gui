@@ -70,3 +70,12 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
   arbitrary OS injection. Provider-owned main-thread event queues and
   monotonic ordering/backing vs logical extent, explicit reset/cancel on
   overflow, text commit/preedit separate, no synthetic physical proof.
+
+- User custom font switch is mandatory: only explicitly authorized exact
+  font bytes/face/style/DPI/fallback keys, no automatic OS font substitution.
+  Validate candidate and prepare immutable new glyph atlas generation;
+  failed font change leaves old selection/frame/resources intact, release
+  prior generation only after successful new frame and no reference. Same
+  high-DPI grayscale masks on GPU/WARP/CPU; native backing pixels, no glyph
+  stretch. CPU high-DPI uses bounded tiled offscreen and explicit dirty
+  revision, app-owned presentation separate from actual OS swap.

@@ -1,0 +1,25 @@
+import "../drawlist/src/DrawList.wang" as paint;
+@Version("1")
+fn Frame(color:int64,extra:bool)->paint.DrawPacket{var p=paint.Create(130,4,0x102030,8,0);Assert(p.Rectangle(126,0,4,4,color,128));Assert(p.Triangle(124,0,130,0,130,4,0x0000ff,128));if(extra){Assert(p.Rectangle(129,2,1,1,0xffffff,255));}return p.Packet();}
+fn MatchTile(tile:paint.CpuTileReceipt,data:bytes,full:bytes,width:int32){AssertEq(data.Len(),tile.Width*tile.Height*4);for y in 0..tile.Height{for x in 0..tile.Width{const src=(((tile.Y+y)*width+tile.X+x)*4) as int32;const dst=((y*tile.Width+x)*4) as int32;for c in 0..4{AssertEq(data[dst+c],full[src+c]);}}}}
+@Test
+fn TiledSeamAndDirtyTransaction(){
+    var surface=paint.CreateCpuTiledSurface(130,4,128,4096,8192,11);Assert(surface.Ok);const packet=Frame(0xff0000,false);const full=paint.RenderCpuV1(packet.Data,130,4,8192);Assert(full.Ok);const plan=surface.Prepare(packet.Data,0);Assert(plan.Ok);AssertEq(plan.Tiles,2);AssertEq(plan.Dirty,2);Assert(!surface.CommitPrepared(1));AssertEq(surface.Prepare(packet.Data,0).Code,"PendingFrame");
+    for i in 0..plan.Tiles{const tile=surface.Tile(i,1);Assert(tile.Ok&&tile.Dirty);AssertEq(surface.Render(i,1,"wrong").Code,"StaleTile");const rendered=surface.Render(i,1,tile.Digest);Assert(rendered.Ok);MatchTile(tile,rendered.Data,full.Data,130);}
+    Assert(surface.CommitPrepared(1));AssertEq(surface.ActiveRevision,1);AssertEq(surface.Prepare(packet.Data,0).Code,"StaleRevision");const identical=surface.Prepare(packet.Data,1);Assert(identical.Ok);AssertEq(identical.Dirty,0);Assert(surface.CommitPrepared(2));
+    const changed=Frame(0xff0000,true);const next=surface.Prepare(changed.Data,2);Assert(next.Ok);AssertEq(next.Dirty,1);Assert(!surface.Tile(0,3).Dirty);const dirty=surface.Tile(1,3);Assert(dirty.Dirty);Assert(!surface.CommitPrepared(3));const nextFull=paint.RenderCpuV1(changed.Data,130,4,8192);const pixels=surface.Render(1,3,dirty.Digest);Assert(pixels.Ok);MatchTile(dirty,pixels.Data,nextFull.Data,130);Assert(surface.CommitPrepared(3));
+    const canceled=surface.Prepare(Frame(0x00ff00,true).Data,3);Assert(canceled.Ok);Assert(canceled.Dirty==2);Assert(surface.CancelPrepared(4));AssertEq(surface.ActiveRevision,3);Assert(!surface.CommitPrepared(4));Assert(!surface.Render(1,4,dirty.Digest).Ok);const restarted=surface.Prepare(changed.Data,3);Assert(restarted.Ok&&restarted.Dirty==0);AssertEq(restarted.Revision,5);Assert(!surface.CommitPrepared(4));Assert(surface.CommitPrepared(5));Assert(surface.Close());
+}
+fn TextureFrame(handle:int64)->paint.DrawPacket{var f=paint.CreateTextureFrame(130,4,0x202126,4,0);Assert(f.TextureRectangle(handle,1,125,0,5,4,0,0,65536,65536,0xffffff,255));return f.PacketV2();}
+@Test
+fn TiledImmutableTextureAndSeam(){
+    const image=Bytes.New(8);image[0]=255;image[3]=255;image[6]=255;image[7]=128;
+    var tiled=paint.CreateCpuTiledSurface(130,4,128,4096,8192,13);var full=paint.CreateCpuTextureSurface(130,4,8192,14);const a=tiled.UploadTexture(2,1,image);const b=full.UploadTexture(2,1,image);Assert(a.Ok&&b.Ok);AssertEq(full.SubmitV2(TextureFrame(b.Handle).Data),"");const baseline=full.Readback(2080);Assert(baseline.Ok);
+    const prepared=tiled.Prepare(TextureFrame(a.Handle).Data,0);Assert(prepared.Ok);Assert(!tiled.CloseTexture(a.Handle));for i in 0..prepared.Tiles{const tile=tiled.Tile(i,1);const px=tiled.Render(i,1,tile.Digest);Assert(px.Ok);MatchTile(tile,px.Data,baseline.Data,130);}Assert(tiled.CommitPrepared(1));Assert(!tiled.CloseTexture(a.Handle));AssertEq(tiled.Prepare(TextureFrame(b.Handle).Data,1).Code,"InvalidTextureHandle");AssertEq(tiled.ActiveRevision,1);
+    const fresh=tiled.UploadTexture(2,1,image);Assert(fresh.Ok&&fresh.Handle!=a.Handle);const replaced=tiled.Prepare(TextureFrame(fresh.Handle).Data,1);Assert(replaced.Ok&&replaced.Dirty==2);Assert(!tiled.CloseTexture(fresh.Handle));for i in 0..replaced.Tiles{const tile=tiled.Tile(i,2);Assert(tiled.Render(i,2,tile.Digest).Ok);}Assert(tiled.CommitPrepared(2));Assert(tiled.CloseTexture(a.Handle));Assert(!tiled.CloseTexture(fresh.Handle));Assert(tiled.Close());Assert(full.Close());
+}
+@Test
+fn TileWorkBoundsAndFormatRefusal(){
+    Assert(!paint.CreateCpuTiledSurface(4096,4096,128,4194304,33554432,9).Ok);Assert(!paint.CreateCpuTiledSurface(2560,1440,256,4194304,100,9).Ok);
+    var surface=paint.CreateCpuTiledSurface(130,4,128,512,8192,9);Assert(surface.Ok);const packet=Frame(0xff0000,false);AssertEq(surface.Prepare(packet.Data,0).Code,"TileWorkLimit");AssertEq(surface.ActiveRevision,0);var clear=paint.Create(130,4,0,1,0);const admitted=surface.Prepare(clear.Packet().Data,0);Assert(admitted.Ok);Assert(surface.CancelPrepared(1));var material=paint.CreateMaterialFrame(130,4,0,1,0);AssertEq(surface.Prepare(material.PacketV3().Data,0).Code,"InvalidPacket");Assert(surface.Close());
+}
