@@ -30,3 +30,7 @@ With the adjacent compatible Wang CLI (`WANG` below), run the affected test file
 ```
 
 Use `wang check` on the actual named package consumer with ownership enabled. The standalone whole GUI ownership remediation and platform sign-off are separate from a clean pure module or focused test. For rendering changes, build the corresponding `*Gpu.wang` probe with `build-bin --backend native --no-plugins`, run Metal/CGL (Mac) or an available real host, and assert actual pixel readback. Use an owned temporary working directory and relative capture file for native FS scope; clean only your artifacts. Unfocused runners can validate geometry/refusal, not physical focus/drag. No full regression or external push unless the user-specified stage requires it.
+
+## Opt-in Dev agent loopback
+
+For a separate Dev entry only, use the independent `dev/` Git subpackage documented in `dev/README.md`, not normal `gui`. The launcher owns private per-instance token/session root; never echo/pass token in argv. Publish actual clipped visible hits after draw/present and bounded semantic context, require current frame fingerprint and per-ID ordinal when ambiguous, route only explicit application actions, fixed owned capture path, and flush scoped close. Run the external `dev/tests/VerifyProtocol.py` against the packaged native fixture; the app separately verifies real packaged Dev and Release with no inspector import/listener in Release. No arbitrary eval, public listener or physical input claim.

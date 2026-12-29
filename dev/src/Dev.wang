@@ -1,0 +1,148 @@
+// Opt-in native Dev-only loopback protocol; no import from normal GUI package.
+// Caller owns the actual GUI event loop, rendering, session root and token file.
+import jsonwire;
+@Version("1")
+pub class Control { Id:string; X:int64; Y:int64; Width:int64; Height:int64; }
+pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; }
+class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; }
+class Input {
+    Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string;
+    Id:string; Ordinal:int32; X:int64; Y:int64; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
+}
+fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0};}
+fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
+fn SafeInstance(value:string)->bool{
+    const data=Bytes.FromString(value);if(data.Len()<1 || data.Len()>64){return false;}var i:int32=0;
+    while(i<data.Len()){const c=data[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==95)){return false;}i+=1;}return true;
+}
+fn SafeToken(value:string)->bool{
+    const data=Bytes.FromString(value);if(data.Len()!=64){return false;}var i:int32=0;
+    while(i<64){const c=data[i];if(!((c>=48&&c<=57)||(c>=97&&c<=102))){return false;}i+=1;}return true;
+}
+fn MatchToken(a:string,b:string)->bool{
+    const left=Bytes.FromString(a);const right=Bytes.FromString(b);if(left.Len()!=64||right.Len()!=64){return false;}
+    var differences:int32=0;var i:int32=0;while(i<64){if(left[i]!=right[i]){differences+=1;}i+=1;}return differences==0;
+}
+fn ValidAddress(address:string)->bool{
+    const data=Bytes.FromString(address);const prefix=Bytes.FromString("127.0.0.1:");if(data.Len()<11||data.Len()>15){return false;}
+    var i:int32=0;while(i<prefix.Len()){if(data[i]!=prefix[i]){return false;}i+=1;}
+    var port:int32=0;while(i<data.Len()){const c=data[i];if(c<48||c>57){return false;}port=port*10+c-48;i+=1;}return port>=0&&port<=65535;
+}
+fn ValidId(id:string)->bool{
+    const bytes=Bytes.FromString(id);if(bytes.Len()<1||bytes.Len()>256){return false;}
+    var i:int32=0;while(i<bytes.Len()){if(bytes[i]<32||bytes[i]==127){return false;}i+=1;}return true;
+}
+fn Parse(data:bytes,length:int32)->Input{
+    const input=NewInput();const scan=jsonwire.scan_unique_keys_window(data,0,length,4096,1,64,9);
+    if(!scan.ok||scan.tokens.Len()<5||scan.tokens.Get(0).kind!="object_start"){return input;}
+    var i:int32=1;
+    while(i<scan.tokens.Len()-1){
+        const key=scan.tokens.Get(i);if(key.kind!="key"||i+2>=scan.tokens.Len()-1||scan.tokens.Get(i+1).kind!="colon"){return input;}
+        const name=jsonwire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){return input;}
+        const k=name.data.AsString();const value=scan.tokens.Get(i+2);
+        if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"){
+            if(value.kind!="string"){return input;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
+            if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else{input.Id=s;input.HasId=true;}
+        }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"){
+            if(value.kind!="number"){return input;}const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
+            if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else{input.Y=n.value;input.HasY=true;}
+        }else{return input;}
+        i+=3;if(i<scan.tokens.Len()-1){if(scan.tokens.Get(i).kind!="comma"){return input;}i+=1;}
+    }
+    input.Valid=i==scan.tokens.Len()-1&&scan.tokens.Get(i).kind=="object_end"&&input.Instance!=""&&input.Token!=""&&input.Operation!="";
+    return input;
+}
+fn Rectangle(c:Registered)->json{
+    const d=Json.Object();d.Put("id",Json.FromString(c.Id));d.Put("ordinal",Json.FromI64(c.Ordinal));d.Put("x",Json.FromI64(c.X));d.Put("y",Json.FromI64(c.Y));d.Put("width",Json.FromI64(c.Width));d.Put("height",Json.FromI64(c.Height));return d;
+}
+fn Inside(c:Registered,x:int64,y:int64)->bool{return x>=c.X&&y>=c.Y&&x<c.X+c.Width&&y<c.Y+c.Height;}
+pub class Session {
+    instance:string; token:string; listener:int64; peer:int64; deadline:int64; input:bytes; used:int32;
+    outgoing:bytes; sent:int32; waiting:bool; revision:int64; fingerprint:string; published:bool;
+    width:int64; height:int64; controls:List<Registered>; snapshot:string;
+    pub fn IsOpen()->bool{return self.listener>0;}
+    pub fn Address()->string{if(self.listener<=0){return "";}return Net.LocalAddr(self.listener);}
+    pub fn Frame()->int64{return self.revision;}
+    pub fn Fingerprint()->string{return self.fingerprint;}
+    pub fn Publish(width:int64,height:int64,controls:List<Control>)->bool{return self.PublishContext(width,height,controls,"");}
+    pub fn PublishContext(width:int64,height:int64,controls:List<Control>,context:string)->bool{
+        self.published=false;
+        if(Bytes.FromString(context).Len()>4096){return false;}
+        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||self.revision>=9007199254740990){return false;}
+        const next:List<Registered> = List.New();const ordinals:Map<string,int32> = Map.New();const array=Json.Array();var i:int32=0;
+        while(i<controls.Len()){
+            const c=controls.Get(i);if(!ValidId(c.Id)||c.X<0||c.Y<0||c.Width<1||c.Height<1||c.X>=width||c.Y>=height||c.Width>width-c.X||c.Height>height-c.Y){return false;}
+            var ordinal:int32=0;if(ordinals.Has(c.Id)){ordinal=ordinals.Get(c.Id);}ordinals.Set(c.Id,ordinal+1);
+            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height};next.Push(item);Json.Push(array,Rectangle(item));i+=1;
+        }
+        const frame=Json.Object();frame.Put("width",Json.FromI64(width));frame.Put("height",Json.FromI64(height));frame.Put("controls",array);frame.Put("context",Json.FromString(context));
+        const content=Json.Stringify(frame);if(Bytes.FromString(content).Len()>2097152){return false;}
+        self.revision+=1;self.fingerprint=Crypto.Sha256(self.instance+":"+ToString(self.revision)+":"+content);
+        self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.published=true;return true;
+    }
+    fn ResetPeer(){if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;}
+    pub fn Close(){self.ResetPeer();if(self.listener>0){Net.Close(self.listener);}self.listener=0;self.token="";self.published=false;}
+    // Nonblocking flush. Call until true before closing after an acknowledged close operation.
+    pub fn Flush()->bool{
+        if(self.peer<=0){return true;}if(Time.NowUs()>=self.deadline){self.ResetPeer();return true;}
+        if(self.outgoing.Len()==0){return false;}
+        var remaining=self.outgoing.Len()-self.sent;if(remaining>65536){remaining=65536;}
+        const n=Net.TryTcpSendWindow(self.peer,self.outgoing,self.sent as int64,remaining as int64);
+        if(n< -1||n==0){self.ResetPeer();return true;}if(n>0){self.sent+=n;}
+        if(self.sent==self.outgoing.Len()){self.ResetPeer();return true;}return false;
+    }
+    fn Queue(response:json)->bool{
+        if(self.peer<=0||self.outgoing.Len()!=0){return false;}
+        const text=Json.Stringify(response)+"\n";const data=Bytes.FromString(text);if(data.Len()>2100000){self.ResetPeer();return false;}
+        self.outgoing=data;self.sent=0;self.waiting=false;self.Flush();return true;
+    }
+    fn Response(ok:bool,code:string)->json{
+        const d=Json.Object();d.Put("ok",Json.FromBool(ok));d.Put("code",Json.FromString(code));d.Put("instance",Json.FromString(self.instance));d.Put("frame",Json.FromI64(self.revision));d.Put("fingerprint",Json.FromString(self.fingerprint));return d;
+    }
+    fn Reject(code:string)->Request{self.Queue(self.Response(false,code));return NotReady();}
+    fn RejectAnonymous(code:string)->Request{const d=Json.Object();d.Put("ok",Json.FromBool(false));d.Put("code",Json.FromString(code));self.Queue(d);return NotReady();}
+    pub fn Reply(ok:bool,code:string,data:string)->bool{
+        if(!self.waiting||!SafeInstance(code)||Bytes.FromString(data).Len()>65536){return false;}
+        const d=self.Response(ok,code);d.Put("data",Json.FromString(data));return self.Queue(d);
+    }
+    fn Dispatch(input:Input)->Request{
+        if(!input.Valid){return self.RejectAnonymous("invalid-request");}
+        if(input.Instance!=self.instance||!MatchToken(input.Token,self.token)){return self.RejectAnonymous("unauthorized");}
+        if(input.Operation=="inspect"){
+            if(input.HasFrame||input.HasFingerprint||input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
+            if(!self.published){return self.Reject("frame-unavailable");}
+            const d=self.Response(true,"ok");const frame=Json.Parse(self.snapshot);d.Put("width",frame.Get("width"));d.Put("height",frame.Get("height"));d.Put("controls",frame.Get("controls"));d.Put("context",frame.Get("context"));self.Queue(d);return NotReady();
+        }
+        if(input.Operation!="action"&&input.Operation!="capture"&&input.Operation!="close"){return self.Reject("unknown-operation");}
+        if(!input.HasFrame||!input.HasFingerprint||!self.published||input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
+        if(input.Operation!="action"){
+            if(input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
+            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0};
+        }
+        if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
+        var selected:int32=-1;var matches:int32=0;var i:int32=0;
+        const candidates=Json.Array();
+        while(i<self.controls.Len()){const c=self.controls.Get(i);if(c.Id==input.Id){matches+=1;Json.Push(candidates,Rectangle(c));if(!input.HasOrdinal||c.Ordinal==input.Ordinal){selected=i;}}i+=1;}
+        if(matches==0||selected<0){return self.Reject("unknown-control");}
+        if(!input.HasOrdinal&&matches>1){const d=self.Response(false,"ambiguous-control");d.Put("candidates",candidates);self.Queue(d);return NotReady();}
+        const item=self.controls.Get(selected);var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
+        if(!Inside(item,x,y)){return self.Reject("outside-control");}
+        i=self.controls.Len()-1;while(i>selected){if(Inside(self.controls.Get(i),x,y)){return self.Reject("occluded-control");}i-=1;}
+        self.waiting=true;self.published=false;return new Request{Ready:true,Operation:"action",Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y};
+    }
+    pub fn Poll()->Request{
+        if(self.listener<=0){return NotReady();}
+        if(self.peer<=0){const peer=Net.TcpAccept(self.listener);if(peer<=0){return NotReady();}self.peer=peer;Net.TcpSetNonblocking(peer,true);self.deadline=Time.NowUs()+2000000;self.used=0;}
+        if(Time.NowUs()>=self.deadline){self.ResetPeer();return NotReady();}
+        if(self.outgoing.Len()>0){self.Flush();return NotReady();}if(self.waiting){return NotReady();}
+        const count=Net.TryTcpRecvInto(self.peer,self.input,self.used as int64,(4097-self.used) as int64);
+        if(count== -1){return NotReady();}if(count<=0){self.ResetPeer();return NotReady();}
+        var i=self.used;self.used+=count;
+        while(i<self.used){if(self.input[i]==10){if(i!=self.used-1||i>4096){return self.RejectAnonymous("invalid-frame");}return self.Dispatch(Parse(self.input,i));}i+=1;}
+        if(self.used>=4097){return self.RejectAnonymous("request-too-large");}return NotReady();
+    }
+}
+pub fn Open(instance:string,token:string,address:string)->Session{
+    var listener:int64=0;if(SafeInstance(instance)&&SafeToken(token)&&ValidAddress(address)){listener=Net.TcpListen(address);Net.TcpSetNonblocking(listener,true);}
+    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:""};
+}

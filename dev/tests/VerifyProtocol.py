@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Bounded external-client proof for the Dev-only protocol; no real project data."""
+import json
+import os
+from pathlib import Path
+import secrets
+import selectors
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def launch(binary, root, name):
+    home = root / name
+    home.mkdir(mode=0o700)
+    token = secrets.token_hex(32)
+    fd = os.open(home / "token", os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+    with os.fdopen(fd, "w") as out:
+        out.write(token)
+    proc = subprocess.Popen([binary, name, "127.0.0.1:0"], cwd=home, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    with selectors.DefaultSelector() as selector:
+        selector.register(proc.stdout, selectors.EVENT_READ)
+        if not selector.select(timeout=5):
+            proc.kill(); proc.wait(); raise RuntimeError("probe did not become ready")
+    ready = proc.stdout.readline().decode().strip()
+    assert ready.startswith("ready 127.0.0.1:"), ready
+    return proc, int(ready.rsplit(":", 1)[-1]), token
+
+
+def wire(port, raw, split=False):
+    with socket.create_connection(("127.0.0.1", port), timeout=4) as conn:
+        if split:
+            conn.sendall(raw[:17]); time.sleep(0.02); conn.sendall(raw[17:])
+        else:
+            conn.sendall(raw)
+        with conn.makefile("rb") as stream:
+            line = stream.readline(2_100_001)
+            assert line.endswith(b"\n"), "missing response"
+            return json.loads(line)
+
+
+def request(port, instance, token, op, **extra):
+    raw = json.dumps(dict(instance=instance, token=token, op=op, **extra), ensure_ascii=False, separators=(",", ":")).encode()+b"\n"
+    return wire(port, raw, split=True)
+
+
+def main(binary):
+    with tempfile.TemporaryDirectory(prefix="wang-gui-dev-") as tmp:
+        root = Path(tmp)
+        processes = []
+        try:
+            a, pa, ta = launch(binary, root, "A"); processes.append(a)
+            b, pb, tb = launch(binary, root, "B"); processes.append(b)
+            initial = request(pa, "A", ta, "inspect")
+            other = request(pb, "B", tb, "inspect")
+            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 5
+            assert other["context"] == "count=0" and pa != pb and initial["fingerprint"] != other["fingerprint"]
+            assert request(pa,"A",tb,"inspect") == {"ok":False,"code":"unauthorized"}
+            assert request(pb,"A",ta,"inspect") == {"ok":False,"code":"unauthorized"}
+            stamp = dict(frame=initial["frame"], fingerprint=initial["fingerprint"])
+            ambiguous = request(pa,"A",ta,"action",id="choice",**stamp)
+            assert ambiguous["code"] == "ambiguous-control" and [c["ordinal"] for c in ambiguous["candidates"]] == [0,1]
+            assert request(pa,"A",ta,"action",id="choice",ordinal=2,**stamp)["code"] == "unknown-control"
+            assert request(pa,"A",ta,"action",id="choice",ordinal=1,x=99,y=10,**stamp)["code"] == "outside-control"
+            assert request(pa,"A",ta,"action",id="under",x=10,y=80,**stamp)["code"] == "occluded-control"
+            assert request(pa,"A",ta,"action",id="choice",ordinal=0,x=10,**stamp)["code"] == "invalid-request"
+            assert request(pa,"A",ta,"action",id="choice",ordinal=0,frame=1.0,fingerprint=stamp["fingerprint"])["code"] == "invalid-request"
+            assert request(pa,"A",ta,"inspect",unexpected="x")["code"] == "invalid-request"
+            duplicate = ('{"instance":"A","token":"'+ta+'","op":"inspect","op":"close"}\n').encode()
+            assert wire(pa,duplicate)["code"] == "invalid-request"
+            assert wire(pa,b"x"*4097)["code"] == "request-too-large"
+            assert request(pa,"A",ta,"capture",**stamp)["code"] == "unsupported"
+            action = request(pa,"A",ta,"action",id="choice",ordinal=1,**stamp)
+            assert action["ok"] and action["data"] == "choice:1:140:20"
+            assert request(pa,"A",ta,"action",id="choice",ordinal=0,**stamp)["code"] == "stale-frame"
+            after = request(pa,"A",ta,"inspect"); assert after["context"] == "count=1"
+            assert request(pb,"B",tb,"inspect") == other
+            second = request(pa,"A",ta,"action",id="edit/汉",frame=after["frame"],fingerprint=after["fingerprint"])
+            assert second["ok"] and second["data"] == "edit/汉:0:140:80"
+            # Do not monopolize the GUI loop with partial clients. Timeout releases lane.
+            with socket.create_connection(("127.0.0.1",pa),timeout=4) as stalled:
+                stalled.sendall(b'{'); time.sleep(2.15); assert stalled.recv(1) == b''
+            for port, name, token, proc in [(pa,"A",ta,a),(pb,"B",tb,b)]:
+                frame = request(port,name,token,"inspect")
+                assert request(port,name,token,"close",frame=frame["frame"],fingerprint=frame["fingerprint"])["ok"]
+                assert proc.wait(timeout=4)==0, proc.stderr.read().decode()
+            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass")
+        finally:
+            for proc in processes:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try: proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired: proc.kill(); proc.wait()
+
+if __name__ == "__main__": main(str(Path(sys.argv[1]).resolve()))

@@ -312,3 +312,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 ### macOS native PNG color/alpha parity
 
 `tests/NativePngColor.wang` writes three tiny synthetic PNG swatches, then verifies actual rigid-region and projective-triangle framebuffer pixels on both Metal and CGL. The native Metal upload consumes premultiplied BGRA (`kCGImageByteOrder32Little`); CGL consumes straight RGBA and converts partial-alpha pixels once at load. With opaque `(20,173,255)`, half-alpha `(240,30,100,128)` and transparent inputs over `#284664`, both M4 native backends returned `#14adff`, `#8c3264`, `#284664` exactly on both draw routes. Run the native distribution executable from an owned scratch directory using `metal` or `default`; it writes its synthetic PNGs and BMP there. This is scoped macOS texture color/alpha evidence, not full editor renderer parity or a new default.
+
+### Opt-in agent Dev inspector
+
+Independent [`dev/`](dev/README.md) is a separately declared `wang-gui-dev` Git subpackage, deliberately absent from normal GUI imports. It provides bounded loopback inspect/action/capture/close with exact instance token, revision/fingerprint, per-ID ordinal and clipped/topmost rectangle validation. Apps supply actual visible hits, draw/action handlers, app-selected context and fixed capture path. Separate packaged Dev and Release entries are required; no arbitrary eval or public listener. Actual two-instance M4 packaged native external-client protocol fixture passed; normal GUI use requires no inspector import.
