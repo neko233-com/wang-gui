@@ -45,6 +45,19 @@ fn toolbar(){
 - `align` 支持 start、center、end、space-between、space-around、space-evenly。`reverse` 镜像位置。`hidden` 保留注册位置，布局时跳过该项及对应间距。
 - 每轴最多 4096 项。`append` 在轴内创建轨道并返回槽位，失败返回 -1。`clear` 后槽位失效。`append_detached` 可复制已解绑轨道的约束，布局结果只写回新轴对应槽位。布局失败读 `error`，上一次几何仍有效。
 
+<a id="gpu-glass-material"></a>
+
+## Sampled GPU glass material / GPU 采样玻璃
+
+`glass_material(v,x,y,w,h,tint,opacity,blur,corner,lens) -> bool` is an original bounded material primitive, inspired by the layered navigation/material principles in [Apple HIG: Materials](https://developer.apple.com/design/human-interface-guidelines/materials) and [Liquid Glass overview](https://developer.apple.com/documentation/TechnologyOverviews/liquid-glass). It is **not** Apple's native material or an iOS SDK call. The native Metal and OpenGL compatibility paths sample the actual drawn scene on the GPU (9-tap weighted blur, rounded distance mask, edge-weighted radial displacement and directional rim). No CPU compositing/readback is used for material drawing.
+
+- Draw all background/content before the first material in a frame. The scene is copied once, lazily, as an immutable GPU texture; later panes sample the same background, never earlier glass or later foreground. Draw control labels/actions after material. Avoid glass-on-glass; reserve this for floating functional navigation/toolbar/HUD, not every content panel.
+- Bounds: actual window 1–8192 per axis and at most 16,777,216 pixels; pane w/h 4–8192, x/y ±8192, RGB24 tint, finite opacity 0–1, blur radius 1–24 physical pixels, corner radius 1–64 (clamped to half size), lens displacement 0–12 pixels. Invalid/unsupported requests return false. DX12 path currently returns false; callers must provide a deliberate solid material fallback, including user-requested reduced transparency. No silent GPU/CPU fallback.
+- `glass_snapshot_count(v)` reports actual successful backdrop scene copies in the current frame (legacy Metal backdrop shares the snapshot). Metal queues commands and reports the count after presentation; GL snapshots at first draw request. GL retains one program/texture per window context; reset per frame, replace on size change, release with window. Failed GL copy attempts are not retried for every pane in that frame. Existing rectangular `backdrop`/`backdrop_radius` APIs remain unchanged.
+- Real Apple M4/macOS GPU proof: `tests/GlassMaterialGpu.wang`, native Metal and CGL both 640×320. Four panes used exactly one scene copy, a later magenta foreground was not recaptured, red/blue edge blurred, tint/rim and rounded corners verified, lens-on vs lens-off changed 647 pixels in both hosts. The following frame copied once again, a frame without glass copied zero; invalid bounds rejected. Legacy Metal backdrop 2/2 and pure source boundary 2/2 in each VM/native lane. Windows WGL/Linux GLX shared GL path and native DX12 glass remain unverified/unsupported respectively; no claim of native iOS27 APIs, material physics fidelity or physical input.
+
+应用应在内容绘制完成后仅为浮动导航、工具栏或 HUD 使用玻璃；内容区保持清晰。实际 GPU 采样和圆角、边缘折射近似、描边均有像素验证；不支持的宿主或减少透明度设置应由调用方选择实色回退。不能把该近似称为系统原生 iOS 液态玻璃。
+
 <a id="compact-controls"></a>
 
 ## Compact controls / 紧凑工具栏控件

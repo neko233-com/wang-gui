@@ -24,3 +24,5 @@
 - [x] 1.13 Route text-flow/retained cache writes through owners; 56 diagnostics removed, standalone modules clean, affected VM/native 15/15 per lane and strict named consumer; full GUI diagnostic count 428 remains open.
 
 - [x] 1.14 Route event router mutations through owners; 83 diagnostics removed, standalone module clean, VM/native 7/7 per lane and strict named package consumer; full GUI diagnostic count 345 remains open.
+
+- [x] 1.15 Implement original bounded sampled GPU material with rounded mask, blur/lens/rim and one immutable scene snapshot on Metal/CGL; exact native pixel/frame count proof and legacy backdrop tests pass. Unsupported DX12 requires explicit fallback; Windows/Linux material execution and native iOS behavior are not claimed.

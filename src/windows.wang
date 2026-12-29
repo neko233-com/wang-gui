@@ -65,6 +65,7 @@ pub class Host {
     surface:metal.MetalHost;
     dx_surface:dx.Dx12Host;
     surface_presented:bool;
+    glass:GlGlass;
     stream:ptr;
     current:ptr;
     hwnd:ptr;
@@ -185,6 +186,21 @@ pub fn backdrop_radius(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAl
     return metal.backdrop_radius(win.surface,x,y,w,h,rgb,tintAlpha,radius);
 }
 
+pub fn glass_material(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
+    if(win.closed || win.width<1 || win.height<1 || win.width>8192 || win.height>8192 || win.width*win.height>16777216
+        || x< -8192 || x>8192 || y< -8192 || y>8192 || w<4 || h<4 || w>8192 || h>8192
+        || tint<0 || tint>0xffffff || opacity!=opacity || opacity<0.0 || opacity>1.0 || blur<1 || blur>24 || corner<1 || corner>64 || lens<0 || lens>12){return false;}
+    if(metal.valid(win.surface)){return metal.glass_material(win.surface,x,y,w,h,tint,opacity,blur,corner,lens);}
+    if(dx.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    flush(win);
+    if(!win.glass.Prepare(win)){return false;}
+    return win.glass.Draw(win,x,y,w,h,tint,opacity,blur,corner,lens);
+}
+pub fn glass_snapshot_count(win:Host)->int64{
+    if(metal.valid(win.surface)){return win.surface.backdropCopies;}
+    return win.glass.copies;
+}
+
 pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     if(is_mac()){return mac_open(title,w,h,maximized);}
     if(is_linux()){return linux_open(title,w,h,maximized);}
@@ -240,7 +256,7 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     Ptr.StoreI32(config,1);
     Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdiplusStartup"),token,config,0);
     Ptr.Free(config);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:gl("wglGetCurrentContext"),context_f10:false,context_apps:false,
         region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:renderer,vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
 
@@ -326,6 +342,7 @@ pub fn over_window(win:Host,sx:int64,sy:int64)->bool{
     return Ptr.CallI32(u("ScreenToClient"),win.hwnd,p)!=0;
 }
 pub fn close(host:Host) {
+    if(!native_surface(host)){host.glass.Dispose(!Ptr.IsNull(host.rc) && activate(host));}
     if(native_surface(host)){
         host.close_surface();return;
     }
@@ -513,6 +530,7 @@ pub fn poll_shift_alt(win:Host,letter:int64) {
 }
 
 pub fn begin_frame(win:Host) {
+    win.glass.Reset();
     if(native_surface(win)){
         win.begin_surface();return;
     }
@@ -1409,6 +1427,116 @@ pub fn end_program(s:Program){
 }
 
 
+// Window-owned GLSL compatibility material. One cached program and one GPU
+// texture per context; snapshot the drawn background only once each frame.
+pub class GlGlass {
+    program:Program; image:Image; attempted:bool; copyAttempted:bool; copied:bool; copies:int64;
+
+    fn Reset(){self.copyAttempted=false;self.copied=false;self.copies=0;}
+
+    fn Dispose(contextActive:bool){
+        if(contextActive){
+            dispose_program(self.program);dispose(self.image);
+        }else{
+            // Lost or already-destroyed context owns GPU object cleanup.
+            if(!Ptr.IsNull(self.program.scratch)){Ptr.Free(self.program.scratch);}
+        }
+        self.program=empty_program();self.image=empty();self.attempted=false;self.Reset();
+    }
+
+    fn Prepare(win:Host)->bool{
+        if(self.copyAttempted){return self.copied && self.image.w==win.width && self.image.h==win.height;}
+        self.copyAttempted=true;
+        if(self.program.id==0){
+            if(self.attempted){return false;}
+            self.attempted=true;self.program=mesh_program(glass_vertex(),glass_fragment());
+            if(self.program.id==0){return false;}
+        }
+        require_owner(self.program.owner);
+        if(self.image.id!=0 && (self.image.w!=win.width || self.image.h!=win.height)){dispose(self.image);self.image=empty();}
+        const scratch=Ptr.Alloc(8);
+        Ptr.CallVoid(gl("glGetIntegerv"),3379,scratch); // GL_MAX_TEXTURE_SIZE
+        const maxSize=Ptr.LoadI32(scratch);
+        if(win.width>maxSize || win.height>maxSize){Ptr.Free(scratch);return false;}
+        Ptr.CallVoid(gl("glPushAttrib"),0x44020); // texture, color buffer, pixel transfer
+        Ptr.CallVoid(self.program.unit,0x84c0);
+        if(self.image.id==0){
+            Ptr.CallVoid(gl("glGenTextures"),1,scratch);
+            const id=Ptr.LoadI32(scratch);
+            if(id==0){Ptr.CallVoid(gl("glPopAttrib"));Ptr.Free(scratch);return false;}
+            Ptr.CallVoid(gl("glBindTexture"),3553,id);
+            const set=gl("glTexParameteri");
+            Ptr.CallVoid(set,3553,10241,9729);Ptr.CallVoid(set,3553,10240,9729);
+            Ptr.CallVoid(set,3553,10242,33071);Ptr.CallVoid(set,3553,10243,33071);
+            Ptr.CallVoid(gl("glTexImage2D"),3553,0,32856,win.width,win.height,0,6408,5121,0);
+            self.image=new Image{id:id,w:win.width,h:win.height,owner:win.rc,surface:metal.empty_image(),dx_surface:dx.empty_image()};
+            Ptr.CallVoid(gl("glGetTexLevelParameteriv"),3553,0,4096,scratch); // GL_TEXTURE_WIDTH
+            if(Ptr.LoadI32(scratch)!=win.width){dispose(self.image);self.image=empty();Ptr.CallVoid(gl("glPopAttrib"));Ptr.Free(scratch);return false;}
+        }else{Ptr.CallVoid(gl("glBindTexture"),3553,self.image.id);}
+        Ptr.CallVoid(gl("glReadBuffer"),1029); // GL_BACK (before present)
+        Ptr.CallVoid(gl("glCopyTexSubImage2D"),3553,0,0,0,0,0,win.width,win.height);
+        const copied=Ptr.CallI32(gl("glGetError"))==0;
+        Ptr.CallVoid(gl("glPopAttrib"));Ptr.Free(scratch);
+        if(!copied){return false;}
+        self.copied=true;self.copies+=1;return true;
+    }
+
+    fn Draw(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
+        if(!self.copied || self.program.id==0 || self.image.id==0){return false;}
+        begin_program(self.program,self.image);
+        uniform4(self.program,"screen",win.width as float64,win.height as float64,blur as float64,lens as float64);
+        uniform4(self.program,"rect",x as float64,y as float64,w as float64,h as float64);
+        uniform4(self.program,"material",corner as float64,((tint/65536) as float64)/255.0,((tint/256%256) as float64)/255.0,((tint%256) as float64)/255.0);
+        uniform4(self.program,"opacity",opacity,0.0,0.0,0.0);
+        Ptr.CallVoid(gl("glDisable"),2929); // depth
+        Ptr.CallVoid(gl("glDisable"),2884); // cull
+        Ptr.CallVoid(gl("glDisable"),3042); // material emits opaque sampled color
+        Ptr.CallVoid(win.begin,7);
+        Ptr.CallVoid(win.draw,x,y);Ptr.CallVoid(win.draw,x+w,y);Ptr.CallVoid(win.draw,x+w,y+h);Ptr.CallVoid(win.draw,x,y+h);
+        Ptr.CallVoid(win.end);
+        end_program(self.program);
+        return true;
+    }
+}
+pub fn empty_glass()->GlGlass{return new GlGlass{program:empty_program(),image:empty(),attempted:false,copyAttempted:false,copied:false,copies:0};}
+fn glass_vertex()->string{return r#"#version 120
+void main(){gl_Position=ftransform();}
+"#;}
+fn glass_fragment()->string{return r#"#version 120
+uniform sampler2D source;
+uniform vec4 screen; // width, height, blur radius, lens displacement
+uniform vec4 rect;
+uniform vec4 material; // corner radius, RGB tint
+uniform vec4 opacity;
+vec3 tap(vec2 uv){return texture2D(source,clamp(uv,0.5/screen.xy,vec2(1.0)-0.5/screen.xy)).rgb;}
+void main(){
+  vec2 point=vec2(gl_FragCoord.x,screen.y-gl_FragCoord.y);
+  vec2 halfSize=rect.zw*0.5;
+  float radius=min(material.x,min(halfSize.x,halfSize.y));
+  vec2 local=point-rect.xy-halfSize;
+  vec2 q=abs(local)-(halfSize-radius);
+  float sd=length(max(q,vec2(0.0)))+min(max(q.x,q.y),0.0)-radius;
+  if(sd>0.0) discard;
+  float depth=max(0.0,-sd);
+  vec2 radial=local/max(length(local),0.001);
+  float bend=1.0-smoothstep(0.0,min(20.0,radius+4.0),depth);
+  point+=radial*screen.w*bend*bend;
+  vec2 uv=vec2(point.x/screen.x,1.0-point.y/screen.y);
+  vec2 step=screen.z/screen.xy;
+  vec3 sum=tap(uv)*4.0;
+  sum+=tap(uv+vec2(-step.x,0.0))*2.0;sum+=tap(uv+vec2(step.x,0.0))*2.0;
+  sum+=tap(uv+vec2(0.0,-step.y))*2.0;sum+=tap(uv+vec2(0.0,step.y))*2.0;
+  sum+=tap(uv+vec2(-step.x,-step.y));sum+=tap(uv+vec2(step.x,-step.y));
+  sum+=tap(uv+vec2(-step.x,step.y));sum+=tap(uv+vec2(step.x,step.y));
+  vec3 result=mix(sum/16.0,material.yzw,clamp(opacity.x,0.0,1.0));
+  float rim=1.0-smoothstep(0.0,2.5,depth);
+  float topBias=clamp(0.5-radial.y*0.5,0.0,1.0);
+  result=mix(result,vec3(1.0),rim*(0.12+0.24*topBias));
+  result=mix(result,vec3(0.0),rim*0.12*(1.0-topBias));
+  gl_FragColor=vec4(result,1.0);
+}
+"#;}
+
 // ---------------------------------------------------------------------------
 // macOS arm64 host (pure Wang, system AppKit/OpenGL/CoreText/CoreGraphics FFI).
 // No helper binary or managed runtime. The Windows path above remains the
@@ -1652,7 +1780,7 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     if(maximized){Ptr.CallVoid(mac_msg(),win,mac_sel("zoom:"),0);}
     Ptr.Free(attrs);
     const font=mac_make_font("System",15.0);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:Ptr.Null(),context_f10:false,context_apps:false,
         region_uv:mac_gl_lib("glTexCoord2dv"),project:mac_gl_lib("glVertex4dv"),tint:mac_gl_lib("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,
         view:view,captured:false};
@@ -1670,7 +1798,7 @@ fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool)->Host{
         fail("Metal GUI window could not create its device or drawable");
     }
     if(maximized){Ptr.CallVoid(mac_msg(),surface.win,mac_sel("zoom:"),0);}
-    return new Host{surface:surface,dx_surface:dx.new_offscreen(0,0),surface_presented:false,hwnd:surface.win,view:surface.view,
+    return new Host{surface:surface,dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:surface.win,view:surface.view,
         dc:surface.view,rc:Ptr.Null(),msg:Ptr.Null(),rect:Ptr.Alloc(32),width:w,height:h,
         closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,
         drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),
@@ -1698,7 +1826,7 @@ fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool)->Host{
         dx.close(surface);
         fail("Direct3D 12 GUI could not create its text surface");
     }
-    return new Host{surface:metal.new_offscreen(0,0),dx_surface:surface,surface_presented:false,
+    return new Host{surface:metal.new_offscreen(0,0),dx_surface:surface,surface_presented:false,glass:empty_glass(),
         hwnd:surface.win,view:Ptr.Null(),dc:Ptr.Null(),rc:Ptr.Null(),msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),
         width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,
         drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),
@@ -2300,7 +2428,7 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI64(Ptr.Add(msg,56),screen);
     Ptr.StoreI64(Ptr.Add(msg,64),atom);
     Ptr.StoreI64(Ptr.Add(msg,72),root);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
+    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
     Ptr.StoreI64(host.resize_cursor,0);
     const rs=Ptr.CallPtr(gl("glGetString"),7937);
     if(!Ptr.IsNull(rs)){host.renderer=Ptr.ReadCstr(rs);}

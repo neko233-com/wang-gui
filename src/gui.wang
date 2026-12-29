@@ -71,6 +71,13 @@ pub fn backdrop(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64
     return gpu.backdrop(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,tintAlpha);
 }
 
+// Paint after all content and before the floating control chrome. Unsupported
+// hosts return false so the application can choose an explicit solid fallback.
+pub fn glass_material(v:Ui,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
+    return gpu.glass_material(v.host,x+v.origin_x,y+v.origin_y,w,h,tint,opacity,blur,corner,lens);
+}
+pub fn glass_snapshot_count(v:Ui)->int64{return gpu.glass_snapshot_count(v.host);}
+
 pub class FrostedGlass {
     enabled:bool;
     radius:int64;

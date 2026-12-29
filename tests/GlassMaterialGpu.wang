@@ -1,0 +1,66 @@
+// Original synthetic material probe. Real GPU framebuffer sampling; no CPU
+// blur. Captures only this scene and verifies one immutable copy per frame.
+import "../src/gui.wang" as gui;
+import fs;
+import os;
+@Version("1")
+fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{
+    const at=(54+((h-1-y)*w+x)*4) as int32;
+    return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
+}
+fn Red(c:int64)->int64{return c/65536;}
+fn Green(c:int64)->int64{return c/256%256;}
+fn Blue(c:int64)->int64{return c%256;}
+fn Pattern(v:gui.Ui,ox:int64){
+    gui.box(v,ox,0,160,320,0xff0000);gui.box(v,ox+160,0,160,320,0x0000ff);
+    gui.box(v,ox,0,160,43,0x00e040);gui.box(v,ox+160,0,160,43,0xe0b000);
+    gui.box(v,ox,43,160,9,0x493001);gui.box(v,ox+160,43,160,9,0x10bbcc);
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),2);const backend=args.Get(0);const file=args.Get(1);
+    Assert(backend=="metal" || backend=="default");
+    var requested=backend;if(backend=="default"){requested="";}
+    const v=gui.window_backend("Wang GUI material probe",640,320,false,requested);gui.poll(v);
+    Assert(v.width>=640 && v.height>=320);if(backend=="metal"){AssertEq(gui.backend(v),"metal");}
+    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x202020);Pattern(v,0);Pattern(v,320);
+    Assert(!gui.glass_material(v,80,30,160,90,0,0.0,0,24,10));
+    Assert(!gui.glass_material(v,80,30,160,90,0,0.0,8,0,10));
+    Assert(!gui.glass_material(v,80,30,160,90,0,0.0,8,24,13));
+    Assert(!gui.glass_material(v,80,30,160,90,0,1.1,8,24,10));
+    Assert(!gui.glass_material(v,80,30,8193,90,0,0.0,8,24,10));
+    AssertEq(gui.glass_snapshot_count(v),0);
+    Assert(gui.glass_material(v,80,30,160,90,0,0.0,8,24,10));
+    // Later foreground must never be sampled by the second material.
+    gui.box(v,400,30,160,90,0xff00ff);
+    Assert(gui.glass_material(v,400,30,160,90,0,0.0,8,24,0));
+    Assert(gui.glass_material(v,80,190,160,90,0xffffff,0.35,8,24,0));
+    Assert(gui.glass_material(v,400,190,160,90,0xffffff,0.0,8,24,0));
+    v.capture_path=file;gui.present(v);AssertEq(gui.glass_snapshot_count(v),1);
+    const width=v.width;const height=v.height;const tag=gui.backend(v);
+    // New frame resets the snapshot and reuses the same window resources.
+    gui.begin(v);AssertEq(gui.glass_snapshot_count(v),0);gui.box(v,0,0,width,height,0x224466);
+    Assert(gui.glass_material(v,80,30,160,90,0xffffff,0.2,8,24,4));gui.present(v);
+    AssertEq(gui.glass_snapshot_count(v),1);
+    gui.begin(v);gui.box(v,0,0,width,height,0x224466);gui.present(v);AssertEq(gui.glass_snapshot_count(v),0);
+    gui.shutdown(v);
+    const f=fs.read_byte_buf(file);AssertEq(f.Len() as int64,54+width*height*4);
+    AssertEq(Pixel(f,width,height,79,30),0x00e040);
+    AssertEq(Pixel(f,width,height,80,30),0x00e040); // clipped rounded corner
+    AssertEq(Pixel(f,width,height,81,31),0x00e040);
+    AssertEq(Pixel(f,width,height,400,30),0xff00ff); // transparent rounded corner preserves later draw
+    AssertEq(Pixel(f,width,height,79,190),0xff0000);
+    const edge=Pixel(f,width,height,159,90);
+    Assert(Red(edge)>0 && Blue(edge)>0); // sampled blur crosses actual red/blue boundary
+    const sampled=Pixel(f,width,height,440,90);
+    Assert(Red(sampled)>220 && Blue(sampled)<25 && Green(sampled)<25); // no recopy of magenta foreground
+    const tinted=Pixel(f,width,height,120,240);const clear=Pixel(f,width,height,440,240);
+    Assert(Green(tinted)>60 && Green(tinted)>Green(clear)+40);
+    Assert(Green(Pixel(f,width,height,120,190))>Green(tinted)); // directional top rim
+    var changed:int64=0;var y:int64=35;
+    while(y<60){var x:int64=102;while(x<218){
+        if(Pixel(f,width,height,x,y)!=Pixel(f,width,height,x+320,y)){changed+=1;}
+        x+=1;}y+=1;
+    }
+    Assert(changed>30); // lens displacement changes samples vs zero-lens material
+    Io.Println("glass-gpu-ok "+tag+" "+ToString(width)+"x"+ToString(height)+" snapshots=1 lens-pixels="+ToString(changed));
+}

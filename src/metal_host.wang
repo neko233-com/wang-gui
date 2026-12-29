@@ -180,11 +180,12 @@ pub class MetalImage {
     }
 }
 
-class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; }
+class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; materialX:int64; materialY:int64; materialW:int64; materialH:int64; corner:int64; lens:int64; }
 
 pub class MetalHost {
     win:ptr; view:ptr; layer:ptr; device:ptr; queue:ptr;
     psoColor:ptr; psoTex:ptr; psoBackdrop:ptr; sampler:ptr; samplerLinear:ptr; offTex:ptr; backdropTex:ptr; vbuf:ptr; font:ptr;
+    backdropCopies:int64;
     submitted:ptr; drawableSubmitted:bool;
     captureManager:ptr;
     width:int64; height:int64; closed:bool; changed:bool;
@@ -200,6 +201,7 @@ pub class MetalHost {
     }
 
     fn set_capture(manager:ptr){self.captureManager=manager;}
+    fn record_backdrop_copy(){self.backdropCopies+=1;}
 
     fn prepare_backdrop()->bool{
         if(Ptr.IsNull(self.psoBackdrop)){
@@ -250,15 +252,15 @@ pub class MetalHost {
         if(start+count!=self.vertCount){self.vertCount=start;return;}
         if(textured){Ptr.CallVoid(m_msg(),tex,m_sel("retain"));}
         const d=new MetalDraw{tex:tex,sampler:sampler,first:start as int32,count:count,textured:textured,backdrop:false,
-            clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH};
+            clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:0,materialY:0,materialW:0,materialH:0,corner:0,lens:0};
         self.draws.Push(d);
     }
 
-    fn push_backdrop(start:int64,count:int32){
+    fn push_backdrop(start:int64,count:int32,x:int64,y:int64,w:int64,h:int64,corner:int64,lens:int64){
         if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
         if(start+count!=self.vertCount){self.vertCount=start;return;}
         const d=new MetalDraw{tex:Ptr.Null(),sampler:self.samplerLinear,first:start as int32,count:count,
-            textured:false,backdrop:true,clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH};
+            textured:false,backdrop:true,clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:x,materialY:y,materialW:w,materialH:h,corner:corner,lens:lens};
         self.draws.Push(d);
     }
 
@@ -288,7 +290,7 @@ pub class MetalHost {
 
     pub fn begin(clearRgb:int64){
         if(!self.valid() || self.closed){return;}
-        self.vertCount=0;
+        self.vertCount=0;self.backdropCopies=0;
         self.release_draws();
         self.clipOn=false;
         self.quad(0,0,self.width,self.height,clearRgb);
@@ -501,7 +503,7 @@ fn m_empty_host(w:int64,h:int64)->MetalHost{
     const draws:List<MetalDraw> = List.New();
     return new MetalHost{win:Ptr.Null(),view:Ptr.Null(),layer:Ptr.Null(),device:Ptr.Null(),queue:Ptr.Null(),
         psoColor:Ptr.Null(),psoTex:Ptr.Null(),psoBackdrop:Ptr.Null(),sampler:Ptr.Null(),samplerLinear:Ptr.Null(),
-        offTex:Ptr.Null(),backdropTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),
+        offTex:Ptr.Null(),backdropTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),backdropCopies:0,
         submitted:Ptr.Null(),drawableSubmitted:false,captureManager:Ptr.Null(),
         width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,ctrl:false,shift:false,
         lbtn:false,rbtn:false,mbtn:false,
@@ -617,18 +619,39 @@ vertex O vbackdrop(uint id [[vertex_id]], constant V* verts [[buffer(0)]], const
   O o; o.pos = float4(p, 0.0, 1.0); o.uv = float2(v.x / vsz[0], v.y / vsz[1]);
   o.tint = float4(v.r, v.g, v.b, v.a); o.radius = v.u; return o;
 }
-fragment float4 fbackdrop(O in [[stage_in]], texture2d<float> source [[texture(0)]], sampler smp [[sampler(0)]]) {
-  float2 step = float2(in.radius / float(source.get_width()), in.radius / float(source.get_height()));
-  float3 sum = source.sample(smp, in.uv).rgb * 4.0;
-  sum += source.sample(smp, in.uv + float2(-step.x, 0.0)).rgb * 2.0;
-  sum += source.sample(smp, in.uv + float2( step.x, 0.0)).rgb * 2.0;
-  sum += source.sample(smp, in.uv + float2(0.0, -step.y)).rgb * 2.0;
-  sum += source.sample(smp, in.uv + float2(0.0,  step.y)).rgb * 2.0;
-  sum += source.sample(smp, in.uv + float2(-step.x, -step.y)).rgb;
-  sum += source.sample(smp, in.uv + float2( step.x, -step.y)).rgb;
-  sum += source.sample(smp, in.uv + float2(-step.x,  step.y)).rgb;
-  sum += source.sample(smp, in.uv + float2( step.x,  step.y)).rgb;
-  return float4(mix(sum / 16.0, in.tint.rgb, clamp(in.tint.a, 0.0, 1.0)), 1.0);
+fragment float4 fbackdrop(O in [[stage_in]], texture2d<float> source [[texture(0)]], sampler smp [[sampler(0)]], constant float* opts [[buffer(0)]]) {
+  float2 size = float2(source.get_width(), source.get_height());
+  float2 uv = in.uv;
+  float rim = 0.0;
+  float topBias = 0.5;
+  if (opts[4] > 0.0) {
+    float2 halfSize = float2(opts[2],opts[3])*0.5;
+    float radius = min(opts[4],min(halfSize.x,halfSize.y));
+    float2 local = in.uv*size-float2(opts[0],opts[1])-halfSize;
+    float2 q = abs(local)-(halfSize-radius);
+    float sd = length(max(q,float2(0.0)))+min(max(q.x,q.y),0.0)-radius;
+    if (sd > 0.0) discard_fragment();
+    float depth = max(0.0,-sd);
+    float2 radial = local/max(length(local),0.001);
+    float bend = 1.0-smoothstep(0.0,min(20.0,radius+4.0),depth);
+    uv += radial*(opts[5]*bend*bend)/size;
+    rim = 1.0-smoothstep(0.0,2.5,depth);
+    topBias = clamp(0.5-radial.y*0.5,0.0,1.0);
+  }
+  float2 step = in.radius/size;
+  float3 sum = source.sample(smp, uv).rgb * 4.0;
+  sum += source.sample(smp, uv + float2(-step.x, 0.0)).rgb * 2.0;
+  sum += source.sample(smp, uv + float2( step.x, 0.0)).rgb * 2.0;
+  sum += source.sample(smp, uv + float2(0.0, -step.y)).rgb * 2.0;
+  sum += source.sample(smp, uv + float2(0.0,  step.y)).rgb * 2.0;
+  sum += source.sample(smp, uv + float2(-step.x, -step.y)).rgb;
+  sum += source.sample(smp, uv + float2( step.x, -step.y)).rgb;
+  sum += source.sample(smp, uv + float2(-step.x,  step.y)).rgb;
+  sum += source.sample(smp, uv + float2( step.x,  step.y)).rgb;
+  float3 result = mix(sum / 16.0, in.tint.rgb, clamp(in.tint.a, 0.0, 1.0));
+  result = mix(result,float3(1.0),rim*(0.12+0.24*topBias));
+  result = mix(result,float3(0.0),rim*0.12*(1.0-topBias));
+  return float4(result,1.0);
 }
 "#;
 }
@@ -894,7 +917,7 @@ fn m_vtx(win:MetalHost,tmp:ptr,x:float64,y:float64,u:float64,v:float64,r:float64
 
 // GPU-only backdrop blur. The current offscreen scene is copied lazily once
 // during end(), then this pane samples that separate immutable snapshot.
-pub fn backdrop_radius(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64)->bool{
+fn backdrop_impl(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64,corner:int64,lens:int64)->bool{
     if(!valid(win) || win.closed || w<=0 || h<=0 || w>8192 || h>8192 ||
         x< -8192 || x>8192 || y< -8192 || y>8192 || rgb<0 || rgb>0xffffff ||
         tintAlpha!=tintAlpha || tintAlpha<0.0 || tintAlpha>1.0 || radius<1 || radius>24 || win.vertCount+6>win.vertCap ||
@@ -912,8 +935,18 @@ pub fn backdrop_radius(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,t
     m_vtx(win,tmp,(x+w) as float64,y as float64,radius as float64,0.0,r,g,b,tintAlpha);
     m_vtx(win,tmp,(x+w) as float64,(y+h) as float64,radius as float64,0.0,r,g,b,tintAlpha);
     Ptr.Free(tmp);
-    win.push_backdrop(start,6);
+    win.push_backdrop(start,6,x,y,w,h,corner,lens);
     return true;
+}
+
+pub fn backdrop_radius(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64)->bool{
+    return backdrop_impl(win,x,y,w,h,rgb,tintAlpha,radius,0,0);
+}
+// Rounded, sampled material. One immutable scene snapshot per frame; all
+// content must be drawn before the first material, never glass-on-glass.
+pub fn glass_material(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,blur:int64,corner:int64,lens:int64)->bool{
+    if(w<4 || h<4 || corner<1 || corner>64 || lens<0 || lens>12 || win.width<1 || win.height<1 || win.width>8192 || win.height>8192 || win.width*win.height>16777216){return false;}
+    return backdrop_impl(win,x,y,w,h,rgb,tintAlpha,blur,corner,lens);
 }
 
 pub fn backdrop(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
@@ -1087,6 +1120,7 @@ fn m_encode(win:MetalHost,target:ptr)->ptr{
     var enc=m_render_encoder(cb,target,2);
     const vsz=Ptr.Alloc(8);
     const ftmp=Ptr.Alloc(8);
+    const material=Ptr.Alloc(24);
     Ptr.StoreI32(vsz,m_f32(ftmp,win.width as float64));
     Ptr.StoreI32(Ptr.Add(vsz,4),m_f32(ftmp,win.height as float64));
     var backdropCopied=false;
@@ -1098,7 +1132,7 @@ fn m_encode(win:MetalHost,target:ptr)->ptr{
             if(d.backdrop && !backdropCopied){
                 Ptr.CallVoid(m_msg(),enc,m_sel("endEncoding"));
                 if(m_copy_backdrop(win,cb)){
-                    backdropCopied=true;
+                    backdropCopied=true;win.record_backdrop_copy();
                     enc=m_render_encoder(cb,target,1);
                 }else{enc=Ptr.Null();}
             }
@@ -1111,6 +1145,13 @@ fn m_encode(win:MetalHost,target:ptr)->ptr{
             if(d.backdrop){
                 Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentTexture:atIndex:"),win.backdropTex,0);
                 Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentSamplerState:atIndex:"),d.sampler,0);
+                Ptr.StoreI32(material,m_f32(ftmp,d.materialX as float64));
+                Ptr.StoreI32(Ptr.Add(material,4),m_f32(ftmp,d.materialY as float64));
+                Ptr.StoreI32(Ptr.Add(material,8),m_f32(ftmp,d.materialW as float64));
+                Ptr.StoreI32(Ptr.Add(material,12),m_f32(ftmp,d.materialH as float64));
+                Ptr.StoreI32(Ptr.Add(material,16),m_f32(ftmp,d.corner as float64));
+                Ptr.StoreI32(Ptr.Add(material,20),m_f32(ftmp,d.lens as float64));
+                Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentBytes:length:atIndex:"),material,24,0);
             }else if(d.textured){
                 Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentTexture:atIndex:"),d.tex,0);
                 Ptr.CallVoid(m_msg(),enc,m_sel("setFragmentSamplerState:atIndex:"),d.sampler,0);
@@ -1121,7 +1162,7 @@ fn m_encode(win:MetalHost,target:ptr)->ptr{
         i+=1;
     }
     if(!Ptr.IsNull(enc)){Ptr.CallVoid(m_msg(),enc,m_sel("endEncoding"));}
-    Ptr.Free(vsz);Ptr.Free(ftmp);
+    Ptr.Free(vsz);Ptr.Free(ftmp);Ptr.Free(material);
     return cb;
 }
 
