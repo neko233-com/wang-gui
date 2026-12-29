@@ -240,3 +240,11 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   VM/native3/3 including tiny real compressed synthetic decode and negative
   digest/CRC/budgets. [Scope](atlas/README.md); real file/own font page/native
   texture atlas and larger incremental pages remain distinct acceptance.
+
+- [ ] Typed sampled material WGDL/v3 [plan](drawlist/MaterialProviderV3.md):
+  one immutable GPU backdrop copy, rounded mask, bounded weighted blur,
+  refraction, tint/rim, explicit reduced transparency and clip/order. Actual
+  isolated M4 Metal64×32 feasibility identity exact, blur RGB diff38,
+  refraction60, 1104 changed interior pixels, outside/corners unchanged,
+  overlapping second pane samples original. Not integrated Wang stock0 v3,
+  no iOS/physical parity claim. Actual typed v2 texture provider first.
