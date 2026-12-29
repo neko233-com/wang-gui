@@ -840,8 +840,8 @@ pub fn png(win:MetalHost,path:string)->MetalImage{
         if(w>0 && h>0 && w<=8192 && h<=8192 && w*h<=16777216){
             const buf=Ptr.Alloc(w*h*4+4);
             const cs=Ptr.CallPtr(m_cg("CGColorSpaceCreateDeviceRGB"));
-            // kCGImageAlphaPremultipliedFirst(2) | kCGBitmapByteOrder32Little(0x4000) = 16386 -> BGRA bytes.
-            const ctx=Ptr.CallPtr(m_cg("CGBitmapContextCreate"),buf,w,h,8,w*4,cs,16386);
+            // CoreGraphics premultiplied-first (2) + 32Little (2 << 12) yields BGRA bytes for MTLPixelFormatBGRA8Unorm.
+            const ctx=Ptr.CallPtr(m_cg("CGBitmapContextCreate"),buf,w,h,8,w*4,cs,8194);
             if(!Ptr.IsNull(ctx)){
                 Ptr.CallVoid(m_cg("CGContextDrawImage"),ctx,0.0,0.0,w as float64,h as float64,src);
                 img=m_upload_texture(win,buf,w,h);

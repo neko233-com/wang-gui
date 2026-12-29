@@ -308,3 +308,7 @@ $w = (Resolve-Path ../wang/target/release/wang.exe).Path
 ```
 
 2026-12-13 Windows x64 / NVIDIA GeForce RTX 5070 Ti，解释器与 native 各通过上述探针的 5 个像素断言、程序及纹理状态还原、浮点转换、错误和释放路径；库套件各 11/11，native 无 unsupported。已有 projective 探针两端仍通过，原生 mesh 示例的近处及 UI 像素仍为 FF50D698、FF9676FF。只验证了本机兼容上下文，不代表其他显卡或平台。
+
+### macOS native PNG color/alpha parity
+
+`tests/NativePngColor.wang` writes three tiny synthetic PNG swatches, then verifies actual rigid-region and projective-triangle framebuffer pixels on both Metal and CGL. The native Metal upload consumes premultiplied BGRA (`kCGImageByteOrder32Little`); CGL consumes straight RGBA and converts partial-alpha pixels once at load. With opaque `(20,173,255)`, half-alpha `(240,30,100,128)` and transparent inputs over `#284664`, both M4 native backends returned `#14adff`, `#8c3264`, `#284664` exactly on both draw routes. Run the native distribution executable from an owned scratch directory using `metal` or `default`; it writes its synthetic PNGs and BMP there. This is scoped macOS texture color/alpha evidence, not full editor renderer parity or a new default.

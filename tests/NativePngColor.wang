@@ -1,0 +1,33 @@
+// Synthetic asymmetric RGBA swatches exercise rigid and triangle native texture paths.
+import "../src/gui.wang" as gui;
+import png;
+import fs;
+import os;
+@Version("1")
+fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{
+    const at=(54+((h-1-y)*w+x)*4) as int32;
+    return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
+}
+fn Near(actual:int64,expected:int64){
+    const r=actual/65536-expected/65536;const g=actual/256%256-expected/256%256;const b=actual%256-expected%256;
+    Assert(r>=-2 && r<=2 && g>=-2 && g<=2 && b>=-2 && b<=2);
+}
+fn Make(path:string,r:int32,g:int32,b:int32,a:int32){
+    const data=Bytes.New(4);data[0]=r;data[1]=g;data[2]=b;data[3]=a;
+    const encoded=png.encode_rgba8(data,0,1,1,4,1024);Assert(encoded.ok);fs.write_byte_buf(path,encoded.data);
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),1);var backend=args.Get(0);Assert(backend=="metal" || backend=="default");if(backend=="default"){backend="";}
+    Make("opaque.png",20,173,255,255);Make("half.png",240,30,100,128);Make("zero.png",255,77,200,0);
+    const v=gui.window_backend("Native PNG color proof",320,180,false,backend);gui.poll(v);const w=v.width;const h=v.height;
+    const opaque=gui.texture_for(v,"opaque.png");const half=gui.texture_for(v,"half.png");const zero=gui.texture_for(v,"zero.png");Assert(opaque.width==1 && half.width==1 && zero.width==1);
+    gui.begin(v);gui.box(v,0,0,w,h,0x284664);
+    gui.regions_begin(v,opaque,true);gui.region(v,opaque,0,0,1,1,10,10,70,70);Assert(gui.projective_triangle(v,opaque,0,0,1,1,10.0,95.0,1.0,0.0,0.0,80.0,95.0,1.0,1.0,0.0,10.0,165.0,1.0,0.0,1.0,0xffffff,255));gui.regions_end(v);
+    gui.regions_begin(v,half,true);gui.region(v,half,0,0,1,1,100,10,70,70);Assert(gui.projective_triangle(v,half,0,0,1,1,100.0,95.0,1.0,0.0,0.0,170.0,95.0,1.0,1.0,0.0,100.0,165.0,1.0,0.0,1.0,0xffffff,255));gui.regions_end(v);
+    gui.regions_begin(v,zero,true);gui.region(v,zero,0,0,1,1,190,10,70,70);Assert(gui.projective_triangle(v,zero,0,0,1,1,190.0,95.0,1.0,0.0,0.0,260.0,95.0,1.0,1.0,0.0,190.0,165.0,1.0,0.0,1.0,0xffffff,255));gui.regions_end(v);
+    v.capture_path="readback.bmp";gui.present(v);const tag=gui.backend(v);Assert(gui.release_texture_for(v,opaque));Assert(gui.release_texture_for(v,half));Assert(gui.release_texture_for(v,zero));gui.shutdown(v);
+    const frame=fs.read_byte_buf("readback.bmp");AssertEq(frame.Len() as int64,54+w*h*4);
+    const a=Pixel(frame,w,h,30,30);const b=Pixel(frame,w,h,120,30);const c=Pixel(frame,w,h,210,30);const d=Pixel(frame,w,h,25,110);const e=Pixel(frame,w,h,115,110);const f=Pixel(frame,w,h,205,110);
+    Io.Println("native-png-color "+tag+" rigid/mesh="+ToString(a)+"/"+ToString(b)+"/"+ToString(c)+"/"+ToString(d)+"/"+ToString(e)+"/"+ToString(f));
+    AssertEq(a,0x14adff);AssertEq(d,0x14adff);Near(b,0x8c3264);Near(e,0x8c3264);AssertEq(c,0x284664);AssertEq(f,0x284664);
+}

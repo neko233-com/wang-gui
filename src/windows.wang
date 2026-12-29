@@ -2190,6 +2190,21 @@ fn mac_png(path:string)->Image{
             const ctx=Ptr.CallPtr(mac_coregraphics("CGBitmapContextCreate"),buf,w,h,8,w*4,cs,1);
             if(!Ptr.IsNull(ctx)){
                 Ptr.CallVoid(mac_coregraphics("CGContextDrawImage"),ctx,0.0,0.0,w as float64,h as float64,src);
+                // CoreGraphics produces premultiplied RGBA. The GL texture contract
+                // is straight RGBA (SRC_ALPHA blending), including projective draws.
+                // Convert only partial alpha, once at texture load, not every frame.
+                var i:int64=0;
+                while(i<w*h){
+                    const pixel=Ptr.Add(buf,i*4);
+                    const a=Ptr.LoadU8(Ptr.Add(pixel,3));
+                    if(a>0 && a<255){
+                        const r=(Ptr.LoadU8(pixel)*255+a/2)/a;
+                        const g=(Ptr.LoadU8(Ptr.Add(pixel,1))*255+a/2)/a;
+                        const b=(Ptr.LoadU8(Ptr.Add(pixel,2))*255+a/2)/a;
+                        Ptr.StoreI32(pixel,r+g*256+b*65536+a*16777216);
+                    }
+                    i+=1;
+                }
                 img=upload(buf,w,h);
                 Ptr.CallVoid(mac_coregraphics("CGContextRelease"),ctx);
             }
