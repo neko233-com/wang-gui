@@ -44,3 +44,20 @@ fn composed_view_uses_only_the_package_entry(){
     Assert(!gui.cache_finish(cache));
     AssertEq(cache.buffers.Get(gui.cache_buffer_index(cache,id)).commands.Get(0).text,"Item …");
 }
+
+// A named package consumer can persist a tree through the public entry type
+// without importing its private implementation module.
+class TreeSession { hierarchy:gui.TreeControl; }
+@Test
+fn persistent_tree_entry_type_keeps_state(){
+    const session=new TreeSession{hierarchy:gui.tree_control()};
+    const t=session.hierarchy.model;
+    Assert(gui.tree_add(t,"root","","Root","bone",true));
+    Assert(gui.tree_add(t,"child","root","Child","slot",false));
+    Assert(gui.tree_select(t,"child"));Assert(gui.tree_prepare(t,""));
+    Assert(gui.tree_row(t,1).selected);
+    Assert(gui.tree_expand(session.hierarchy.model,"root",false));
+    Assert(gui.tree_prepare(session.hierarchy.model,""));
+    AssertEq(gui.tree_count(session.hierarchy.model),1);
+    AssertEq(session.hierarchy.model.selected,"child");
+}

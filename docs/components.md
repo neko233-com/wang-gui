@@ -110,7 +110,7 @@ Verified on Wang 1.0.9/macOS Apple M4: splitter geometry/lifecycle 5/5 and sourc
 
 ## Stable hierarchical tree rows / 层级列表
 
-`TreeRows.wang` separates the application-owned hierarchy, the visible projection, and the viewport. Use stable string IDs (e.g. GUIDs or business IDs), not changing row indexes:
+`TreeRows.wang` separates the application-owned hierarchy, the visible projection, and the viewport. Use stable string IDs (e.g. GUIDs or business IDs), not changing row indexes: For persistent application fields use `gui.TreeControl`, created by `gui.tree_control()`; pass its `.model` to the existing `tree_*` functions. This entry-visible wrapper is additive, and a named package consumer need not import internal submodules.
 
 ```wang
 const t=gui.tree_create();

@@ -381,6 +381,11 @@ pub fn timeline_ticks(a:timeAxis.Axis,minPixels:int64,maxTicks:int64)->timeAxis.
 pub fn timeline_snap(a:timeAxis.Axis,unit:int64,spacing:int64)->int64{return timeAxis.snap(a,unit,spacing);}
 
 // Stable tree rows: build/project independently of GPU or native windows.
+// Entry-visible owner for persistent application/session fields. Existing
+// tree_* functions still accept the model, so local and packaged code share
+// the same implementation without exposing a package submodule import.
+pub class TreeControl { model:tree.Tree; }
+pub fn tree_control()->TreeControl{return new TreeControl{model:tree.create()};}
 pub fn tree_create()->tree.Tree{return tree.create();}
 pub fn tree_reset(t:tree.Tree,keepState:bool){tree.reset(t,keepState);}
 pub fn tree_add(t:tree.Tree,id:string,parentId:string,label:string,icon:string,expandedDefault:bool)->bool{return tree.add(t,id,parentId,label,icon,expandedDefault);}
