@@ -1,6 +1,6 @@
 # Wang GUI agent inspector (opt-in Dev entry)
 
-This independent Wang subpackage has no dependency on ordinary `gui` and is not imported by it. Add `gui_dev = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "dev" } }` to an app's declared dependencies and explicitly install/pin its reviewed commit. Only a separate Dev entrypoint may `import gui_dev;` the normal Release entry must not import it or launch an inspector. It can share application drawing and action code, not inspector transport. Use the same compiler/source/lock in paired package tests.
+This independent Wang subpackage has no dependency on ordinary `gui` and is not imported by it. Add `gui_dev = { git_package = { origin = "https://github.com/neko233-com/wang-gui", tag = "v0.7.0", subdir = "dev" } }` to an app's declared dependencies and explicitly install/pin its reviewed commit. Only a separate Dev entrypoint may `import gui_dev;` the normal Release entry must not import it or launch an inspector. It can share application drawing and action code, not inspector transport. Use the same compiler/source/lock in paired package tests.
 
 ## Session and action API
 

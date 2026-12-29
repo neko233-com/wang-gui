@@ -23,13 +23,20 @@ fn Draw(v:gui.Ui,horizontal:gui.SplitterControl,vertical:gui.SplitterControl){
     gui.origin(v,0,0);
     AssertEq(v.hits.Len(),2);
 }
-fn Down(v:gui.Ui,id:string,x:int64,y:int64){v.key=513;v.target=id;v.host.x=x;v.host.y=y;}
+class Probe {
+    view:gui.Ui;
+    fn Down(id:string,x:int64,y:int64){
+        const v=self.view;
+        v.key=513;v.target=id;v.host.x=x;v.host.y=y;
+    }
+}
 fn main(){
     const args=os.args();AssertEq(args.Len(),2);
     const backend=args.Get(0);const file=args.Get(1);
     Assert(backend=="metal" || backend=="d3d12" || backend=="default");
     var requested=backend;if(backend=="default"){requested="";}
-    const v=gui.window_backend("Wang GUI split probe",640,240,false,requested);
+    const probe=new Probe{view:gui.window_backend("Wang GUI split probe",640,240,false,requested)};
+    const v=probe.view;
     gui.poll(v);const focused=WaitFocus(v);Assert(v.width>=540 && v.height>=160);
     if(backend!="default"){AssertEq(gui.backend(v),backend);}
     const h=gui.splitter_create(false,300,100,50,60,6);
@@ -43,12 +50,12 @@ fn main(){
     gui.present(v);
     var mode="native-focus-unavailable-fail-closed";
     if(focused){
-        Down(v,"split-x",109,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        probe.Down("split-x",109,20);Assert(!gui.splitter_begin(v,h,"split-x"));
         gui.hit(v,"overlay",110,10,6,100);
-        Down(v,"split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        probe.Down("split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
         // Remove only the synthetic overlay, keeping the registered split hit.
         v.hits.Remove(v.hits.Len()-1);
-        Down(v,"split-x",112,20);Assert(gui.splitter_begin(v,h,"split-x"));
+        probe.Down("split-x",112,20);Assert(gui.splitter_begin(v,h,"split-x"));
         Assert(gui.has_capture(v));Assert(gui.splitter_dragging(h));
         v.key=512;v.host.x=190;AssertEq(gui.splitter_update(v,h),"moving");AssertEq(gui.splitter_first(h),178);
         v.host.x=999;AssertEq(gui.splitter_update(v,h),"moving");AssertEq(gui.splitter_first(h),234);
@@ -57,14 +64,14 @@ fn main(){
         gui.release_pointer(v);v.key=514;v.host.x=132;
         AssertEq(gui.splitter_update(v,h),"released");AssertEq(gui.splitter_first(h),120);
         Assert(!gui.has_capture(v) && !gui.splitter_dragging(h));
-        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        probe.Down("split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
         v.key=512;v.host.y=100;AssertEq(gui.splitter_update(v,a),"moving");AssertEq(gui.splitter_first(a),78);
         v.key=27;AssertEq(gui.splitter_update(v,a),"cancelled");AssertEq(gui.splitter_first(a),60);
         Assert(!gui.has_capture(v));
-        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        probe.Down("split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
         v.key=512;v.host.y=100;AssertEq(gui.splitter_update(v,a),"moving");
         gui.release_pointer(v);v.key=0;AssertEq(gui.splitter_update(v,a),"cancelled");AssertEq(gui.splitter_first(a),60);
-        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        probe.Down("split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
         v.key=512;v.host.y=105;AssertEq(gui.splitter_update(v,a),"moving");AssertEq(gui.splitter_first(a),83);
         // A real second native window becomes key. Even on a host with a manual
         // capture flag, loss of actual focus rolls back the previous pane size.
@@ -80,7 +87,7 @@ fn main(){
     }else{
         // Non-interactive runners do not own foreground/key focus. Verify the
         // real focus gate refuses a synthetic matching click; don't bypass it.
-        Down(v,"split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        probe.Down("split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
         Assert(!gui.splitter_dragging(h) && !gui.has_capture(v));
         Assert(gui.splitter_set(h,120));
     }

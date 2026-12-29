@@ -35,6 +35,41 @@ class Browser {
         if(self.compact){libraryPane.max=width;}
         Assert(tracks.layout(self.axis,20,width-40));
     }
+
+    fn SelectSignal(id:int64){
+        self.selected=Math.Imax(0,Math.Imin(id,self.signals.count-1));
+        gui.reveal(self.library,0,rows.top(self.signals,self.selected),1,ROW);
+        vp.seek(self.inspector,0,0);
+    }
+
+    fn SelectBand(index:int64,reveal:bool){
+        self.band=Math.Imax(0,Math.Imin(index,7));
+        if(reveal){
+            gui.reveal(self.inspector,0,BANDS+self.band*BAND,1,BAND);
+            if(self.band==0){vp.seek(self.inspector,0,0);}
+        }
+    }
+
+    // Cache the signal-specific path components across width changes.
+    fn PathLabel(w:int64)->string{
+        const f=self.path;
+        if(self.pathId!=self.selected){
+            flow.clear(f);
+            Assert(flow.append(f,"wavebank://",100));
+            Assert(flow.append(f,"archive/",73));
+            Assert(flow.append(f,"generated/",96));
+            Assert(flow.append(f,"reference/",90));
+            Assert(flow.append(f,"envelopes/",92));
+            Assert(flow.append(f,"analysis/",76));
+            Assert(flow.append(f,"collection/",92));
+            Assert(flow.append(f,"group-"+ToString(self.selected/1000)+"/",100));
+            Assert(flow.append(f,"signals/",72));
+            Assert(flow.append(f,"WB-"+number(self.selected)+".env",137));
+            self.pathId=self.selected;
+        }
+        Assert(flow.layout(f,w,1,"none","middle",20));
+        return flow.line_text(f,0);
+    }
 }
 
 fn browser()->Browser{
@@ -135,28 +170,6 @@ fn draw_library(v:gui.Ui,b:Browser,h:int64){
     if(s.barY){gui.hit(v,"library rail",x+w-10,TOP,10,h);}
 }
 
-// These ASCII path components use conservative pixel budgets for the demo
-// font. A shaping host can supply individual glyph clusters and advances.
-fn path_label(b:Browser,w:int64)->string{
-    const f=b.path;
-    if(b.pathId!=b.selected){
-        flow.clear(f);
-        Assert(flow.append(f,"wavebank://",100));
-        Assert(flow.append(f,"archive/",73));
-        Assert(flow.append(f,"generated/",96));
-        Assert(flow.append(f,"reference/",90));
-        Assert(flow.append(f,"envelopes/",92));
-        Assert(flow.append(f,"analysis/",76));
-        Assert(flow.append(f,"collection/",92));
-        Assert(flow.append(f,"group-"+ToString(b.selected/1000)+"/",100));
-        Assert(flow.append(f,"signals/",72));
-        Assert(flow.append(f,"WB-"+number(b.selected)+".env",137));
-        b.pathId=b.selected;
-    }
-    Assert(flow.layout(f,w,1,"none","middle",20));
-    return flow.line_text(f,0);
-}
-
 fn draw_chart(v:gui.Ui,b:Browser,x:int64,w:int64){
     gui.box(v,x,78,w,176,BG);
     var i:int64=0;
@@ -226,7 +239,7 @@ fn draw_inspector(v:gui.Ui,b:Browser,h:int64){
     gui.hit(v,"detail",x,TOP,w,h);
     Assert(gui.push_view(v,s,x,TOP,w,h,w,BANDS+8*BAND+18,"hidden","auto"));
     gui.label(v,24,12,w-48,title(b.selected)+"    /    WB "+number(b.selected),INK,PANEL);
-    gui.label(v,24,38,w-48,path_label(b,w-48),MUTED,PANEL);
+    gui.label(v,24,38,w-48,b.PathLabel(w-48),MUTED,PANEL);
     draw_chart(v,b,24,w-48);
     draw_bands(v,b,24,w-48);
     Assert(gui.pop_view(v));
@@ -272,11 +285,6 @@ fn paint(v:gui.Ui,b:Browser){
     gui.label(v,20,v.height-35,v.width-40,hint,MUTED,BG);
 }
 
-fn select_signal(b:Browser,id:int64){
-    b.selected=Math.Imax(0,Math.Imin(id,b.signals.count-1));
-    gui.reveal(b.library,0,rows.top(b.signals,b.selected),1,ROW);
-    vp.seek(b.inspector,0,0);
-}
 fn key(b:Browser,action:string){
     if(action=="switch"){events.tab(b.input,false);return;}
     const listing=b.input.focused==1;
@@ -291,12 +299,8 @@ fn key(b:Browser,action:string){
     if(action=="previous"){index-=1;}
     if(action=="page up"){index-=page;}
     if(action=="page down"){index+=page;}
-    if(listing){select_signal(b,index);}
-    else{
-        b.band=Math.Imax(0,Math.Imin(index,end));
-        gui.reveal(b.inspector,0,BANDS+b.band*BAND,1,BAND);
-        if(b.band==0){vp.seek(b.inspector,0,0);}
-    }
+    if(listing){b.SelectSignal(index);}
+    else{b.SelectBand(index,true);}
 }
 fn pointer(v:gui.Ui,b:Browser){
     const t=v.target;
@@ -311,14 +315,14 @@ fn pointer(v:gui.Ui,b:Browser){
     if(listing){events.focus(b.input,1);}else{events.focus(b.input,2);}
     if(t=="signal"){
         const id=rows.at(b.signals,y+b.library.y);
-        if(id>=0){select_signal(b,id);}
+        if(id>=0){b.SelectSignal(id);}
         if(b.compact){events.focus(b.input,2);}
     }
     if(t=="chart"){
         const local=v.host.x-b.axis.items.Get(b.right).pos-24;
-        b.band=((local+1)*8-1)/(b.axis.items.Get(b.right).size-48);
+        b.SelectBand(((local+1)*8-1)/(b.axis.items.Get(b.right).size-48),false);
     }
-    if(t=="interval"){b.band=(y+b.inspector.y-BANDS)/BAND;}
+    if(t=="interval"){b.SelectBand((y+b.inspector.y-BANDS)/BAND,false);}
     if(t=="library rail"){vp.drag(b.library,true,y-b.library.thumbH/2);}
     if(t=="inspector rail"){vp.drag(b.inspector,true,y-b.inspector.thumbH/2);}
 }

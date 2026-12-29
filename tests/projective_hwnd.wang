@@ -23,7 +23,9 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,4,4,0,32993,5121,p);
     Ptr.Free(p);
-    const img=new gpu.Image{id:id,w:4,h:4,owner:gpu.context()};
+    const img=gpu.empty();
+    img.id=id;img.w=4;img.h=4;img.owner=gpu.context();
+    Assert(!Ptr.IsNull(img.owner));
     return new gui.Texture{image:img,width:4,height:4};
 }
 fn swatch(v:gui.Ui,t:gui.Texture,x:float64,w:float64,s:int64,rgb:int64,alpha:int64)->bool{

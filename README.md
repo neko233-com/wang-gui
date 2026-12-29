@@ -1,37 +1,43 @@
 # wang-gui
 
-原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/metal_host.wang`（macOS，不经 OpenGL），其余源码与控件不直接调用系统库。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
+原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/metal_host.wang`（macOS，不经 OpenGL）。Windows x64 也可显式选择 `src/dx12_host.wang` 的 Direct3D 12 后端。控件通过宿主接口绘制。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
 
 [Agent skill / Agent 开发指南](.agents/skills/wang-gui/SKILL.md)
 
 ## 使用
 
-当前 `main` 使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。用 PowerShell 7 在仓库根目录执行下文命令。[`scripts/resolve-wang.ps1`](scripts/resolve-wang.ps1) 默认从 PATH 选择用户全局安装的最新 Wang，并通过 `wang refactor migrate-syntax --help` 检查语法支持。可通过 `-WangExe` 参数或 `WANG_EXE` 环境变量指定编译器文件路径，参数优先，指定无效时终止。
+`v0.7.0` 使用 Wang 1.0.10 的 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。用 PowerShell 7 在仓库根目录执行下文命令。[`scripts/resolve-wang.ps1`](scripts/resolve-wang.ps1) 默认从 PATH 选择用户全局安装的最新 Wang，并通过 `wang refactor migrate-syntax --help` 检查语法支持。可通过 `-WangExe` 参数或 `WANG_EXE` 环境变量指定编译器文件路径，参数优先，指定无效时终止。
 
-使用当前 Wang 的应用在 `wang.toml` 中声明 `main`，通过 `wang.lock` 固定审核过的提交。首次安装或升级时运行 `wang get --update .`，核对并验证后将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。历史标签 `v0.6.0` 保持不变，需配套旧版编译器。
+在 `wang.toml` 中指定稳定发布标签，通过 `wang.lock` 固定标签指向的完整提交。首次安装或升级时运行 `wang get --update .`，核对并验证后将清单与锁文件一起提交。缓存就绪后使用 `wang get .`。历史标签 `v0.6.0` 保持不变，需配套旧版编译器。
 
 ```toml
 [dependencies]
-gui = { git = "https://github.com/neko233-com/wang-gui", branch = "main" }
+gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.7.0" }
 ```
 
-### Sampled GPU glass / GPU 采样玻璃（main）
+### v0.7.0 升级
+
+从旧版迁移时，先升级编译器和依赖。用 `wang refactor migrate-syntax <文件.wang>` 查看只读预览，再审核源码和字符串反射键。不可变绑定写成 `const`，可变绑定写成 `var`，注解的每段使用 PascalCase。若需回滚，同时恢复原编译器、工程清单、依赖锁和对应源码。
+
+新增的虚拟网格、资产多选、重命名检查和拖放沿用稳定 GUID。拖放只产生待处理结果，由应用复核后执行实际修改。Dev 检查器需要单独声明 `gui_dev`，普通 `import gui;` 不启动检查器。源码测试按包内真实 Wang 文件检查控件依赖，继续拒绝路径越界、控件直接调用平台绑定和外部桥接。
+
+### Sampled GPU glass / GPU 采样玻璃（v0.7.0）
 
 `glass_material` samples an immutable drawn GPU scene once per frame and applies bounded blur, a rounded mask, radial edge displacement and a directional rim. Actual M4 Metal **and CGL** verified 640×320, four panes / one copy / 647 lens-difference pixels on both; explicit solid fallback required on unsupported DX12 or reduced-transparency preference. [Material order, bounds and evidence](docs/components.md#gpu-glass-material). Independent custom material, not an Apple system API. `label_mask_sized` adds transparent cached glyph drawing over glass; local `alpha_box` scrims preserve readability without another snapshot. Actual Metal/CGL mask proof over light/dark/glass, DX12 uses explicit text fallback.
 
-### Compact editor controls / 紧凑编辑器控件（main）
+### Compact editor controls / 紧凑编辑器控件（v0.7.0）
 
 `label_sized`, `button_sized` and `draw_icon` compose dense tree rows, tabs and timeline toolbars without a new native backend or image assets. Existing controls keep their original sizes. Synthetic native Metal and CGL GPU readback (640×240, Apple M4) passed, plus focused VM/native 8/8 each. See [compact controls and limits](docs/components.md#compact-controls). Scoped main increment; no Windows/Linux rerun or full release sign-off.
 
-### Timeline axis / 时间轴（main）
+### Timeline axis / 时间轴（v0.7.0）
 
 `timeline_axis`, `timeline_view`, `timeline_pixel`, `timeline_unit`, `timeline_zoom`, `timeline_pan`, `timeline_ticks`, `timeline_snap`, and `timeline_ruler` provide bounded integer timeline geometry and a themed, clipped native ruler. Scoped geometry/source tests 6/6 per VM/native lane and actual Metal/CGL pixel readback on Apple M4. See [timeline axis](docs/components.md#timeline-axis). Application-owned animation events and keyframes are unchanged.
 
-### Captured splitter / 分隔条（main）
+### Captured splitter / 分隔条（v0.7.0）
 
 Reusable bounded horizontal/vertical splitter geometry, exact hit/resize cursor, native focus gate, release-coordinate commit and rollback on focus/capture loss. Scoped VM/native 7/7 per lane; actual M4 Metal/CGL separator pixel readback and unfocused refusal passed. Focused physical drag remains unverified. [Splitter API and limits](docs/components.md#splitter-control).
 
-### Stable tree rows / 层级虚拟列表（main）
+### Stable tree rows / 层级虚拟列表（v0.7.0）
 
 `tree_*` provides stable-ID hierarchy projection, expansion/filter ancestor paths, selection/rebuild preservation, visible-row navigation and clipped native row rendering. Synthetic 1001-node model rendered only **4** rows and **5** clipped hits; actual Metal/CGL BMP pixel proof, focused VM/native 7/7 each. [Tree API and bounds](docs/components.md#tree-rows). Large collections should be paged above the explicit per-tree cap.
 
@@ -75,8 +81,8 @@ foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
 - `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
 - `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
 - `search / filter / scroll / select_index / list`：过滤后只保存原列表索引。活跃选择和键盘焦点分离。筛选或滚动不改变已选索引，重新排序数据后由调用者按业务 ID 映射回来。`list` 每次只构建一个搜索区域与可见行。
-- 平台 ABI 边界：`src/windows.wang`（Windows Win32 / WGL / GDI / GDI+，macOS AppKit / NSOpenGLView / CoreText / CoreGraphics，Linux X11 / GLX / Xft / fontconfig / gdk-pixbuf）与 `src/metal_host.wang`（macOS 原生 Metal：MTLDevice / MSL 运行期编译 / 管线状态 / Shared 纹理与裁剪 / CoreText 字形纹理 / CAMetalLayer `presentDrawable`）。仅字形栅格化和 PNG 解码走系统库；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX/BGRA BMP，调用者指定可信路径。
-- `windows.wang` 宿主使用 OpenGL 兼容上下文，`metal_host.wang` 使用原生 Metal（`supports_glsl()` 恒为 `false`，不提供 `mesh_shader` GLSL 入口、不静默回退 OpenGL/软件）；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
+- 平台 ABI 边界：`src/windows.wang`（Windows Win32 / WGL / GDI / GDI+，macOS AppKit / NSOpenGLView / CoreText / CoreGraphics，Linux X11 / GLX / Xft / fontconfig / gdk-pixbuf）、`src/dx12_host.wang`（Windows x64 Direct3D 12 / DXGI / D3DCompiler）与 `src/metal_host.wang`（macOS 原生 Metal：MTLDevice / MSL 运行期编译 / 管线状态 / Shared 纹理与裁剪 / CoreText 字形纹理 / CAMetalLayer `presentDrawable`）。仅字形栅格化和 PNG 解码走系统库；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX/BGRA BMP，调用者指定可信路径。
+- `windows.wang` 宿主使用 OpenGL 兼容上下文。显式的 `d3d12` 由 `dx12_host.wang` 提供，`metal_host.wang` 使用原生 Metal（`supports_glsl()` 恒为 `false`，不提供 `mesh_shader` GLSL 入口、不静默回退 OpenGL/软件）；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
 
 ## 组合视图
 
@@ -317,7 +323,7 @@ $w = & ./scripts/resolve-wang.ps1
 
 Independent [`dev/`](dev/README.md) is a separately declared `wang-gui-dev` Git subpackage, deliberately absent from normal GUI imports. It provides bounded loopback inspect/action/capture/close with exact instance token, revision/fingerprint, per-ID ordinal and clipped/topmost rectangle validation. Apps supply actual visible hits, draw/action handlers, app-selected context and fixed capture path. Separate packaged Dev and Release entries are required; no arbitrary eval or public listener. Actual two-instance M4 packaged native external-client protocol fixture passed; normal GUI use requires no inspector import.
 
-The docking forest now routes recycling, removal, arrangement, probing and transactional restore through owner `Tree` methods and generation-bearing IDs rather than writable borrowed nodes. Standalone `src/dock.wang` strict ownership passes; all nine scoped docking tests pass in VM and native, including deep iterative nesting, stale slots and malformed snapshot rollback. Actual CGL docking example 1360×840 framebuffer readback passed on M4. At that stage full GUI diagnostics fell from 342 to 277. The subsequent UI owner pass moves view/input/frame/texture/shader, search, dock drag, and splitter mutations onto their owner receivers without changing the free API. That stage reduced remaining diagnostics to 187 inherited host writes. Final host refactor routes platform event/resource/GL mutations through owning Host/Image/Program methods; current full `wang check src/gui.wang` passes strict ownership with zero diagnostics (16 modules, 1065 functions, 57 structs). Affected search/resize/hover/splitter/dock VM/native each passed 23/23; actual Metal/CGL compact controls, splitters (unfocused fail-closed) and PNG rigid/mesh readback pass. Physical focus/drag still is not claimed. Integrated full GUI acceptance: 85/85 VM and 85/85 native across 22 test files, zero unsupported; actual M4 Metal/CGL compact, splitter, glass, transparent masks and PNG opaque/alpha probes pass, native Metal widgets 1920×953 and CGL shader compile/link/uniform draw/release pass. Linux x64 static Kiri portable headless contract passes; Windows x64 actual native headless contract and DX12 offscreen scene/depth/clip/GDI font lifecycle pass on source commit 732e2d3; Windows visible WGL/DX12 display/input and Linux GLX actual display remain pending. See [PLAN.md](PLAN.md).
+The docking forest now routes recycling, removal, arrangement, probing and transactional restore through owner `Tree` methods and generation-bearing IDs rather than writable borrowed nodes. Standalone `src/dock.wang` strict ownership passes; all nine scoped docking tests pass in VM and native, including deep iterative nesting, stale slots and malformed snapshot rollback. Actual CGL docking example 1360×840 framebuffer readback passed on M4. At that stage full GUI diagnostics fell from 342 to 277. The subsequent UI owner pass moves view/input/frame/texture/shader, search, dock drag, and splitter mutations onto their owner receivers without changing the free API. That stage reduced remaining diagnostics to 187 inherited host writes. Final host refactor routes platform event/resource/GL mutations through owning Host/Image/Program methods; that revision passed `wang check src/gui.wang --ownership` with zero diagnostics (16 modules, 1065 functions, 57 structs). Affected search/resize/hover/splitter/dock VM/native each passed 23/23; actual Metal/CGL compact controls, splitters (unfocused fail-closed) and PNG rigid/mesh readback pass. Physical focus/drag still is not claimed. The earlier integration run passed 85/85 VM and 85/85 native across 22 test files, zero unsupported; actual M4 Metal/CGL compact, splitter, glass, transparent masks and PNG opaque/alpha probes pass, native Metal widgets 1920×953 and CGL shader compile/link/uniform draw/release pass. Linux x64 static Kiri portable headless contract passes; Windows x64 actual native headless contract and DX12 offscreen scene/depth/clip/GDI font lifecycle pass on source commit 732e2d3; Windows visible WGL/DX12 display/input and Linux GLX actual display remain pending. See [PLAN.md](PLAN.md).
 
 ### Explicit native offscreen GUI
 

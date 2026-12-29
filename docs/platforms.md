@@ -4,24 +4,31 @@
 
 `projective_region` 和 `projective_triangle` 必须逐个传递 0 至 255 的颜色分量。Apple M4 上，修复前白色贴图的白色调制读回 `#FF0000`，三角形 `#247AC9` 读回 `#240000`。修复后分别读回 `#FFFFFF`、`#247AC9`，半透明青色叠黑为 `#008080`，同批普通贴图仍为白色。Windows 和 Linux 尚未复验此项。
 
-在本库根目录和相邻 BlackEngine 开发环境执行。测试自建白纹理和独立窗口，保存 `build/tint/colors.png`。
+在本库根目录用 PowerShell 7 执行。探针创建白纹理和独立窗口，以默认 OpenGL 宿主渲染并保存 `build/tint/colors.png`。
 
 ```powershell
-. ../BlackEngine/scripts/guard.ps1
 $w = & ./scripts/resolve-wang.ps1
-Invoke-BeProcess $w @('build-bin','tests/ProjectiveTint.wang','--backend','native','--no-plugins','-o','build/tint') 100
+& $w build-bin tests/ProjectiveTint.wang --backend native --no-plugins -o build/tint
+if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint build failed' }
 $name = if ($IsWindows) { 'wang-gui.exe' } else { 'wang-gui' }
-Invoke-BeProcess (Resolve-Path (Join-Path 'build/tint' $name)).Path @() 30
+& (Join-Path './build/tint' $name)
+if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint readback failed' }
 ```
 
 ## 宿主实现
 
 兼容 GUI 入口通过 `src/windows.wang` 访问系统服务。Metal 和 D3D12 的独立宿主分别在 `src/metal_host.wang` 与 `src/dx12_host.wang`。`tests/source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
 
+`gui.window(title,w,h)` 默认使用 WGL、CGL 或 GLX。要显式选择原生后端，Windows x64 使用 `gui.window_backend(title,w,h,false,"d3d12")`，macOS arm64 使用 `gui.window_backend(title,w,h,false,"metal")`。传入空字符串选择默认后端。无法使用所选后端时调用失败。用 `gui.backend(view)` 读取实际后端。
+
+下表汇总各宿主已有的验证记录。各项证据适用于当时测试的版本与设备，未覆盖 v0.7.0 的全部平台和物理输入。
+
 | 平台 | 状态 | 系统库 | 说明 |
 | --- | --- | --- | --- |
-| Windows x64 | 已实测 | Win32、WGL、GDI、GDI+、DWM | 原宿主，OpenGL 兼容上下文；字形用 GDI 栅格化，PNG 用 GDI+。 |
+| Windows x64 | 已实测 | Win32、WGL、GDI、GDI+、DWM | OpenGL 兼容上下文，字形用 GDI 栅格化，PNG 用 GDI+。 |
+| Windows x64 | 已实测 | D3D12、DXGI、D3DCompiler_47、Win32、GDI、GDI+ | 原生 Direct3D 12 窗口与离屏绘制。下文列出窗口探针范围。 |
 | macOS arm64 | 已实测 | AppKit、OpenGL.framework、CoreText、CoreGraphics、libobjc、libSystem | AppKit 窗口 + `NSOpenGLView` legacy profile；文字用 CoreText 栅格化后合成为 RGBA 上传；PNG 用 CoreGraphics 解码；鼠标/键盘/剪贴板/回读均已接入。只验证 arm64。 |
+| macOS arm64 | 已实测 | Metal、QuartzCore、AppKit、CoreText、CoreGraphics | 原生 Metal 窗口与离屏绘制，通过 CAMetalLayer 提交。 |
 | Linux x86_64 | Xvfb + llvmpipe 实测，未真实 GPU 实测 | libX11、libGL（GLX）、libXft、libfontconfig、libgdk_pixbuf、libgobject、libglib、libc | 每窗口独立 X11 Display + GLX 上下文；Xft + fontconfig 字形；gdk-pixbuf 解码 PNG；X11 键鼠与指针抓取；剪贴板暂用 X11 cut buffer，未接入 CLIPBOARD/IME。arm64 未验证。 |
 
 ## macOS 验证记录（2026-12-19）
@@ -69,10 +76,10 @@ Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bri
 ## Native DX12 host (`src/dx12_host.wang`, Windows x64)
 
 Pure Wang Direct3D 12 backend (`import os;` + `Ptr` FFI + GDI text rasterization only; zero C/Rust/`extern` bridge, no OpenGL or software rendering fallback).
-- API: `Dx12Host` / `Dx12Image` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label`, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize, `close`, `dispose_image`). `supports_glsl()` returns `false` (`supports_dxil()` capability marker for native pipeline).
+- API: `Dx12Host` / `Dx12Image` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label`, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize, `close`, `dispose_image`). `supports_glsl()` returns `false`. The host compiles its own shaders using `D3DCompile`.
 - Render path: root-signature 32-bit constants (`b0`, 16 DWORDs) + pixel-shader SRV descriptor table (`t0`) in a shader-visible `CBV_SRV_UAV` heap; separate solid / triangle / textured `D3D12_PIPELINE_STATE` objects (`D3D12_FILL_MODE_SOLID`, `CULL_MODE_NONE`, alpha blend); renders to an offscreen `B8G8R8A8_UNORM` texture and blits to the swap-chain back buffers (`FLIP_DISCARD`) with fence sync, or directly offscreen.
 - Lifetime safety: textures referenced by in-flight draw batches are `IUnknown::AddRef`-pinned into `refsToRelease` and released only after `end()` has waited on the submission fence (and at `begin`/`close`), so disposing or reusing images right after drawing never causes GPU use-after-free or TDR (`DEVICE_HUNG`).
-- Verified on Windows x64 (NVIDIA RTX GPU via D3D12 hardware adapter) with Wang compiler containing the MSVC `HOSTED_C_OPTIONS` / git config fixes, across all three execution modes:
+- Previous Windows x64 verification (NVIDIA RTX GPU via D3D12 hardware adapter) with Wang compiler containing the MSVC `HOSTED_C_OPTIONS` / git config fixes, across all three execution modes:
   - Pure AOT (`wang build-bin tests/dx12_window_probe.wang --no-plugins`): exit 0, `DX12_WINDOW_PROBE_OK`.
   - Hybrid AOT (`wang build-bin tests/dx12_window_probe.wang` with plugins): exit 0, `DX12_WINDOW_PROBE_OK`.
   - Interpreter (`wang run tests/dx12_window_probe.wang`): exit 0, `DX12_WINDOW_PROBE_OK`.

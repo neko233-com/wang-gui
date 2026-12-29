@@ -45,6 +45,32 @@ fn system_library(call: string) -> bool {
     || call.StartsWith("\"libgdk_pixbuf-2.0.so.0\",") || call.StartsWith("\"libgobject-2.0.so.0\",") || call.StartsWith("\"libglib-2.0.so.0\",");
 }
 
+// Pure control modules share a directory with the public entry. Resolve
+// actual imports in the package without tying the check to widget names.
+fn local_control(path: string, line: string) -> bool {
+    const parts = line.Split("\"");
+    if (parts.Len() != 3 || parts.Get(0) != "import ") {return false;}
+    const file = parts.Get(1);
+    if (!file.EndsWith(".wang") || file.Len() <= 5 || native_gpu_host(file) || file == "gui.wang") {return false;}
+    if (path == file || native_gpu_host(path) || path == "windows.wang" || path == "native.wang") {return false;}
+    if (path != "gui.wang" && (file == "windows.wang" || file == "native.wang")) {return false;}
+    const stem = file.Substr(0, file.Len() - 5);
+    const suffix = parts.Get(2);
+    if (!suffix.StartsWith(" as ") || !suffix.EndsWith(";") || suffix.Len() <= 5) {return false;}
+    const alias = suffix.Substr(4, suffix.Len() - 5);
+    for name in [stem, alias] {
+        const bytes = name.AsBytes();
+        for i in 0..bytes.Len() {
+            const ch = bytes[i as int32];
+            if (!((ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95 ||
+                  (i > 0 && ch >= 48 && ch <= 57))) {return false;}
+        }
+    }
+    const info = Sys.FsStat("src/" + file, false);
+    return Json.AsBool(Json.Get(info, "ok")) && Json.AsBool(Json.Get(info, "value.is_file")) &&
+        !Json.AsBool(Json.Get(info, "value.is_symlink"));
+}
+
 fn wang_source(path: string, text: string) -> bool {
     if (!path.EndsWith(".wang")) {
         return false;
@@ -67,19 +93,12 @@ fn wang_source(path: string, text: string) -> bool {
                 i += 1;
                 continue;
             }
-            if (path != "gui.wang") {return false;}
-            if (line != "import \"windows.wang\" as gpu;" &&
-                line != "import \"viewport.wang\" as vp;" &&
-                line != "import \"events.wang\" as ev;" &&
-                line != "import \"tracks.wang\" as tr;" &&
-                line != "import \"text_flow.wang\" as tf;" &&
-                line != "import \"virtual_list.wang\" as vl;" &&
-                line != "import \"dock.wang\" as dk;" &&
-                line != "import \"retained.wang\" as rt;" &&
-                line != "import \"native.wang\" as nat;" &&
-                line != "import \"TimelineAxis.wang\" as timeAxis;" &&
-                line != "import \"Splitter.wang\" as split;" &&
-                line != "import \"TreeRows.wang\" as tree;") {return false;}
+            // AssetBrowser uses the standard library's read-only GUID index.
+            if (path == "AssetBrowser.wang" && line == "import fs;") {
+                i += 1;
+                continue;
+            }
+            if (!local_control(path, line)) {return false;}
         }
         if (line.StartsWith("extern ") || line.StartsWith("pub extern ")) {
             return false;
@@ -120,6 +139,27 @@ fn library_is_wang_only() {
         }
         i += 1;
     }
+}
+
+@Test
+fn accepts_local_controls_without_bypassing_the_host() {
+    Assert(wang_source("gui.wang", "import \"VirtualGrid.wang\" as grid;"));
+    Assert(wang_source("gui.wang", "import \"AssetSelection.wang\" as selectRows;"));
+    Assert(wang_source("gui.wang", "import \"AssetBrowser.wang\" as browser;"));
+    Assert(wang_source("AssetBrowser.wang", "import fs;"));
+    Assert(wang_source("AssetDrag.wang", "import \"AssetBrowser.wang\" as assets;"));
+    Assert(wang_source("AssetDrag.wang", "import \"events.wang\" as ev;"));
+    Assert(!wang_source("events.wang", "import \"native.wang\" as gpu;"));
+    Assert(!wang_source("events.wang", "import \"windows.wang\" as gpu;"));
+    Assert(!wang_source("events.wang", "import \"events.wang\" as self;"));
+    Assert(!wang_source("events.wang", "import fs;"));
+    Assert(!wang_source("gui.wang", "import fs;"));
+    Assert(!wang_source("gui.wang", "import \"dx12_host.wang\" as bypass;"));
+    Assert(!wang_source("gui.wang", "import \"metal_host.wang\" as gpu;"));
+    Assert(!wang_source("gui.wang", "import \"../outside.wang\" as external;"));
+    Assert(!wang_source("gui.wang", "import \"missing.wang\" as external;"));
+    Assert(!wang_source("gui.wang", "import \"dock.wang\" as dk; import webview;"));
+    Assert(!wang_source("gui.wang", "import \"dock.wang\" as ../dk;"));
 }
 
 @Test

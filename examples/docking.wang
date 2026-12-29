@@ -14,7 +14,11 @@ const PEACH:int64=0xffbc91;
 const HEADER:int64=38;
 const FOOT:int64=34;
 
-pub class Frame { id:int64; v:gui.Ui; }
+pub class Frame {
+    id:int64;v:gui.Ui;
+
+    fn Invalidate(){self.v.dirty=true;}
+}
 pub class Studio {
     tree:dk.Tree; windows:List<Frame>; drag:gui.DockDrag;
     source:int64; split:int64; ratio:int64; dx:int64; dy:int64;
@@ -23,6 +27,155 @@ pub class Studio {
     fn RestoreRatio(){
         const slot=dk.index(self.tree,self.split);
         if(slot>=0){self.tree.nodes.Get(slot).ratio=self.ratio;}
+    }
+
+    fn Invalidate(){
+        var i:int32=0;
+        while(i<self.windows.Len()){
+            self.windows.Get(i).Invalidate();
+            i+=1;
+        }
+    }
+
+    fn Inspect(n:dk.Node,x:int64,y:int64){
+        if(n.active==1 && y>=48 && y<432){
+            self.region=(y-48)/48;
+        }
+        if(n.active==2 || n.active==4){self.cursor=Math.Imin(240,(x*240+n.w/2)/n.w);}
+        if(n.active==5 && y>=34){
+            self.cursor=Math.Imin(240,first_sample(self,n.h-HEADER)+(y-34)/32);
+        }
+    }
+
+    fn Press(f:Frame){
+        const v=f.v;const t=self.tree;
+        const x=v.host.x;const y=v.host.y;
+        const split=dk.splitter(t,f.id,x,y);
+        if(split!=0){
+            if(gui.capture_pointer(v)){
+                const n=t.nodes.Get(dk.index(t,split));
+                self.split=split;self.source=f.id;self.ratio=n.ratio;
+                self.dx=n.sx+n.sw/2-x;self.dy=n.sy+n.sh/2-y;
+            }
+            return;
+        }
+        var i:int32=0;
+        while(i<t.nodes.Len()){
+            const n=t.nodes.Get(i);
+            if(n.window==f.id && n.axis=="" && x>=n.x && x<n.x+n.w && y>=n.y && y<n.y+n.h){
+                if(y>=n.y+HEADER){self.Inspect(n,x-n.x,y-n.y-HEADER);return;}
+                const slot=(x-n.x)/tab_width(n);
+                if(slot<n.tabs.Len()){
+                    const panel=n.tabs.Get(slot as int32);
+                    dk.select(t,panel);
+                    if(gui.drag_start(self.drag,v,panel,v.ctrl)){self.source=f.id;}
+                }
+                return;
+            }
+            i+=1;
+        }
+    }
+
+    // Cancel before closing either endpoint. Never keep a node reference through
+    // a move: a successful move can recycle both the old group and its parent.
+    fn Cancel(){
+        var i:int32=0;
+        while(i<self.windows.Len()){
+            const f=self.windows.Get(i);
+            if(self.source==f.id){
+                if(self.split!=0){
+                    self.RestoreRatio();
+                    gui.release_pointer(f.v);
+                }else{gui.drag_cancel(self.drag,f.v);}
+                break;
+            }
+            i+=1;
+        }
+        self.source=0;self.split=0;
+        self.Invalidate();
+    }
+
+    fn Recover(window:int64){
+        var panel:int64=1;
+        var home:int64=0;
+        while(panel<=5){
+            if(dk.owner(self.tree,panel)==1){home=panel;break;}
+            panel+=1;
+        }
+        panel=1;
+        while(panel<=5){
+            if(dk.owner(self.tree,panel)==window){
+                if(home==0){
+                    Assert(dk.detach(self.tree,panel,1,true));home=panel;
+                }else{Assert(dk.move(self.tree,panel,home,"center",true));}
+            }
+            panel+=1;
+        }
+    }
+
+    fn Drop(f:Frame){
+        const d=self.drag;
+        const index=reorder_slot(self);
+        const id=next_id(self);
+        if(index>=0){
+            dk.reorder(self.tree,d.panel,index);
+            gui.drag_cancel(d,f.v);
+        }else if(gui.drag_drop(d,self.tree,id) && d.window==0){
+            const v=gui.window("Terrain Studio - Floating panels",680,480);
+            if(!gui.move_window(v,d.screenX-70,d.screenY-35,680,480)){
+                self.Recover(id);gui.shutdown(v);
+            }else{self.windows.Push(new Frame{id:id,v:v});}
+        }
+        self.source=0;
+    }
+
+    fn Update(f:Frame){
+        const v=f.v;
+        if(v.key==27 && self.source!=0){self.Cancel();return;}
+        if(self.source==0){
+            if(v.key==513){self.Press(f);self.Invalidate();}
+            if(v.key==37 || v.key==39){
+                if(v.key==37){self.cursor=Math.Imax(0,self.cursor-1);}
+                else{self.cursor=Math.Imin(240,self.cursor+1);}
+                self.Invalidate();
+            }
+            return;
+        }
+        if(f.id!=self.source){return;}
+        if(self.split!=0){
+            if(!gui.has_capture(v)){self.Cancel();return;}
+            if(v.key==512 || v.key==514){
+                dk.resize(self.tree,self.split,v.host.x+self.dx,v.host.y+self.dy);
+                if(v.key==514){gui.release_pointer(v);self.source=0;self.split=0;}
+                f.Invalidate();
+            }
+            return;
+        }
+        const d=self.drag;
+        if(gui.drag_update(d,v)){
+            var i:int32=0;
+            while(i<self.windows.Len()){
+                const target=self.windows.Get(i);
+                if(gui.drag_over(d,self.tree,target.v,target.id)){break;}
+                i+=1;
+            }
+            if(d.up){self.Drop(f);}
+            self.Invalidate();
+        }else if(!d.active){self.source=0;self.Invalidate();}
+    }
+
+    fn RetireEmpty(){
+        var i=self.windows.Len()-1;
+        while(i>0){
+            const f=self.windows.Get(i);
+            if(dk.root(self.tree,f.id)==0){
+                gui.shutdown(f.v);
+                const last=self.windows.Len()-1;
+                if(i!=last){self.windows.Swap(i,last);}
+                self.windows.Pop();
+            }
+            i-=1;
+        }
     }
 }
 
@@ -323,158 +476,17 @@ fn paint(f:Frame,s:Studio){
     gui.label(v,14,v.height-29,v.width-28,hint,FAINT,BASE);
     gui.present(v);
 }
-fn invalidate(s:Studio){
-    var i:int32=0;
-    while(i<s.windows.Len()){
-        s.windows.Get(i).v.dirty=true;
-        i+=1;
-    }
-}
 fn arrange(s:Studio,f:Frame){
     const v=f.v;
     if(dk.root(s.tree,f.id)!=0){
         Assert(dk.layout(s.tree,f.id,v.width,Math.Imax(0,v.height-FOOT)));
     }
 }
-fn inspect(s:Studio,n:dk.Node,x:int64,y:int64){
-    if(n.active==1 && y>=48 && y<432){
-        s.region=(y-48)/48;
-    }
-    if(n.active==2 || n.active==4){s.cursor=Math.Imin(240,(x*240+n.w/2)/n.w);}
-    if(n.active==5 && y>=34){
-        s.cursor=Math.Imin(240,first_sample(s,n.h-HEADER)+(y-34)/32);
-    }
-}
-fn press(s:Studio,f:Frame){
-    const v=f.v;const t=s.tree;
-    const x=v.host.x;const y=v.host.y;
-    const split=dk.splitter(t,f.id,x,y);
-    if(split!=0){
-        if(gui.capture_pointer(v)){
-            const n=t.nodes.Get(dk.index(t,split));
-            s.split=split;s.source=f.id;s.ratio=n.ratio;
-            s.dx=n.sx+n.sw/2-x;s.dy=n.sy+n.sh/2-y;
-        }
-        return;
-    }
-    var i:int32=0;
-    while(i<t.nodes.Len()){
-        const n=t.nodes.Get(i);
-        if(n.window==f.id && n.axis=="" && x>=n.x && x<n.x+n.w && y>=n.y && y<n.y+n.h){
-            if(y>=n.y+HEADER){inspect(s,n,x-n.x,y-n.y-HEADER);return;}
-            const slot=(x-n.x)/tab_width(n);
-            if(slot<n.tabs.Len()){
-                const panel=n.tabs.Get(slot as int32);
-                dk.select(t,panel);
-                if(gui.drag_start(s.drag,v,panel,v.ctrl)){s.source=f.id;}
-            }
-            return;
-        }
-        i+=1;
-    }
-}
 
-// Cancel before closing either endpoint. Never keep a node reference through
-// a move: a successful move can recycle both the old group and its parent.
-fn cancel(s:Studio){
-    var i:int32=0;
-    while(i<s.windows.Len()){
-        const f=s.windows.Get(i);
-        if(s.source==f.id){
-            if(s.split!=0){
-                s.RestoreRatio();
-                gui.release_pointer(f.v);
-            }else{gui.drag_cancel(s.drag,f.v);}
-            break;
-        }
-        i+=1;
-    }
-    s.source=0;s.split=0;
-    invalidate(s);
-}
-fn recover(s:Studio,window:int64){
-    var panel:int64=1;
-    var home:int64=0;
-    while(panel<=5){
-        if(dk.owner(s.tree,panel)==1){home=panel;break;}
-        panel+=1;
-    }
-    panel=1;
-    while(panel<=5){
-        if(dk.owner(s.tree,panel)==window){
-            if(home==0){
-                Assert(dk.detach(s.tree,panel,1,true));home=panel;
-            }else{Assert(dk.move(s.tree,panel,home,"center",true));}
-        }
-        panel+=1;
-    }
-}
 fn next_id(s:Studio)->int64{
     var id:int64=2;
     while(dk.root(s.tree,id)!=0){id+=1;}
     return id;
-}
-fn drop(s:Studio,f:Frame){
-    const d=s.drag;
-    const index=reorder_slot(s);
-    const id=next_id(s);
-    if(index>=0){
-        dk.reorder(s.tree,d.panel,index);
-        gui.drag_cancel(d,f.v);
-    }else if(gui.drag_drop(d,s.tree,id) && d.window==0){
-        const v=gui.window("Terrain Studio - Floating panels",680,480);
-        if(!gui.move_window(v,d.screenX-70,d.screenY-35,680,480)){
-            recover(s,id);gui.shutdown(v);
-        }else{s.windows.Push(new Frame{id:id,v:v});}
-    }
-    s.source=0;
-}
-fn update(s:Studio,f:Frame){
-    const v=f.v;
-    if(v.key==27 && s.source!=0){cancel(s);return;}
-    if(s.source==0){
-        if(v.key==513){press(s,f);invalidate(s);}
-        if(v.key==37 || v.key==39){
-            if(v.key==37){s.cursor=Math.Imax(0,s.cursor-1);}
-            else{s.cursor=Math.Imin(240,s.cursor+1);}
-            invalidate(s);
-        }
-        return;
-    }
-    if(f.id!=s.source){return;}
-    if(s.split!=0){
-        if(!gui.has_capture(v)){cancel(s);return;}
-        if(v.key==512 || v.key==514){
-            dk.resize(s.tree,s.split,v.host.x+s.dx,v.host.y+s.dy);
-            if(v.key==514){gui.release_pointer(v);s.source=0;s.split=0;}
-            v.dirty=true;
-        }
-        return;
-    }
-    const d=s.drag;
-    if(gui.drag_update(d,v)){
-        var i:int32=0;
-        while(i<s.windows.Len()){
-            const target=s.windows.Get(i);
-            if(gui.drag_over(d,s.tree,target.v,target.id)){break;}
-            i+=1;
-        }
-        if(d.up){drop(s,f);}
-        invalidate(s);
-    }else if(!d.active){s.source=0;invalidate(s);}
-}
-fn retire_empty(s:Studio){
-    var i=s.windows.Len()-1;
-    while(i>0){
-        const f=s.windows.Get(i);
-        if(dk.root(s.tree,f.id)==0){
-            gui.shutdown(f.v);
-            const last=s.windows.Len()-1;
-            if(i!=last){s.windows.Swap(i,last);}
-            s.windows.Pop();
-        }
-        i-=1;
-    }
 }
 pub fn frame(s:Studio)->bool{
     // Freeze the input set. A release can open a new window, which receives
@@ -485,9 +497,9 @@ pub fn frame(s:Studio)->bool{
         const f=s.windows.Get(i);
         gui.poll(f.v);
         if(f.v.close){
-            cancel(s);
+            s.Cancel();
             if(f.id==1){return false;}
-            recover(s,f.id);
+            s.Recover(f.id);
         }
         i+=1;
     }
@@ -500,10 +512,10 @@ pub fn frame(s:Studio)->bool{
     i=0;
     while(i<count){
         const f=s.windows.Get(i);
-        if(!f.v.close){update(s,f);}
+        if(!f.v.close){s.Update(f);}
         i+=1;
     }
-    retire_empty(s);
+    s.RetireEmpty();
     i=0;
     while(i<s.windows.Len()){
         const f=s.windows.Get(i);
@@ -523,7 +535,7 @@ fn main(){
         if(args.Len()==1 && mainView.capture_path==""){break;}
         Time.SleepMs(10);
     }
-    cancel(s);
+    s.Cancel();
     var i=s.windows.Len()-1;
     while(i>=0){gui.shutdown(s.windows.Get(i).v);i-=1;}
 }

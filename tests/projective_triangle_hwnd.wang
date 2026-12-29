@@ -22,7 +22,9 @@ fn atlas()->gui.Texture{
     Ptr.CallVoid(gl("glBindTexture"),3553,id);
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,8,4,0,32993,5121,p);
     Ptr.Free(p);
-    const img=new gpu.Image{id:id,w:8,h:4,owner:gpu.context()};
+    const img=gpu.empty();
+    img.id=id;img.w=8;img.h=4;img.owner=gpu.context();
+    Assert(!Ptr.IsNull(img.owner));
     return new gui.Texture{image:img,width:8,height:4};
 }
 

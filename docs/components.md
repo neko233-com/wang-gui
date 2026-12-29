@@ -1,6 +1,6 @@
 # 组合界面组件
 
-把列表、文本、布局、事件和绘制缓存分别交给独立模块。应用持有状态，窗口之间不共享焦点、命令或时钟。以下 Wang 片段按顺序拼在同一个测试文件中，导入路径以本库 `tests/` 为基准。其他应用按源文件所在位置调整相对路径。
+把列表、文本、布局、事件和绘制缓存分别交给独立模块。应用持有状态，窗口之间不共享焦点、命令或时钟。在本库 `tests/` 目录下新建测试文件，先放入下方导入块，再按需加入带 `@Test` 的片段。其余 `gui.*` 片段用于应用，需先 `import gui;` 并由调用方提供窗口 `view`。
 
 ```wang
 import "../src/tracks.wang" as tr;
@@ -13,9 +13,11 @@ import "../src/retained.wang" as rt;
 
 ## Ownership cleanup / 所有权检查
 
-`TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/gui.wang` still reports **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
+`v0.7.0` 的库入口已通过 Wang 1.0.10 的 `wang check src/gui.wang --ownership`。下文的诊断数量记录了迁移各阶段的中间结果。应用需对自己的入口单独执行所有权检查。
 
-Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** (still open). Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
+`TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/gui.wang` reported **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
+
+Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** at that stage. Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
 
 Text flow and retained drawing cache now use their owning `Flow`/`Cache` methods for cluster/line storage, scheduling, recording, and cached text reclamation. Line updates resolve an owned index rather than mutating a borrowed line argument. Public signatures and clipping/ellipsis/caret/replay behavior remain unchanged. Standalone diagnostics **40 → 0** (text flow) and **16 → 0** (retained); full GUI **484 → 428**. Affected text flow 7, retained 5 and package 3 tests passed **15/15 per VM/native lane**. A separate named package consumer checked with ownership enabled (17 modules/959 functions/56 structs) and ran `text-cache-consumer-ok`. Native host drawing code was not changed.
 
@@ -26,7 +28,7 @@ The event router now owns registrations, modal focus, shortcut bindings, propaga
 用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
 
 ```wang
-@test
+@Test
 fn toolbar(){
     const a=tr.axis(8);
     const search=a.items.Get(tr.append(a,"fr",1));
@@ -55,7 +57,7 @@ fn toolbar(){
 - Bounds: actual window 1–8192 per axis and at most 16,777,216 pixels; pane w/h 4–8192, x/y ±8192, RGB24 tint, finite opacity 0–1, blur radius 1–24 physical pixels, corner radius 1–64 (clamped to half size), lens displacement 0–12 pixels. Invalid/unsupported requests return false. DX12 path currently returns false; callers must provide a deliberate solid material fallback, including user-requested reduced transparency. No silent GPU/CPU fallback.
 - `glass_snapshot_count(v)` reports actual successful backdrop scene copies in the current frame (legacy Metal backdrop shares the snapshot). Metal queues commands and reports the count after presentation; GL snapshots at first draw request. GL retains one program/texture per window context; reset per frame, replace on size change, release with window. Failed GL copy attempts are not retried for every pane in that frame. Existing rectangular `backdrop`/`backdrop_radius` APIs remain unchanged.
 - `label_mask_sized(v,x,y,w,h,text,fg)` uses cached white-on-black font raster coverage as actual GPU alpha, tinting it without a rectangle background; widths/heights use the existing bounded `label_source_width` rules. One glyph raster can paint different foreground colors; owner/cache release remains local to the window. Metal and OpenGL use cached shader programs, no CPU alpha conversion or extra scene copy. DX12 mask is unsupported (false); choose ordinary readable opaque label fallback. `alpha_box(v,x,y,w,h,rgb,opacity)` draws a local GPU translucent fill (integer opacity 0–255), useful as a localized readability scrim—not a second glass layer. Bounds/color/opacity rejected before drawing.
-- Actual native transparent-glyph proof `tests/TransparentLabelGpu.wang`: M4 Metal and CGL 640×240, 562/563/562 glyph pixels over dark/light/sampled glass respectively, unaffected background between glyphs, one cached raster for three paints and one scene snapshot total, half-opacity fill verified. Existing compact labels/source VM/native 2/2 each. Full standalone ownership still open (342 borrow-write diagnostics, zero borrow escapes at this checkpoint); label cache mutations now inside its owner.
+- Actual native transparent-glyph proof `tests/TransparentLabelGpu.wang`: M4 Metal and CGL 640×240, 562/563/562 glyph pixels over dark/light/sampled glass respectively, unaffected background between glyphs, one cached raster for three paints and one scene snapshot total, half-opacity fill verified. Existing compact labels/source VM/native 2/2 each. At this checkpoint the standalone library had 342 borrow-write diagnostics and zero borrow escapes. The label cache now owns its mutations.
 - Real Apple M4/macOS GPU proof: `tests/GlassMaterialGpu.wang`, native Metal and CGL both 640×320. Four panes used exactly one scene copy, a later magenta foreground was not recaptured, red/blue edge blurred, tint/rim and rounded corners verified, lens-on vs lens-off changed 647 pixels in both hosts. The following frame copied once again, a frame without glass copied zero; invalid bounds rejected. Legacy Metal backdrop 2/2 and pure source boundary 2/2 in each VM/native lane. Windows WGL/Linux GLX shared GL path and native DX12 glass remain unverified/unsupported respectively; no claim of native iOS27 APIs, material physics fidelity or physical input.
 
 应用应在内容绘制完成后仅为浮动导航、工具栏或 HUD 使用玻璃；内容区保持清晰。实际 GPU 采样和圆角、边缘折射近似、描边均有像素验证；不支持的宿主或减少透明度设置应由调用方选择实色回退。不能把该近似称为系统原生 iOS 液态玻璃。
@@ -156,14 +158,14 @@ const draw=gui.tree_draw(view,t,rows.offset,8,8,240,66,22,14,"hierarchy/",0xffff
 
 层级数据使用稳定字符串 ID；折叠或筛选不会丢失选中项，筛选临时展开匹配节点的祖先路径。模型变化时重新投影，绘制只处理视口行，不为隐藏节点创建标签或命中区。支持本地键盘选择与滚动定位组合，不依赖平台焦点模拟。
 
-Verified on Wang 1.0.9/macOS arm64 Apple M4: pure `TreeRows.wang` ownership check passed (21 functions/4 structs). Tree semantic tests 5/5 and source boundary 2/2 each VM/native, including small 1001-node model, collapsed projection visits 1, filtered label scans 1001, stable-ID reset, visible count reporting and depth 256 and exact 512/513 admission boundary plus viewport bounds. The 100000-node and logical-text caps are code limits, not large generated acceptance fixtures. Actual independent 480×180 Metal and CGL BMP probes projected 1001 rows but rendered **4** (four cached labels, **5** clipped hits including disclosure), with exact selected-row/clipping pixels and glyph readback. Row rendering did not increment the projection revision/visit counter. No giant fixture, physical input, Windows/Linux or whole-engine/full-regression claim. Standalone GUI probe ownership checks still report inherited GUI borrow-write diagnostics; the pure tree module itself is clean.
+Verified on Wang 1.0.9/macOS arm64 Apple M4: pure `TreeRows.wang` ownership check passed (21 functions/4 structs). Tree semantic tests 5/5 and source boundary 2/2 each VM/native, including small 1001-node model, collapsed projection visits 1, filtered label scans 1001, stable-ID reset, visible count reporting and depth 256 and exact 512/513 admission boundary plus viewport bounds. The 100000-node and logical-text caps are code limits, not large generated acceptance fixtures. Actual independent 480×180 Metal and CGL BMP probes projected 1001 rows but rendered **4** (four cached labels, **5** clipped hits including disclosure), with exact selected-row/clipping pixels and glyph readback. Row rendering did not increment the projection revision/visit counter. No giant fixture, physical input, Windows/Linux or whole-engine/full-regression claim.
 
 ## 虚拟列表
 
 [virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。
 
 ```wang
-@test
+@Test
 fn log_view(){
     const r=rows.uniform(1000000,20);
     Assert(r.ok);
@@ -184,7 +186,7 @@ fn log_view(){
 向 [text_flow](../src/text_flow.wang) 传入宿主已分好的字形簇及前进宽度。示例用固定测量值，保留文件名两端。
 
 ```wang
-@test
+@Test
 fn short_name(){
     const f=tf.create();
     Assert(tf.append(f,"A",4));
@@ -208,7 +210,7 @@ fn short_name(){
 [events](../src/events.wang) 用正整数作为稳定 ID。先注册父级，再注册子级。每次重建在 `begin` 和 `finish` 之间重新登记绑定。禁用状态向下继承。
 
 ```wang
-@test
+@Test
 fn dialog(){
     const r=e.create();
     e.begin(r);
@@ -235,7 +237,7 @@ fn dialog(){
 [retained](../src/retained.wang) 为每个视图缓存局部绘制命令。下例录制首帧，下一次无变化时直接跳过。
 
 ```wang
-@test
+@Test
 fn idle_frame(){
     const c=rt.create();
     const id=rt.add(c,0);

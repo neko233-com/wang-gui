@@ -10,7 +10,7 @@
 import "../src/dock.wang" as d;
 @Version("1")
 
-@test
+@Test
 fn workspace(){
     const t=d.create();
     Assert(d.add(t,10,1));
