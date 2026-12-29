@@ -404,3 +404,5 @@ The independent pure [drawlist subpackage](drawlist/README.md) provides WGDL/v1,
 [Installed desktop update review](updater/README.md) is a pure typed model over the exact wang-pc-installer manifest, unsupported-verifier signature transcript and ownership dry-run plan. AOT replacement/restart only; optional verified compatible WBC future, manual default and explicit preferences. Stable Agent dialog actions only request review and dry-run preview; actual Stage/Apply disabled pending stock verifier, installer and native host. No auto-download or user data mutation.
 
 [Own pinned font](font/README.md): independently installable stock0 Wang sfnt/cmap/hmtx/loca/glyf simple outline reader and deterministic integer alpha masks from existing OFL NotoSansSC, verified held ≤256KiB windows, exact Latin/CJK VM/native tests without system font. Full shaping/composites and actual GPU atlas/render remain separate.
+
+Small owned font alpha masks can record deterministic shared WGDL nonoverlap alpha spans via AlphaMask/paint_own_glyph. Actual pinned Latin/CJK stock0 VM/native same byte packet; small/debug only, typed atlas/GPU provider separate.

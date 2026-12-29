@@ -174,3 +174,16 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
 - [ ] Efficient own glyph atlas typed texture provider, broader composite/
   shaping and CJK/Unicode coverage, deterministic actual renderer pixel
   tolerance across platforms. Existing system font raster is a transition.
+
+- [x] Small deterministic AlphaMask on canonical WGDL buffer, cap128²
+  exact byte count, integer coverage×opacity, compressed adjacent equal
+  horizontal runs, nonoverlap/half-open clipping, whole command cap
+  preflight, transparent alpha and exact digest. Root OwnFontControl + own
+  glyph→paint facade, existing platform font never used by this path. Pure
+  DrawList VM5/5 and source boundary6/6, strict GUI root30mod1607fn136types
+  ownership0. Actual pinned Noto A/中 at ppem20 native→WGDL byte-exact VM/
+  actual Apple stock0 f53016 compiler, Mach-O SHA
+  aacf474813c1509a17fc1b585c5ea4c0f7d88485866002e9d3b5b2929bd9aff2,
+  paint SHA 676a03db76d307bbdb9d74e4261b15e6816eacb4e49710eac9dc4d74da172ed5
+  130 commands/0 hits. Small/debug glyph bridge only; not texture atlas,
+  full-frame software render, actual GPU pixels, full shaping or OS parity.

@@ -59,3 +59,12 @@ fn SharedSelfDrawShapesAndExactHitStates(){
     var tiny=draw.Create(80,40,0,8,1);Assert(!tiny.Switch("switch",0,0,44,20,true,true,1,2,3,4));AssertEq(tiny.Count(),0);AssertEq(tiny.HitCount(),0);
     Assert(!tiny.Radio("radio",0,0,20,true,true,1,2,3,4,5));AssertEq(tiny.Count(),0);
 }
+@Test
+fn AlphaCoverageRunsTransactionalAndNonoverlapping(){
+    var d=draw.Create(16,16,0,8,0);const coverage=Bytes.New(8);coverage[0]=255;coverage[1]=255;coverage[2]=128;coverage[3]=0;coverage[4]=0;coverage[5]=128;coverage[6]=128;coverage[7]=255;
+    Assert(d.AlphaMask(1,2,4,2,coverage,0xabcdef,128));AssertEq(d.Count(),4);
+    const a=d.CommandAt(0);AssertEq(a.AX,1);AssertEq(a.BX,3);AssertEq(a.Opacity,128);const b=d.CommandAt(1);AssertEq(b.AX,3);AssertEq(b.BX,4);AssertEq(b.Opacity,64);
+    const c=d.CommandAt(2);AssertEq(c.AY,3);AssertEq(c.AX,2);AssertEq(c.BX,4);AssertEq(c.Opacity,64);
+    Assert(d.Packet().Ok);const p=d.Packet();Assert(!d.AlphaMask(0,0,3,3,coverage,0,255));AssertEq(d.Packet().Sha256,p.Sha256);
+    var tiny=draw.Create(16,16,0,3,0);Assert(!tiny.AlphaMask(1,2,4,2,coverage,0xabcdef,255));AssertEq(tiny.Count(),0);
+}

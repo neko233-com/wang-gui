@@ -124,6 +124,18 @@ pub class DrawList{
         if(on){const diameter=size/2;const offset=(size-diameter)/2;var fill=dot;if(!enabled){fill=muted;}if(!self.RoundedRect(x+offset,y+offset,diameter,diameter,diameter/2,fill,255)){return false;}}
         if(enabled){return self.Hit(id,x,y,size,size);}return true;
     }
+    // Small deterministic glyph/coverage bridge. Nonoverlapping equal-alpha
+    // row runs become quads, not CPU-composited full frames or texture atlas.
+    pub fn AlphaMask(x:int64,y:int64,w:int32,h:int32,alpha:bytes,rgb:int64,opacity:int64)->bool{
+        if(!self.Ok||w<1||h<1||w>128||h>128||alpha.Len()!=w*h||!ValidRect(x,y,w,h)||!ValidColor(rgb,opacity)){return false;}
+        if(opacity==0){return true;}var runs:int32=0;
+        for row in 0..h{var col:int32=0;while(col<w){const a=(alpha[row*w+col] as int64*opacity+127)/255;var end=col+1;
+            while(end<w&&(alpha[row*w+end] as int64*opacity+127)/255==a){end+=1;}if(a>0){runs+=1;}col=end;}}
+        if(self.Commands.Len()+runs>self.Budget){return false;}
+        for row in 0..h{var col:int32=0;while(col<w){const a=(alpha[row*w+col] as int64*opacity+127)/255;var end=col+1;
+            while(end<w&&(alpha[row*w+end] as int64*opacity+127)/255==a){end+=1;}if(a>0){if(!self.Rectangle(x+col,y+row,end-col,1,rgb,a)){return false;}}col=end;}}
+        return true;
+    }
     pub fn Packet()->DrawPacket{
         if(!self.Ok||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.HitBudget)||self.Clips.Len()!=1||self.Commands.Len()>self.Budget||self.Hits.Len()>self.HitBudget){return PacketError("invalid frame or unbalanced clip stack");}
         const count=self.Commands.Len();for i in 0..count{if(!ValidCommand(self.Commands[i],self.Width,self.Height)){return PacketError("invalid paint command");}}

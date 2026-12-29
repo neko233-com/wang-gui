@@ -1,0 +1,9 @@
+import "../src/Font.wang" as font;
+import "../../drawlist/src/DrawList.wang" as paint;
+@Version("1")
+fn main(){
+    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);const a=face.RasterScalar(65,20);const z=face.RasterScalar(20013,20);Assert(a.Ok&&z.Ok);Assert(face.Close());
+    var canvas=paint.Create(64,32,0x181a20,512,2);Assert(canvas.AlphaMask(8+a.OffsetX,24+a.OffsetY,a.Width,a.Height,a.Alpha,0xffffff,255));Assert(canvas.AlphaMask(32+z.OffsetX,24+z.OffsetY,z.Width,z.Height,z.Alpha,0x82b6ff,255));
+    const packet=canvas.Packet();Assert(packet.Ok&&paint.InspectPacket(packet.Data).Ok);
+    Io.Println("Own glyph WGDL "+packet.Sha256+" commands="+ToString(packet.Commands)+" hits="+ToString(packet.Hits));
+}

@@ -82,3 +82,20 @@ and hit 08f2c00a82170c238cb148165b184492c88616755b316f16178443e789c903eb
 (182 commands, 3 hits). The sample wrapper is tests/DrawListStockProbe.wang;
 for the installed consumer replace its relative import with import paint
 and use paint.Create/InspectPacket.
+
+Small AlphaMask(x,y,w,h,alpha,rgb,opacity) utility accepts owned/resident
+coverage mask 1..128 each dimension, exact width*height bytes. It converts
+coverage×opacity to rounded 8-bit alpha, coalesces equal adjacent horizontal
+coverage runs, emits only nonzero clipped half-open rectangle quads using
+the existing straight alpha WGDL protocol. Preflight total command budget
+before any mutation; no overlapping spans/double-blend, no full-frame
+CPU raster fallback, no per-glyph texture or atlas claim. Intended for
+small masks/debug and first own glyph integration; efficient GPU texture
+atlas remains a typed provider extension.
+
+Actual licensed pinned own Noto A/中 VM and Apple stock0 native fixture
+font/examples/OwnGlyphPaint.wang recorded exact matching paint
+676a03db76d307bbdb9d74e4261b15e6816eacb4e49710eac9dc4d74da172ed5
+(130 commands, no hits), compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18,
+Mach-O SHA aacf474813c1509a17fc1b585c5ea4c0f7d88485866002e9d3b5b2929bd9aff2.
+Coverage/paint command byte evidence, not actual GPU pixels.

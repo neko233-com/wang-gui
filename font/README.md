@@ -66,3 +66,12 @@ rejects unsupported scalar layout. Run examples/ActualNoto.wang from
 repository root with explicit CWANG=0 and existing font path. This is
 actual native deterministic coverage/method evidence, not rendered
 GPU/physical UI, full shaping or system-raster parity.
+
+Root convenience OwnFontControl provides the same Face with explicit close
+and own metrics/measure. paint_own_glyph reads owned glyph coverage and
+records a bounded small-mask WGDL AlphaMask (debug/small-glyph path only).
+No OS font raster and no implicit fallback. The sample
+OwnGlyphPaint on actual pinned font produces exact VM/Apple stock0 native
+WGDL 676a03db76d307bbdb9d74e4261b15e6816eacb4e49710eac9dc4d74da172ed5,
+130 commands/0 hits. Efficient GPU atlas and actual displayed parity
+remain distinct future provider work.

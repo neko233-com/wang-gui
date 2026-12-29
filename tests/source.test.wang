@@ -96,6 +96,7 @@ fn wang_source(path: string, text: string) -> bool {
             // Exactly one same-repository checked pure drawlist subpackage.
             if(path=="gui.wang"&&line=="import \"../drawlist/src/DrawList.wang\" as paint;"){i+=1;continue;}
             if(path=="gui.wang"&&line=="import \"../picker/src/FilePicker.wang\" as picking;"){i+=1;continue;}
+            if(path=="gui.wang"&&line=="import \"../font/src/Font.wang\" as ownfont;"){i+=1;continue;}
             // AssetBrowser uses the standard library's read-only GUID index.
             if (path == "AssetBrowser.wang" && line == "import fs;") {
                 i += 1;
@@ -213,4 +214,18 @@ fn pure_picker_is_host_independent(){
     }
     Assert(wang_source("gui.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
     Assert(!wang_source("TreeRows.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
+}
+
+@Test
+fn own_font_has_no_platform_font_or_raw_host_calls(){
+    Assert(package_only(contents("font/wang.toml")));
+    for filename in ["Font.wang","Glyph.wang","NotoPin.wang"]{
+        const source=contents("font/src/"+filename);const lines=source.Split("\n");
+        for i in 0..lines.Len(){const line=lines[i].Trim();
+            if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import fs;"||line=="import utf8;"||line=="import \"Glyph.wang\" as glyph;"||line=="import \"NotoPin.wang\" as pin;");}
+            Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
+        }
+    }
+    Assert(wang_source("gui.wang","import \"../font/src/Font.wang\" as ownfont;"));
+    Assert(!wang_source("TreeRows.wang","import \"../font/src/Font.wang\" as ownfont;"));
 }

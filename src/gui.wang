@@ -20,6 +20,7 @@ import "Splitter.wang" as split;
 import "TreeRows.wang" as tree;
 import "../drawlist/src/DrawList.wang" as paint;
 import "../picker/src/FilePicker.wang" as picking;
+import "../font/src/Font.wang" as ownfont;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -1187,4 +1188,16 @@ pub fn picker_record_rows(c:PickerControl,target:PaintControl,first:int32,maxRow
         const top=y+(i as int64)*rowHeight;if(!target.Model.Rectangle(x,top,w,rowHeight,color,255)){return false;}
         if(row.Selectable||row.Navigable){if(!target.Model.Hit(row.Id,x,top,w,rowHeight)){return false;}}
     }return true;
+}
+
+pub class OwnFontControl { Model:ownfont.Face; }
+pub fn open_pinned_noto_sans_sc(path:string)->OwnFontControl{return new OwnFontControl{Model:ownfont.OpenNotoSansSC(path)};}
+pub fn own_font_close(c:OwnFontControl)->bool{return c.Model.Close();}
+pub fn own_font_metrics(c:OwnFontControl,scalar:int32)->ownfont.Metrics{return c.Model.Metrics(scalar);}
+pub fn own_font_measure(c:OwnFontControl,text:string)->ownfont.Measure{return c.Model.MeasureScalars(text);}
+pub fn paint_alpha_mask(c:PaintControl,x:int64,y:int64,w:int32,h:int32,alpha:bytes,rgb:int64,opacity:int64)->bool{return c.Model.AlphaMask(x,y,w,h,alpha,rgb,opacity);}
+pub fn paint_own_glyph(c:PaintControl,font:OwnFontControl,scalar:int32,ppem:int64,baselineX:int64,baselineY:int64,rgb:int64,opacity:int64)->bool{
+    if(rgb<0||rgb>0xffffff||opacity<0||opacity>255||baselineX< -1000000||baselineX>1000000||baselineY< -1000000||baselineY>1000000){return false;}
+    const mask=font.Model.RasterScalar(scalar,ppem);if(!mask.Ok){return false;}if(mask.Width==0||mask.Height==0){return true;}
+    return c.Model.AlphaMask(baselineX+mask.OffsetX,baselineY+mask.OffsetY,mask.Width,mask.Height,mask.Alpha,rgb,opacity);
 }
