@@ -89,11 +89,11 @@ fn ThousandRowsRenderOnlyViewportAndCollapsedProjectionSkipsDescendants(){
 fn DepthAndViewportBudgetsAreExplicit(){
     const t=gui.tree_create();Assert(gui.tree_add(t,"r","","root","",false));
     var parent="r";var i:int32=1;
-    while(i<=128){const id="d"+ToString(i);Assert(gui.tree_add(t,id,parent,id,"",false));parent=id;i+=1;}
+    while(i<=512){const id="d"+ToString(i);Assert(gui.tree_add(t,id,parent,id,"",false));parent=id;i+=1;}
     Assert(!gui.tree_add(t,"too-deep",parent,"bad","",false));Assert(gui.tree_prepare(t,""));
     AssertEq(gui.tree_count(t),1);Assert(!gui.tree_window(t,0,1000001,22,12).ok);
     Assert(!gui.tree_window(t,0,60,0,12).ok);Assert(!gui.tree_window(t,0,60,22,4097).ok);
     Assert(!gui.tree_row(t,-1).ok && !gui.tree_row(t,1).ok);
-    Assert(gui.tree_reveal(t,parent));Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),129);
-    AssertEq(gui.tree_row(t,128).depth,128);
+    Assert(gui.tree_reveal(t,parent));Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),513);
+    AssertEq(gui.tree_row(t,256).depth,256);AssertEq(gui.tree_row(t,512).depth,512);
 }

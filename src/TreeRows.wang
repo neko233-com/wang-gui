@@ -41,7 +41,7 @@ pub class Tree {
         if(parent!=""){
             if(!self.byId.Has(parent)){return false;}
             p=self.byId.Get(parent);depth=self.nodes.Get(p).depth+1;
-            if(depth>128){return false;}
+            if(depth>512){return false;}
         }
         const lower=label.ToLower();
         const cost=(id.Len() as int64)+(label.Len() as int64)+(lower.Len() as int64)+(icon.Len() as int64);
