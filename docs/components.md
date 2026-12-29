@@ -17,6 +17,8 @@ import "../src/retained.wang" as rt;
 
 Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** (still open). Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
 
+Text flow and retained drawing cache now use their owning `Flow`/`Cache` methods for cluster/line storage, scheduling, recording, and cached text reclamation. Line updates resolve an owned index rather than mutating a borrowed line argument. Public signatures and clipping/ellipsis/caret/replay behavior remain unchanged. Standalone diagnostics **40 → 0** (text flow) and **16 → 0** (retained); full GUI **484 → 428**. Affected text flow 7, retained 5 and package 3 tests passed **15/15 per VM/native lane**. A separate named package consumer checked with ownership enabled (17 modules/959 functions/56 structs) and ran `text-cache-consumer-ok`. Native host drawing code was not changed.
+
 ## 工具栏与网格
 
 用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。

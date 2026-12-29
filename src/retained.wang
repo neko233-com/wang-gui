@@ -101,6 +101,60 @@ pub class Cache {
         self.written+=1;
         return true;
     }
+
+    fn Request()->bool{
+        if(self.pending){return false;}
+        self.pending=true;
+        return true;
+    }
+
+    fn Schedule(at:int64)->bool{
+        if(at<0 || (self.deadline>=0 && self.deadline<=at)){return false;}
+        self.deadline=at;
+        return true;
+    }
+
+    fn Begin(now:int64)->bool{
+        if(self.running || now<0 || now<self.now){return false;}
+        self.now=now;
+        const due=self.deadline>=0 && now>=self.deadline;
+        if(!self.pending && !due){return false;}
+        if(due){self.deadline=-1;}
+        self.pending=false;self.running=true;
+        return true;
+    }
+
+    fn Finish()->bool{
+        if(self.running){
+            self.recording=0;self.running=false;
+            if(self.dirty>0){self.Request();}
+        }
+        return self.pending;
+    }
+
+    fn Record(id:int64)->bool{
+        if(!self.running || self.recording!=0 || !needs_paint(self,id) || needs_layout(self,id)){return false;}
+        self.recording=id;self.written=0;
+        return true;
+    }
+
+    fn Clear(){
+        var i:int64=0;
+        while(i<self.size){
+            const slot=self.nodes.Get(i as int32).buffer;
+            self.ReleaseText(slot);
+            i+=1;
+        }
+        self.ReleaseText(self.scratch);
+        self.recording=0;self.written=0;self.base+=self.size;self.size=0;self.dirty=0;
+        self.Request();
+    }
+
+    fn ReleaseText(slot:int32){
+        const commands=self.buffers.Get(slot).commands;
+        var i:int32=0;
+        while(i<commands.Len()){commands.Get(i).text="";i+=1;}
+    }
 }
 
 pub fn create()->Cache{
@@ -113,39 +167,17 @@ pub fn create()->Cache{
 
 // True only on transition to an immediate wakeup. A request made while a
 // frame is running belongs to the next frame.
-pub fn request(c:Cache)->bool{
-    if(c.pending){return false;}
-    c.pending=true;
-    return true;
-}
+pub fn request(c:Cache)->bool{return c.Request();}
 
 // Keep the earliest future wakeup. An immediate frame cannot consume a
 // later timer. Call again after it fires for a recurring animation.
-pub fn schedule(c:Cache,at:int64)->bool{
-    if(at<0 || (c.deadline>=0 && c.deadline<=at)){return false;}
-    c.deadline=at;
-    return true;
-}
+pub fn schedule(c:Cache,at:int64)->bool{return c.Schedule(at);}
 
-pub fn begin(c:Cache,now:int64)->bool{
-    if(c.running || now<0 || now<c.now){return false;}
-    c.now=now;
-    const due=c.deadline>=0 && now>=c.deadline;
-    if(!c.pending && !due){return false;}
-    if(due){c.deadline=-1;}
-    c.pending=false;c.running=true;
-    return true;
-}
+pub fn begin(c:Cache,now:int64)->bool{return c.Begin(now);}
 
 // Unfinished work remains invalid and is retried at the next opportunity.
 // Return whether an immediate frame is pending.
-pub fn finish(c:Cache)->bool{
-    if(c.running){
-        c.recording=0;c.running=false;
-        if(c.dirty>0){request(c);}
-    }
-    return c.pending;
-}
+pub fn finish(c:Cache)->bool{return c.Finish();}
 
 // Handles are local to this cache. Zero denotes no parent. New handles
 // after clear never alias handles from the previous tree.
@@ -199,11 +231,7 @@ pub fn arrange(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{
 
 // Record one view at a time into a spare command list. Old commands remain
 // intact until commit. Coordinates are local to the view.
-pub fn record(c:Cache,id:int64)->bool{
-    if(!c.running || c.recording!=0 || !needs_paint(c,id) || needs_layout(c,id)){return false;}
-    c.recording=id;c.written=0;
-    return true;
-}
+pub fn record(c:Cache,id:int64)->bool{return c.Record(id);}
 
 pub fn box(c:Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{
     return c.Emit(id,"box",x,y,w,h,"",color,0);
@@ -218,21 +246,6 @@ pub fn commit(c:Cache,id:int64)->bool{
     return c.Commit(id);
 }
 
-fn release_text(commands:List<Command>){
-    var i:int32=0;
-    while(i<commands.Len()){commands.Get(i).text="";i+=1;}
-}
-
 // Rebuild the tree without reallocating node/command storage. Request one
 // frame even for an empty replacement so the host can erase old content.
-pub fn clear(c:Cache){
-    var i:int64=0;
-    while(i<c.size){
-        const slot=c.nodes.Get(i as int32).buffer;
-        release_text(c.buffers.Get(slot).commands);
-        i+=1;
-    }
-    release_text(c.buffers.Get(c.scratch).commands);
-    c.recording=0;c.written=0;c.base+=c.size;c.size=0;c.dirty=0;
-    request(c);
-}
+pub fn clear(c:Cache){c.Clear();}
