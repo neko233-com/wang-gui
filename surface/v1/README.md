@@ -53,3 +53,16 @@ v2 ownership/readback standalone still passes after nested composition
 (native SHA `f1e7ce8bc60a342a66d2a6512b6ea9c107634386d7c4c501de9ba1a2e86bee85`),
 focused v2 native1/1, pure frame compatibility VM/native3/3 and source
 guard1/1. No physical Windows texture/window/IME/GPU parity claim.
+
+Independent newly installed typed Git v3 consumers at exact public GUI
+`53d0cb490d35f4deb240153725c6b62180b56a24`: nested `surface/v1` named alias
+`s`, lock SHA `34977f940f6348f44bd6aa7538055215015ee08cb89702b5cab777ff66e00fb0`,
+strict2 modules/11 functions/0 types ownership0, stock0 Windows crosslinked
+`cfe40a972f61716c9d022b9b6b5a57ffa489e2173571fb66ebacd73ff1cf9939` (no
+execution). Separate named parent `surface` same commit and normal typed
+lock SHA `fba9caf59186b82d02841722afc985df209cbb1794aacb8ab12875b60c72dbe2`,
+strict3 modules/18 functions/3 types ownership0, actual Mac native
+`65b51303c984342e0b75f6371fc0db8a33e721832c998af0856c1535cf0fdd68` opens,
+uploads and closes actual texture/surface through canonical child. Both
+ordinary exact `wang get --install ... --commit ... --reachable`; no relative
+source/scope bypass or floating lock. Temporary source/builds cleaned.
