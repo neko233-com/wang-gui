@@ -10,6 +10,7 @@ import "virtual_list.wang" as vl;
 import "VirtualGrid.wang" as grid;
 import "AssetSelection.wang" as selection;
 import "AssetBrowser.wang" as assets;
+import "AssetDrag.wang" as assetDrag;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -1082,3 +1083,14 @@ pub fn open_native_window(title:string, width:int64, height:int64) -> nat.Native
 pub fn asset_browser_plan_rename(b:AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->assets.RenamePlan{return assets.plan_rename(b.Model,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
 pub fn asset_browser_validate_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.validate_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
 pub fn asset_browser_preflight_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.preflight_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
+
+// Stable asset drag event reducer. App supplies the same owner router and
+// exact domain revisions, then applies any accepted proposal itself.
+pub class AssetDragControl { Model:assetDrag.Drag; }
+pub fn asset_drag_control()->AssetDragControl{return new AssetDragControl{Model:assetDrag.create()};}
+pub fn asset_drag_begin(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return assetDrag.begin(d.Model,b.Model,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
+pub fn asset_drag_move(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return assetDrag.move(d.Model,b.Model,r,session,context,manifest,route,x,y,focused);}
+pub fn asset_drag_hover(d:AssetDragControl,r:ev.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return assetDrag.hover(d.Model,r,session,route,id,kind,revision,operation,admitted);}
+pub fn asset_drag_release(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return assetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
+pub fn asset_drag_consume(d:AssetDragControl,b:AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->assetDrag.Proposal{return assetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
+pub fn asset_drag_cancel(d:AssetDragControl,r:ev.Router,session:int64)->bool{return assetDrag.cancel(d.Model,r,session);}
