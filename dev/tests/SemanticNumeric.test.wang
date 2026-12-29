@@ -1,0 +1,18 @@
+import "../src/Dev.wang" as dev;
+@Version("1")
+@Test
+fn NumericCapabilityRequiresExactReachableSafeIntegerRange(){
+    const session=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"slider",X:0,Y:0,Width:20,Height:20});
+    const states:List<string> = List.New();states.Push("enabled");const metadata:List<dev.Semantic> = List.New();const slider=new dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Frame",States:states,CanActivate:false};metadata.Push(slider);
+    const links:List<dev.SemanticLink> = List.New();const caps:List<dev.SemanticCapability> = List.New();const numerics:List<dev.SemanticNumeric> = List.New();
+    const n=new dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-9007199254740990,Maximum:9007199254740990,Step:9007199254740990,Value:0};numerics.Push(n);
+    Assert(session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));const revision=session.Frame();const stamp=session.Fingerprint();
+    n.Minimum=-9007199254740991;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Minimum=-9007199254740990;
+    n.Value=1;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Value=0;
+    n.Step=0;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Step=7;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Step=9007199254740990;
+    slider.Role="button";Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));slider.Role="slider";
+    states.Set(0,"readonly");Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));states.Set(0,"enabled");
+    n.Ordinal=1;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Ordinal=0;
+    AssertEq(session.Frame(),revision);AssertEq(session.Fingerprint(),stamp);n.Value=n.Maximum;
+    Assert(session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));AssertEq(session.Frame(),revision+1);session.Close();
+}

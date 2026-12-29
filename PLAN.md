@@ -20,6 +20,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Explicit Dev-only typed `set-text` (non-sensitive single-line textfield, max 256 bytes/per-field cap, empty clear) and `toggle` (checkbox state) capability, exact current stamp/ID/ordinal/topmost and distinct app dispatch; no arbitrary input/eval. Strict VM/native 1/1; actual native two-process test mutates owned text with digest proof/clear, toggles actual checkbox state, rejects sensitive/wrong role/stale/invalid payload and isolates second instance. Ordinary GUI/Release and existing activate unchanged.
 
+- [x] Explicit enabled non-sensitive slider `set-value` exact interoperable signed integer range/step/current, no rounding/clamping/injection; distinct app dispatch. Strict VM/native 1/1 range/step/current/role/state; actual native two-process slider mutation -5/max10, invalid type/off-step/range/stale rejection and second-instance isolation.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).

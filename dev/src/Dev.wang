@@ -6,14 +6,15 @@ pub class Control { Id:string; X:int64; Y:int64; Width:int64; Height:int64; }
 pub class Semantic { Id:string; Ordinal:int32; Role:string; Label:string; States:List<string>; CanActivate:bool; }
 pub class SemanticLink { ChildId:string; ChildOrdinal:int32; ParentId:string; ParentOrdinal:int32; }
 pub class SemanticCapability { Id:string; Ordinal:int32; Kind:string; MaxBytes:int32; }
-pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; Value:string; }
-class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; }
+pub class SemanticNumeric { Id:string; Ordinal:int32; Minimum:int64; Maximum:int64; Step:int64; Value:int64; }
+pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; Value:string; NumericValue:int64; }
+class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; CanSetValue:bool; Minimum:int64; Maximum:int64; Step:int64; NumericValue:int64; }
 class Input {
     Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string;
-    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; HasAction:bool; HasValue:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
+    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
 }
-fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0,Value:""};}
-fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,Action:"activate",Value:"",HasAction:false,HasValue:false,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
+fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};}
+fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,Action:"activate",Value:"",NumericValue:0,IsNumber:false,HasAction:false,HasValue:false,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
 fn SafeInstance(value:string)->bool{
     const data=Bytes.FromString(value);if(data.Len()<1 || data.Len()>64){return false;}var i:int32=0;
     while(i<data.Len()){const c=data[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==95)){return false;}i+=1;}return true;
@@ -62,9 +63,16 @@ fn Parse(data:bytes,length:int32)->Input{
         const key=scan.tokens.Get(i);if(key.kind!="key"||i+2>=scan.tokens.Len()-1||scan.tokens.Get(i+1).kind!="colon"){return input;}
         const name=jsonwire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){return input;}
         const k=name.data.AsString();const value=scan.tokens.Get(i+2);
-        if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"||k=="action"||k=="value"){
+        if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"||k=="action"){
             if(value.kind!="string"){return input;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
-            if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else if(k=="action"){input.Action=s;input.HasAction=true;}else if(k=="value"){input.Value=s;input.HasValue=true;}else{input.Id=s;input.HasId=true;}
+            if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else if(k=="action"){input.Action=s;input.HasAction=true;}else{input.Id=s;input.HasId=true;}
+        }else if(k=="value"){
+            input.HasValue=true;
+            if(value.kind=="string"){
+                const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}input.Value=d.data.AsString();
+            }else if(value.kind=="number"){
+                const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}input.NumericValue=n.value;input.IsNumber=true;
+            }else{return input;}
         }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"||k=="offset"||k=="limit"){
             if(value.kind!="number"){return input;}const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
             if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else if(k=="y"){input.Y=n.value;input.HasY=true;}else if(k=="offset"){if(n.value<0||n.value>4096){return input;}input.Offset=n.value as int32;input.HasOffset=true;}else{if(n.value<1||n.value>128){return input;}input.Limit=n.value as int32;input.HasLimit=true;}
@@ -77,7 +85,8 @@ fn Parse(data:bytes,length:int32)->Input{
 fn Rectangle(c:Registered)->json{
     const d=Json.Object();d.Put("id",Json.FromString(c.Id));d.Put("ordinal",Json.FromI64(c.Ordinal));d.Put("x",Json.FromI64(c.X));d.Put("y",Json.FromI64(c.Y));d.Put("width",Json.FromI64(c.Width));d.Put("height",Json.FromI64(c.Height));d.Put("role",Json.FromString(c.Role));d.Put("label",Json.FromString(c.Label));
     const states=Json.Array();var i:int32=0;while(i<c.States.Len()){Json.Push(states,Json.FromString(c.States.Get(i)));i+=1;}d.Put("states",states);
-    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}if(c.TextLimit>0){Json.Push(actions,Json.FromString("set-text"));d.Put("textMaxBytes",Json.FromI64(c.TextLimit));}if(c.CanToggle){Json.Push(actions,Json.FromString("toggle"));}d.Put("actions",actions);
+    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}if(c.TextLimit>0){Json.Push(actions,Json.FromString("set-text"));d.Put("textMaxBytes",Json.FromI64(c.TextLimit));}if(c.CanToggle){Json.Push(actions,Json.FromString("toggle"));}
+    if(c.CanSetValue){Json.Push(actions,Json.FromString("set-value"));const numeric=Json.Object();numeric.Put("minimum",Json.FromI64(c.Minimum));numeric.Put("maximum",Json.FromI64(c.Maximum));numeric.Put("step",Json.FromI64(c.Step));numeric.Put("value",Json.FromI64(c.NumericValue));d.Put("numeric",numeric);}d.Put("actions",actions);
     if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
 }
 fn Inside(c:Registered,x:int64,y:int64)->bool{return x>=c.X&&y>=c.Y&&x<c.X+c.Width&&y<c.Y+c.Height;}
@@ -100,9 +109,12 @@ pub class Session {
         const empty:List<SemanticCapability> = List.New();return self.PublishActionContext(width,height,controls,metadata,links,empty,context);
     }
     pub fn PublishActionContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,context:string)->bool{
+        const empty:List<SemanticNumeric> = List.New();return self.PublishNumericContext(width,height,controls,metadata,links,capabilities,empty,context);
+    }
+    pub fn PublishNumericContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string)->bool{
         self.published=false;
         if(Bytes.FromString(context).Len()>4096){return false;}
-        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
+        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()||numerics.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
         const next:List<Registered> = List.New();const ordinals:Map<string,int32> = Map.New();const byKey:Map<string,int32> = Map.New();const indices:Map<string,int32> = Map.New();const array=Json.Array();var i:int32=0;
         while(i<metadata.Len()){
             const m=metadata.Get(i);const key=SemanticKey(m.Id,m.Ordinal);if(!ValidSemantic(m)||byKey.Has(key)){return false;}byKey.Set(key,i);i+=1;
@@ -117,7 +129,7 @@ pub class Session {
                 const m=metadata.Get(byKey.Get(key));role=m.Role;label=m.Label;canActivate=m.CanActivate;var j:int32=0;
                 while(j<m.States.Len()){states.Push(m.States.Get(j));j+=1;}matched+=1;
             }else{states.Push("enabled");}
-            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1,TextLimit:0,CanToggle:false};indices.Set(key,i);next.Push(item);i+=1;
+            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1,TextLimit:0,CanToggle:false,CanSetValue:false,Minimum:0,Maximum:0,Step:0,NumericValue:0};indices.Set(key,i);next.Push(item);i+=1;
         }
         if(matched!=metadata.Len()){return false;}
         i=0;while(i<links.Len()){
@@ -139,6 +151,15 @@ pub class Session {
             }else if(capability.Kind=="toggle"){
                 if(c.Role!="checkbox"||c.CanToggle||capability.MaxBytes!=0||(!HasState(c,"checked")&&!HasState(c,"unchecked"))){return false;}c.CanToggle=true;
             }else{return false;}
+        }
+        // Exact interoperable integer values avoid JSON float ambiguity and overflow.
+        i=0;while(i<numerics.Len()){
+            const n=numerics.Get(i);i+=1;
+            if(!ValidId(n.Id)||n.Ordinal<0||n.Ordinal>4095||n.Minimum< -9007199254740990||n.Maximum>9007199254740990||n.Minimum>=n.Maximum||n.Step<1||n.Step>n.Maximum-n.Minimum||
+                (n.Maximum-n.Minimum)%n.Step!=0||n.Value<n.Minimum||n.Value>n.Maximum||(n.Value-n.Minimum)%n.Step!=0){return false;}
+            const key=SemanticKey(n.Id,n.Ordinal);if(!indices.Has(key)){return false;}
+            const c=next.Get(indices.Get(key));if(c.Role!="slider"||c.CanSetValue||HasState(c,"disabled")||HasState(c,"readonly")||HasState(c,"busy")||HasState(c,"sensitive")){return false;}
+            c.CanSetValue=true;c.Minimum=n.Minimum;c.Maximum=n.Maximum;c.Step=n.Step;c.NumericValue=n.Value;
         }
         // One parent per node and iterative color traversal give O(n) cycle validation.
         const marks:List<int32> = List.New();const path:List<int32> = List.New();i=0;while(i<next.Len()){marks.Push(0);i+=1;}
@@ -220,22 +241,23 @@ pub class Session {
         if(!input.HasFrame||!input.HasFingerprint||!self.published||input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
         if(input.Operation!="action"){
             if(input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
-            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:""};
+            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
         }
         if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
-        if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"){return self.Reject("unknown-action");}
-        if((input.Action=="set-text")!=input.HasValue||(input.Action!="activate"&&(input.HasX||input.HasY))){return self.Reject("invalid-request");}
+        if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"&&input.Action!="set-value"){return self.Reject("unknown-action");}
+        if(((input.Action=="set-text"||input.Action=="set-value")!=input.HasValue)||(input.Action=="set-text"&&input.IsNumber)||(input.Action=="set-value"&&!input.IsNumber)||(input.Action!="activate"&&(input.HasX||input.HasY))){return self.Reject("invalid-request");}
         var selected:int32=-1;var matches:int32=0;var i:int32=0;
         const candidates=Json.Array();
         while(i<self.controls.Len()){const c=self.controls.Get(i);if(c.Id==input.Id){matches+=1;if(candidates.Len()<128){Json.Push(candidates,Rectangle(c));}if(!input.HasOrdinal||c.Ordinal==input.Ordinal){selected=i;}}i+=1;}
         if(matches==0||selected<0){return self.Reject("unknown-control");}
         if(!input.HasOrdinal&&matches>1){const d=self.Response(false,"ambiguous-control");d.Put("candidates",candidates);d.Put("candidateTotal",Json.FromI64(matches));self.Queue(d);return NotReady();}
         const item=self.controls.Get(selected);
-        if(input.Action=="activate"&&!item.CanActivate||input.Action=="toggle"&&!item.CanToggle||input.Action=="set-text"&&item.TextLimit<=0){return self.Reject("action-unavailable");}
-        if(input.Action=="set-text"&&!ValidText(input.Value,item.TextLimit)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
+        if(input.Action=="activate"&&!item.CanActivate||input.Action=="toggle"&&!item.CanToggle||input.Action=="set-text"&&item.TextLimit<=0||input.Action=="set-value"&&!item.CanSetValue){return self.Reject("action-unavailable");}
+        if(input.Action=="set-text"&&!ValidText(input.Value,item.TextLimit)){return self.Reject("invalid-value");}
+        if(input.Action=="set-value"&&(input.NumericValue<item.Minimum||input.NumericValue>item.Maximum||(input.NumericValue-item.Minimum)%item.Step!=0)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
         if(!Inside(item,x,y)){return self.Reject("outside-control");}
         i=self.controls.Len()-1;while(i>selected){if(Inside(self.controls.Get(i),x,y)){return self.Reject("occluded-control");}i-=1;}
-        self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value};
+        self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value,NumericValue:input.NumericValue};
     }
     pub fn Poll()->Request{
         if(self.listener<=0){return NotReady();}

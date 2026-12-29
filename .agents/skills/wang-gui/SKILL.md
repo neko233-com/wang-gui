@@ -45,3 +45,5 @@ For lower token use, Dev publishes optional `PublishSemanticContext` metadata ke
 `PublishTreeContext` takes optional exact `SemanticLink` parent pairs. Use `children` to read bounded roots or one parent node’s direct children (exact ordinal if duplicate), page with the same frame fingerprint. No recursive tree dump or inferred OS accessibility; publish only app-owned visible geometry and explicit semantic links. Invalid duplicate/cyclic/unknown links refuse publication.
 
 For typed Dev mutations opt in exact `SemanticCapability` via `PublishActionContext`: `set-text` only non-sensitive single-line textfield with max bytes, `toggle` only checkbox with checked/unchecked state. Dispatch returned `Request.Operation` explicitly and use `Value` only for bounded text, then redraw and publish; never treat text as command/path, echo secrets, or auto-replay stale actions.
+
+`PublishNumericContext` optionally declares exact safe integer slider bounds/step/current via `SemanticNumeric`; send `set-value` with a JSON integer and dispatch `Request.NumericValue` only to that opted control. Refuse float/string/off-step values and stale frames; no arbitrary pointer movement.

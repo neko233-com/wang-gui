@@ -2,7 +2,7 @@ import "../src/Dev.wang" as dev;
 import fs;
 import os;
 @Version("1")
-fn Publish(s:dev.Session,revision:int64,checked:bool,fieldText:string,textEdited:bool){
+fn Publish(s:dev.Session,revision:int64,checked:bool,fieldText:string,textEdited:bool,sliderValue:int64){
     const controls:List<dev.Control> = List.New();
     controls.Push(new dev.Control{Id:"choice",X:0,Y:0,Width:80,Height:40});
     controls.Push(new dev.Control{Id:"choice",X:100,Y:0,Width:80,Height:40});
@@ -10,7 +10,7 @@ fn Publish(s:dev.Session,revision:int64,checked:bool,fieldText:string,textEdited
     controls.Push(new dev.Control{Id:"over",X:0,Y:60,Width:40,Height:40});
     controls.Push(new dev.Control{Id:"edit/汉",X:100,Y:60,Width:80,Height:40});
     controls.Push(new dev.Control{Id:"disabled",X:100,Y:105,Width:80,Height:15});
-    controls.Push(new dev.Control{Id:"field",X:0,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"checkbox",X:100,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"secret",X:0,Y:160,Width:90,Height:20});
+    controls.Push(new dev.Control{Id:"field",X:0,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"checkbox",X:100,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"secret",X:0,Y:160,Width:90,Height:20});controls.Push(new dev.Control{Id:"slider",X:100,Y:160,Width:90,Height:20});
     const metadata:List<dev.Semantic> = List.New();const choiceStates:List<string> = List.New();choiceStates.Push("selected");
     metadata.Push(new dev.Semantic{Id:"choice",Ordinal:0,Role:"tab",Label:"First choice",States:choiceStates,CanActivate:true});
     const otherStates:List<string> = List.New();otherStates.Push("enabled");
@@ -20,28 +20,31 @@ fn Publish(s:dev.Session,revision:int64,checked:bool,fieldText:string,textEdited
     const fieldStates:List<string> = List.New();fieldStates.Push("enabled");metadata.Push(new dev.Semantic{Id:"field",Ordinal:0,Role:"textfield",Label:"Name",States:fieldStates,CanActivate:false});
     const boxStates:List<string> = List.New();if(checked){boxStates.Push("checked");}else{boxStates.Push("unchecked");}metadata.Push(new dev.Semantic{Id:"checkbox",Ordinal:0,Role:"checkbox",Label:"Preview enabled",States:boxStates,CanActivate:false});
     const secretStates:List<string> = List.New();secretStates.Push("sensitive");metadata.Push(new dev.Semantic{Id:"secret",Ordinal:0,Role:"textfield",Label:"Sensitive field",States:secretStates,CanActivate:false});
+    const sliderStates:List<string> = List.New();sliderStates.Push("enabled");metadata.Push(new dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Timeline frame",States:sliderStates,CanActivate:false});
     const links:List<dev.SemanticLink> = List.New();
     links.Push(new dev.SemanticLink{ChildId:"under",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
     links.Push(new dev.SemanticLink{ChildId:"over",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
     links.Push(new dev.SemanticLink{ChildId:"edit/汉",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
     links.Push(new dev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
-    links.Push(new dev.SemanticLink{ChildId:"field",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"checkbox",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"secret",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
+    links.Push(new dev.SemanticLink{ChildId:"field",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"checkbox",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"secret",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"slider",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
     const capabilities:List<dev.SemanticCapability> = List.New();capabilities.Push(new dev.SemanticCapability{Id:"field",Ordinal:0,Kind:"set-text",MaxBytes:12});capabilities.Push(new dev.SemanticCapability{Id:"checkbox",Ordinal:0,Kind:"toggle",MaxBytes:0});
     var context="count="+ToString(revision);if(textEdited){context+=",textHash="+Crypto.Sha256(fieldText);}
-    Assert(s.PublishActionContext(200,180,controls,metadata,links,capabilities,context));
+    const numeric:List<dev.SemanticNumeric> = List.New();numeric.Push(new dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-10,Maximum:10,Step:5,Value:sliderValue});
+    Assert(s.PublishNumericContext(200,180,controls,metadata,links,capabilities,numeric,context));
     // Published metadata is an owned deep snapshot, not a live alias.
     choiceStates.Set(0,"disabled");
 }
 fn main(){
     const args=os.args();AssertEq(args.Len(),2);const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
-    var count:int64=0;var checked=false;var fieldText="";var textEdited=false;Publish(s,count,checked,fieldText,textEdited);Io.Println("ready "+s.Address());
+    var count:int64=0;var checked=false;var fieldText="";var textEdited=false;var sliderValue:int64=0;Publish(s,count,checked,fieldText,textEdited,sliderValue);Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;
     while(Time.NowUs()<deadline){
         const request=s.Poll();
         if(request.Ready){
-            if(request.Operation=="action"){count+=1;Publish(s,count,checked,fieldText,textEdited);Assert(s.Reply(true,"ok",request.Id+":"+ToString(request.Ordinal)+":"+ToString(request.X)+":"+ToString(request.Y)));}
-            else if(request.Operation=="set-text"){AssertEq(request.Id,"field");fieldText=request.Value;textEdited=true;count+=1;Publish(s,count,checked,fieldText,textEdited);Assert(s.Reply(true,"ok","text-bytes="+ToString(Bytes.FromString(fieldText).Len())));}
-            else if(request.Operation=="toggle"){AssertEq(request.Id,"checkbox");checked=!checked;count+=1;Publish(s,count,checked,fieldText,textEdited);Assert(s.Reply(true,"ok","checked="+ToString(checked)));}
+            if(request.Operation=="action"){count+=1;Publish(s,count,checked,fieldText,textEdited,sliderValue);Assert(s.Reply(true,"ok",request.Id+":"+ToString(request.Ordinal)+":"+ToString(request.X)+":"+ToString(request.Y)));}
+            else if(request.Operation=="set-text"){AssertEq(request.Id,"field");fieldText=request.Value;textEdited=true;count+=1;Publish(s,count,checked,fieldText,textEdited,sliderValue);Assert(s.Reply(true,"ok","text-bytes="+ToString(Bytes.FromString(fieldText).Len())));}
+            else if(request.Operation=="toggle"){AssertEq(request.Id,"checkbox");checked=!checked;count+=1;Publish(s,count,checked,fieldText,textEdited,sliderValue);Assert(s.Reply(true,"ok","checked="+ToString(checked)));}
+            else if(request.Operation=="set-value"){AssertEq(request.Id,"slider");sliderValue=request.NumericValue;count+=1;Publish(s,count,checked,fieldText,textEdited,sliderValue);Assert(s.Reply(true,"ok","value="+ToString(sliderValue)));}
             else if(request.Operation=="capture"){Assert(s.Reply(false,"unsupported","fixture is headless"));}
             else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}
         }

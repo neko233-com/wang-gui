@@ -56,7 +56,7 @@ def main(binary):
             b, pb, tb = launch(binary, root, "B"); processes.append(b)
             initial = request(pa, "A", ta, "inspect")
             other = request(pb, "B", tb, "inspect")
-            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 9
+            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 10
             assert other["context"] == "count=0" and pa != pb and initial["fingerprint"] != other["fingerprint"]
             assert request(pa,"A",tb,"inspect") == {"ok":False,"code":"unauthorized"}
             assert request(pb,"A",ta,"inspect") == {"ok":False,"code":"unauthorized"}
@@ -67,7 +67,7 @@ def main(binary):
             second_page=request(pa,"A",ta,"query",role="tab",offset=1,limit=1,**stamp)
             assert second_page["controls"][0]["ordinal"]==1 and second_page["nextOffset"]==-1
             assert request(pa,"A",ta,"query",id="choice")["total"]==2
-            assert request(pa,"A",ta,"query",role="slider")["controls"]==[]
+            assert request(pa,"A",ta,"query",role="link")["controls"]==[]
             assert request(pa,"A",ta,"query",role="invalid")["code"]=="invalid-request"
             assert request(pa,"A",ta,"query",offset=1)["code"]=="invalid-request"
             assert request(pa,"A",ta,"query",limit=129)["code"]=="invalid-request"
@@ -133,6 +133,19 @@ def main(binary):
             assert request(pa,"A",ta,"action",id="checkbox",action="toggle",value="true",**stamp3)["code"]=="invalid-request"
             toggled=request(pa,"A",ta,"action",id="checkbox",action="toggle",**stamp3); assert toggled["ok"] and toggled["data"]=="checked=true"
             assert request(pa,"A",ta,"query",id="checkbox")["controls"][0]["states"]==["checked"]
+            slider=request(pa,"A",ta,"query",id="slider"); num=slider["controls"][0]; stamp4=dict(frame=slider["frame"],fingerprint=slider["fingerprint"])
+            assert num["actions"]==["set-value"] and num["numeric"]=={"minimum":-10,"maximum":10,"step":5,"value":0}
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value=7,**stamp4)["code"]=="invalid-value"
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value=15,**stamp4)["code"]=="invalid-value"
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value="5",**stamp4)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value=5.0,**stamp4)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value=True,**stamp4)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="field",action="set-value",value=5,**stamp4)["code"]=="action-unavailable"
+            changed=request(pa,"A",ta,"action",id="slider",action="set-value",value=-5,**stamp4);assert changed["ok"] and changed["data"]=="value=-5"
+            current=request(pa,"A",ta,"query",id="slider");assert current["controls"][0]["numeric"]["value"]==-5
+            assert request(pa,"A",ta,"action",id="slider",action="set-value",value=10,**stamp4)["code"]=="stale-frame"
+            final=request(pa,"A",ta,"action",id="slider",action="set-value",value=10,frame=current["frame"],fingerprint=current["fingerprint"]);assert final["ok"]
+            assert request(pa,"A",ta,"query",id="slider")["controls"][0]["numeric"]["value"]==10
             assert request(pb,"B",tb,"inspect") == other
             # Do not monopolize the GUI loop with partial clients. Timeout releases lane.
             with socket.create_connection(("127.0.0.1",pa),timeout=4) as stalled:
@@ -141,7 +154,7 @@ def main(binary):
                 frame = request(port,name,token,"inspect")
                 assert request(port,name,token,"close",frame=frame["frame"],fingerprint=frame["fingerprint"])["ok"]
                 assert proc.wait(timeout=4)==0, proc.stderr.read().decode()
-            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass hierarchy=pass typed-actions=pass")
+            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass hierarchy=pass typed-actions=pass numeric=pass")
         finally:
             for proc in processes:
                 if proc.poll() is None:
