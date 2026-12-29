@@ -232,3 +232,11 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   VM/native3/3, v1 unchanged existing VM5/5; exact tiny packet and future
   GPU/ownership gate [TextureProviderV2](drawlist/TextureProviderV2.md).
   Native texture lifetime/actual GPU provider still open (no fake v2 output).
+
+- [x] Pure independent atlas packing canonical sort/shelf, stable ID and plan
+  fingerprint, ≤8 pages/8MiB page/32MiB aggregate, only selected owned page,
+  exact edge extrusion and UV Q16 bulk, glyph mask RGBA, own bounded
+  compressed RGBA8 PNG decode and one authorized-path loader. Actual stock0
+  VM/native3/3 including tiny real compressed synthetic decode and negative
+  digest/CRC/budgets. [Scope](atlas/README.md); real file/own font page/native
+  texture atlas and larger incremental pages remain distinct acceptance.

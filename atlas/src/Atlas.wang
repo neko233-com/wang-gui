@@ -1,0 +1,91 @@
+// Pure Wang deterministic atlas page planning and owned page materialization.
+// Only standard checked filesystem and PNG/zlib reader; no system raster/Ptr.
+import binary;
+import fs;
+import png_compressed;
+@Version("1")
+pub class TileSpec { Id:string;Width:int32;Height:int32; }
+pub class Page { Width:int32;Height:int32; }
+pub class Placement { Id:string;PageIndex:int32;X:int32;Y:int32;Width:int32;Height:int32; }
+pub class AtlasPlan { Ok:bool;Code:string;MaxWidth:int32;MaxHeight:int32;Padding:int32;MaxPages:int32;Pages:[Page];Placements:[Placement];Specs:[TileSpec];Fingerprint:string; }
+pub class Payload { Ok:bool;Code:string;Id:string;Width:int32;Height:int32;Data:bytes; }
+pub class PageData { Ok:bool;Code:string;Width:int32;Height:int32;Data:bytes; }
+pub class UVEntry { Id:string;PageIndex:int32;U0:int64;V0:int64;U1:int64;V1:int64; }
+pub class UVList { Ok:bool;Code:string;Entries:[UVEntry]; }
+pub class UV { Ok:bool;U0:int64;V0:int64;U1:int64;V1:int64; }
+pub class PngTileResult { Ok:bool;Code:string;EncodedSha256:string;Tile:Payload; }
+fn ValidId(id:string)->bool{const b=id.AsBytes();if(b.Len()<1||b.Len()>128){return false;}for i in 0..b.Len(){const c=b[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==46||c==58||c==95)){return false;}}return true;}
+fn LessId(a:string,b:string)->bool{const x=a.AsBytes();const y=b.AsBytes();const n=Math.Imin(x.Len(),y.Len()) as int32;for i in 0..n{if(x[i]!=y[i]){return x[i]<y[i];}}return x.Len()<y.Len();}
+fn Before(a:TileSpec,b:TileSpec)->bool{if(a.Height!=b.Height){return a.Height>b.Height;}if(a.Width!=b.Width){return a.Width>b.Width;}return LessId(a.Id,b.Id);}
+fn BadPlan(code:string)->AtlasPlan{return new AtlasPlan{Ok:false,Code:code,MaxWidth:0,MaxHeight:0,Padding:0,MaxPages:0,Pages:[],Placements:[],Specs:[],Fingerprint:""};}
+fn BadPayload(code:string)->Payload{return new Payload{Ok:false,Code:code,Id:"",Width:0,Height:0,Data:Bytes.New(0)};}
+fn BadPage(code:string)->PageData{return new PageData{Ok:false,Code:code,Width:0,Height:0,Data:Bytes.New(0)};}
+fn BadUV()->UV{return new UV{Ok:false,U0:0,V0:0,U1:0,V1:0};}
+fn BadPng(code:string)->PngTileResult{return new PngTileResult{Ok:false,Code:code,EncodedSha256:"",Tile:BadPayload(code)};}
+fn Shape(width:int32,height:int32)->bool{return width>=1&&height>=1&&width<=4096&&height<=4096&&(width as int64)*(height as int64)<=2097152;}
+fn CopySpec(s:TileSpec)->TileSpec{return new TileSpec{Id:s.Id.AsBytes().AsString(),Width:s.Width,Height:s.Height};}
+fn Order(specs:[TileSpec])->[int32]{
+    var order:[int32]=[];for i in 0..specs.Len(){order.Push(i);}var step:int32=1;
+    while(step<order.Len()){var next:[int32]=[];var start:int32=0;while(start<order.Len()){
+        const mid=Math.Imin(start+step,order.Len()) as int32;const end=Math.Imin(start+step*2,order.Len()) as int32;var left=start;var right=mid;
+        while(left<mid||right<end){if(right>=end||(left<mid&&Before(specs[order[left]],specs[order[right]]))){next.Push(order[left]);left+=1;}else{next.Push(order[right]);right+=1;}}
+        start=end;
+    }order=next;step*=2;}return order;
+}
+pub fn BuildAtlas(specs:[TileSpec],maxWidth:int32,maxHeight:int32,padding:int32,maxPages:int32)->AtlasPlan{
+    if(!Shape(maxWidth,maxHeight)||padding<1||padding>4||maxPages<1||maxPages>8||specs.Len()>4096){return BadPlan("atlas_limit");}
+    var seen:Map<string,bool> = Map.New();for i in 0..specs.Len(){const item=specs[i];if(!ValidId(item.Id)||seen.Has(item.Id)||!Shape(item.Width,item.Height)||item.Width+2*padding>maxWidth||item.Height+2*padding>maxHeight){return BadPlan("invalid_or_duplicate_tile");}seen.Set(item.Id,true);}
+    const order=Order(specs);var canonical:[TileSpec]=[];var pages:[Page]=[];var placements:[Placement]=[];
+    var x:int32=0;var y:int32=0;var rowHeight:int32=0;var usedWidth:int32=0;var usedHeight:int32=0;var totalPixels:int64=0;
+    for i in 0..order.Len(){const s=specs[order[i]];const w=s.Width+2*padding;const h=s.Height+2*padding;
+        if(x+w>maxWidth){x=0;y+=rowHeight;rowHeight=0;}
+        if(y+h>maxHeight){if(usedWidth<=0||usedHeight<=0||pages.Len()+1>=maxPages){return BadPlan("page_limit");}totalPixels+=(usedWidth as int64)*(usedHeight as int64);if(totalPixels>8388608){return BadPlan("aggregate_pixel_limit");}pages.Push(new Page{Width:usedWidth,Height:usedHeight});x=0;y=0;rowHeight=0;usedWidth=0;usedHeight=0;}
+        canonical.Push(CopySpec(s));placements.Push(new Placement{Id:s.Id.AsBytes().AsString(),PageIndex:pages.Len(),X:x+padding,Y:y+padding,Width:s.Width,Height:s.Height});x+=w;rowHeight=Math.Imax(rowHeight,h) as int32;usedWidth=Math.Imax(usedWidth,x) as int32;usedHeight=Math.Imax(usedHeight,y+h) as int32;
+    }
+    if(usedWidth>0){totalPixels+=(usedWidth as int64)*(usedHeight as int64);if(totalPixels>8388608){return BadPlan("aggregate_pixel_limit");}pages.Push(new Page{Width:usedWidth,Height:usedHeight});}
+    var stamp=Crypto.Sha256("Atlas/v1|"+ToString(maxWidth)+"|"+ToString(maxHeight)+"|"+ToString(padding)+"|"+ToString(maxPages));
+    for i in 0..pages.Len(){stamp=Crypto.Sha256(stamp+"|page|"+ToString(pages[i].Width)+"|"+ToString(pages[i].Height));}
+    for i in 0..placements.Len(){const p=placements[i];stamp=Crypto.Sha256(stamp+"|tile|"+ToString(p.Id.AsBytes().Len())+":"+p.Id+"|"+ToString(p.PageIndex)+"|"+ToString(p.X)+"|"+ToString(p.Y)+"|"+ToString(p.Width)+"|"+ToString(p.Height));}
+    return new AtlasPlan{Ok:true,Code:"",MaxWidth:maxWidth,MaxHeight:maxHeight,Padding:padding,MaxPages:maxPages,Pages:pages,Placements:placements,Specs:canonical,Fingerprint:stamp};
+}
+fn Rebuild(plan:AtlasPlan)->AtlasPlan{if(!plan.Ok){return BadPlan("invalid_atlas_plan");}const result=BuildAtlas(plan.Specs,plan.MaxWidth,plan.MaxHeight,plan.Padding,plan.MaxPages);if(!result.Ok||result.Fingerprint!=plan.Fingerprint){return BadPlan("stale_atlas_plan");}return result;}
+pub fn MakeRgbaTile(id:string,width:int32,height:int32,rgba:bytes)->Payload{
+    if(!ValidId(id)||!Shape(width,height)||rgba.Len() as int64!=(width as int64)*(height as int64)*4){return BadPayload("invalid_rgba_tile");}
+    return new Payload{Ok:true,Code:"",Id:id.AsBytes().AsString(),Width:width,Height:height,Data:rgba.Slice(0,rgba.Len())};
+}
+pub fn MakeGlyphTile(id:string,width:int32,height:int32,alpha:bytes)->Payload{
+    if(!ValidId(id)||width<1||height<1||width>128||height>128||alpha.Len()!=width*height){return BadPayload("invalid_glyph_tile");}
+    const rgba=Bytes.New(width*height*4);for i in 0..alpha.Len(){rgba[i*4]=255;rgba[i*4+1]=255;rgba[i*4+2]=255;rgba[i*4+3]=alpha[i];}return new Payload{Ok:true,Code:"",Id:id.AsBytes().AsString(),Width:width,Height:height,Data:rgba};
+}
+pub fn MaterializePage(plan:AtlasPlan,index:int32,payloads:[Payload])->PageData{
+    const canonical=Rebuild(plan);if(!canonical.Ok||index<0||index>=canonical.Pages.Len()||payloads.Len()>4096){return BadPage("invalid_page_plan");}
+    var lookup:Map<string,int32> = Map.New();var expected:int32=0;for i in 0..payloads.Len(){const p=payloads[i];if(!p.Ok||!ValidId(p.Id)||lookup.Has(p.Id)||!Shape(p.Width,p.Height)||p.Data.Len() as int64!=(p.Width as int64)*(p.Height as int64)*4){return BadPage("invalid_page_payload");}lookup.Set(p.Id,i);}
+    for i in 0..canonical.Placements.Len(){const placement=canonical.Placements[i];if(placement.PageIndex==index){expected+=1;if(!lookup.Has(placement.Id)){return BadPage("missing_page_payload");}const p=payloads[lookup.Get(placement.Id)];if(p.Width!=placement.Width||p.Height!=placement.Height){return BadPage("page_payload_shape_mismatch");}}}
+    if(expected!=payloads.Len()){return BadPage("unexpected_page_payload");}
+    const page=canonical.Pages[index];const rgba=Bytes.New(page.Width*page.Height*4);const padding=canonical.Padding;
+    for i in 0..canonical.Placements.Len(){const placement=canonical.Placements[i];if(placement.PageIndex!=index){continue;}const p=payloads[lookup.Get(placement.Id)];
+        for row in 0..p.Height+2*padding{const sourceY=Math.Imin(p.Height-1,Math.Imax(0,row-padding)) as int32;const src=sourceY*p.Width*4;const dst=((placement.Y-padding+row)*page.Width+placement.X)*4;
+            binary.copy(rgba,dst,p.Data,src,p.Width*4);for j in 1..padding+1{binary.copy(rgba,dst-j*4,p.Data,src,4);binary.copy(rgba,dst+(p.Width-1+j)*4,p.Data,src+(p.Width-1)*4,4);}
+        }
+    }return new PageData{Ok:true,Code:"",Width:page.Width,Height:page.Height,Data:rgba};
+}
+fn Q16(n:int32,total:int32)->int64{return ((n as int64)*65536+total/2)/total;}
+pub fn TileUV(plan:AtlasPlan,id:string)->UV{
+    const canonical=Rebuild(plan);if(!canonical.Ok){return BadUV();}for i in 0..canonical.Placements.Len(){const p=canonical.Placements[i];if(p.Id==id){const page=canonical.Pages[p.PageIndex];return new UV{Ok:true,U0:Q16(p.X,page.Width),V0:Q16(p.Y,page.Height),U1:Q16(p.X+p.Width,page.Width),V1:Q16(p.Y+p.Height,page.Height)};}}return BadUV();
+}
+pub fn TileUVs(plan:AtlasPlan)->UVList{
+    const canonical=Rebuild(plan);if(!canonical.Ok){return new UVList{Ok:false,Code:canonical.Code,Entries:[]};}var result:[UVEntry]=[];
+    for i in 0..canonical.Placements.Len(){const p=canonical.Placements[i];const page=canonical.Pages[p.PageIndex];result.Push(new UVEntry{Id:p.Id.AsBytes().AsString(),PageIndex:p.PageIndex,U0:Q16(p.X,page.Width),V0:Q16(p.Y,page.Height),U1:Q16(p.X+p.Width,page.Width),V1:Q16(p.Y+p.Height,page.Height)});}
+    return new UVList{Ok:true,Code:"",Entries:result};
+}
+fn ValidSha(s:string)->bool{if(s.AsBytes().Len()!=64){return false;}const data=s.AsBytes();for i in 0..64{const c=data[i];if(!((c>=48&&c<=57)||(c>=97&&c<=102))){return false;}}return true;}
+pub fn DecodePngTile(id:string,encoded:bytes,expectedSha:string,maxInput:int32,maxOutput:int32,maxWork:int64)->PngTileResult{
+    if(!ValidId(id)||(expectedSha!=""&&!ValidSha(expectedSha))||maxInput<1||maxInput>8388608||maxOutput<4||maxOutput>8388608||maxWork<1||maxWork>200000000||encoded.Len()>maxInput){return BadPng("invalid_png_budget");}
+    const sha=Crypto.Sha256Hex(Crypto.HexEncode(encoded));if(expectedSha!=""&&expectedSha!=sha){return BadPng("png_digest_mismatch");}
+    const decoded=png_compressed.decode_rgba8(encoded,0,encoded.Len(),maxInput,maxOutput,maxWork);if(!decoded.ok){return BadPng(decoded.code);}
+    const tile=MakeRgbaTile(id,decoded.width,decoded.height,decoded.data);if(!tile.Ok){return BadPng(tile.Code);}return new PngTileResult{Ok:true,Code:"",EncodedSha256:sha,Tile:tile};
+}
+pub fn ReadPngTile(id:string,path:string,expectedSha:string,maxInput:int32,maxOutput:int32,maxWork:int64)->PngTileResult{
+    if(!ValidId(id)||(expectedSha!=""&&!ValidSha(expectedSha))||maxInput<1||maxInput>8388608||maxOutput<4||maxOutput>8388608||maxWork<1||maxWork>200000000){return BadPng("invalid_png_budget");}
+    const file=fs.read_byte_buf_limited_large(path,maxInput as int64);if(!file.ok){return BadPng(file.kind);}return DecodePngTile(id,file.data,expectedSha,maxInput,maxOutput,maxWork);
+}

@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-atlas"
+version = "0.1.0"
+entry = "src/Atlas.wang"
+description = "Deterministic bounded immutable RGBA texture/glyph atlas packing and own PNG loader"
