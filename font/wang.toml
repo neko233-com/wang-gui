@@ -2,4 +2,4 @@
 name = "wang-gui-font"
 version = "0.1.0"
 entry = "src/Font.wang"
-description = "Pinned bounded TrueType metrics and deterministic unhinted simple-glyph masks"
+description = "Pinned bounded TrueType metrics and deterministic fractional device-pixel glyph masks with owned cache"

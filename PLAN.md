@@ -171,6 +171,15 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   03c4bd06d3bef5146c955861e91d475c680a66e80f7fb7dc294d18d659abcb26,
   cmap4/12 agree, A 中 advance1832, whitespace blank, closed reader refused.
   No native GPU, system-raster or full shaping claim.
+- [x] Exact integer winding crossing sweep: old/new 34 admitted Noto masks
+  and offsets identical across seven characters at ppem8/12/20/32/48,
+  unchanged dense limit, VM/native6/6, paired Apple native warm median
+  467702→13535µs (34.55× raster-only). Public source929f7ba + receipt74b6382.
+- [x] Exact quarter physical ppem/quarter device phase and bounded pinned
+  glyph mask cache. Actual native 12 DPI frames 100/125/150/200% × logical
+  10/12/14, 240 glyph placements, 205 unique masks/275 hits, 38424B peak
+  resident alpha; original masks unchanged. Independent FreeType reference
+  crops differ; not hint or renderer parity. [Font gates](font/PLAN.md).
 - [ ] Efficient own glyph atlas typed texture provider, broader composite/
   shaping and CJK/Unicode coverage, deterministic actual renderer pixel
   tolerance across platforms. Existing system font raster is a transition.

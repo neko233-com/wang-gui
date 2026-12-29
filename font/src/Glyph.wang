@@ -87,20 +87,29 @@ fn Crossing(e:Edge,sx:int64,sy:int64,den:int64,step:int64,samples:int32)->int32{
     const stride=dy*step;var end=(cross-1)/stride+1;
     if(end>samples as int64){end=samples as int64;}return end as int32;
 }
-pub fn Raster(o:Outline,units:int64,ppem:int64)->Mask{
-    if(!o.Ok){return BadMask(o.Code);}if(!ValidOutline(o)||units<16||units>16384||ppem<8||ppem>64){return BadMask("invalid_outline_or_size");}
-    const left=FloorDiv(o.MinX*ppem,units);const right=CeilDiv(o.MaxX*ppem,units);const bottom=FloorDiv(o.MinY*ppem,units);const top=CeilDiv(o.MaxY*ppem,units);
+pub fn Raster(o:Outline,units:int64,ppem:int64)->Mask{return RasterPhase(o,units,ppem,0,0);}
+// Device-pixel placement phase in quarters, right/down. No mask filtering.
+pub fn RasterPhase(o:Outline,units:int64,ppem:int64,phaseX:int32,phaseY:int32)->Mask{
+    if(!o.Ok){return BadMask(o.Code);}if(ppem<8||ppem>64){return BadMask("invalid_outline_or_size");}
+    return RasterDeviceQuarter(o,units,ppem*4,phaseX,phaseY);
+}
+// Physical ppem in quarters, allowing exact 125%/150% DPI without bitmap scaling.
+pub fn RasterDeviceQuarter(o:Outline,units:int64,ppemQuarter:int64,phaseX:int32,phaseY:int32)->Mask{
+    if(phaseX<0||phaseX>3||phaseY<0||phaseY>3){return BadMask("invalid_pixel_phase");}
+    if(!o.Ok){return BadMask(o.Code);}if(!ValidOutline(o)||units<16||units>16384||ppemQuarter<32||ppemQuarter>256){return BadMask("invalid_outline_or_size");}
+    const px=(phaseX as int64)*units;const py=(phaseY as int64)*units;
+    const left=FloorDiv(o.MinX*ppemQuarter+px,units*4);const right=CeilDiv(o.MaxX*ppemQuarter+px,units*4);const bottom=FloorDiv(o.MinY*ppemQuarter-py,units*4);const top=CeilDiv(o.MaxY*ppemQuarter-py,units*4);
     const w=right-left;const h=top-bottom;if(w<0||h<0||w>128||h>128){return BadMask("mask_dimension_limit");}
     if(o.Points.Len()==0||w==0||h==0){return new Mask{Ok:true,Code:"",Width:0,Height:0,OffsetX:left,OffsetY:-top,Alpha:Bytes.New(0)};}
     var edges=new Edges{Ok:true,Items:[]};var first:int32=0;for i in 0..o.Ends.Len(){const last=o.Ends[i];if(!edges.Contour(o,first,last)){return BadMask("outline_edge_limit");}first=last+1;}
     if(edges.Items.Len() as int64*w*h*16>20000000){return BadMask("raster_work_limit");}
-    const alpha=Bytes.New((w*h) as int32);const den=ppem*8;
-    const samples=(w*4) as int32;const firstX=(left*8+1)*units*64;const step=2*units*64;
+    const alpha=Bytes.New((w*h) as int32);const den=ppemQuarter*8;
+    const samples=(w*4) as int32;const firstX=(left*8+1-2*phaseX as int64)*units*256;const step=2*units*256;
     var deltas:[int32]=[];for i in 0..samples+1{deltas.Push(0);}
     for row in 0..h{
         for sy in 0..4{
             for i in 0..samples+1{deltas[i]=0;}
-            const ny=((top-row)*8-2*sy-1)*units*64;var winding:int32=0;
+            const ny=((top-row)*8-2*sy-1+2*phaseY as int64)*units*256;var winding:int32=0;
             for i in 0..edges.Items.Len(){const e=edges.Items[i];const end=Crossing(e,firstX,ny,den,step,samples);
                 if(end>0){var direction:int32=1;if(e.Y1<e.Y0){direction=-1;}winding+=direction;deltas[end]-=direction;}
             }

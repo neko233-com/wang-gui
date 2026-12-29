@@ -79,3 +79,5 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
   high-DPI grayscale masks on GPU/WARP/CPU; native backing pixels, no glyph
   stretch. CPU high-DPI uses bounded tiled offscreen and explicit dirty
   revision, app-owned presentation separate from actual OS swap.
+
+- Follow the independent [font/AGENTS.md](font/AGENTS.md) and [font/PLAN.md](font/PLAN.md) for exact custom font content/face/physical-size/phase/style/variation/fallback cache keys, bounded parser/shaping, atomic generation custody and mature stock0 provider provenance. Current fractional physical pinned Noto/cache and independent reference are scoped, not custom-font/hinting acceptance.

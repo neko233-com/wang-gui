@@ -1,0 +1,25 @@
+import "../src/Font.wang" as font;
+@Version("1")
+fn main(){
+    const path="fonts/NotoSansSC-Regular.ttf";const start=Time.NowUs();var cache=font.OpenCachedNotoSansSC(path,512,2097152);Assert(cache.Ready());const openUs=Time.NowUs()-start;
+    const logical:[int32]=[10,12,14];const scales:[int32]=[100,125,150,200];const sample="Il1 AV To 资源管理器 骨骼网格";
+    var layoutUs:int64=0;var missUs:int64=0;var hitUs:int64=0;var glyphs:int64=0;
+    for s in 0..scales.Len(){for l in 0..logical.Len(){
+        const ppem=font.DevicePpemQuarter(logical[l],scales[s]);Assert(ppem>0);const t=Time.NowUs();const layout=cache.Layout(sample,1000000,true);layoutUs+=Time.NowUs()-t;Assert(layout.Ok&&layout.LineWidths.Len()==1);
+        const width=font.DevicePositionFromUnits(layout.LineWidths[0],layout.Units,ppem,0);const baseline=font.DevicePositionFromUnits(0,layout.Units,ppem,0);Assert(width.Ok&&baseline.Ok);
+        Io.Println("FRAME "+ToString(scales[s])+" "+ToString(logical[l])+" "+ToString(ppem)+" "+ToString(width.Pixel)+" "+ToString(width.Phase));
+        for i in 0..layout.Glyphs.Len(){const g=layout.Glyphs[i];const x=font.DevicePositionFromUnits(g.XUnits,layout.Units,ppem,0);Assert(x.Ok);
+            const a=Time.NowUs();const m=cache.Get(g.Scalar,ppem,x.Phase,baseline.Phase);missUs+=Time.NowUs()-a;Assert(m.Ok);
+            const b=Time.NowUs();const again=cache.Get(g.Scalar,ppem,x.Phase,baseline.Phase);hitUs+=Time.NowUs()-b;Assert(again.Ok&&Crypto.HexEncode(again.Alpha)==Crypto.HexEncode(m.Alpha));
+            Io.Println("MASK "+ToString(g.Scalar)+" "+ToString(x.Pixel)+" "+ToString(x.Phase)+" "+ToString(m.OffsetX)+" "+ToString(m.OffsetY)+" "+ToString(m.Width)+" "+ToString(m.Height)+" "+Crypto.HexEncode(m.Alpha));glyphs+=1;
+        }
+    }}
+    const stats=cache.Status();AssertEq(stats.Hits+stats.Misses,glyphs*2);AssertEq(stats.Evictions,0);Assert(stats.Entries<=512&&stats.PeakAlphaBytes<=2097152);Assert(cache.Close());Assert(!cache.Get(65,40,0,0).Ok);AssertEq(cache.Status().AlphaBytes,0);
+    Io.Println("CACHE "+ToString(glyphs)+" "+ToString(stats.Entries)+" "+ToString(stats.Hits)+" "+ToString(stats.Misses)+" "+ToString(stats.PeakAlphaBytes));
+    Io.Println("TIMING "+ToString(openUs)+" "+ToString(layoutUs)+" "+ToString(missUs)+" "+ToString(hitUs));
+    var small=font.OpenCachedNotoSansSC(path,2,1024);Assert(small.Ready());const first=small.Get(65,40,0,0);Assert(first.Ok&&first.Alpha.Len()>0);const orig=first.Alpha[0];first.Alpha[0]=(orig+1)%256;AssertEq(small.Get(65,40,0,0).Alpha[0],orig);
+    Assert(small.Get(65,40,1,0).Ok);Assert(small.Get(65,50,0,0).Ok);AssertEq(small.Status().Entries,2);AssertEq(small.Status().Evictions,1);Assert(small.Get(65,40,0,0).Ok);AssertEq(small.Status().Evictions,2);Assert(small.Close());
+    var invalid=font.OpenCachedNotoSansSC(path,513,1024);Assert(!invalid.Ready());Assert(!invalid.Get(65,40,0,0).Ok);Assert(!invalid.Close());
+    AssertEq(font.DevicePpemQuarter(10,125),50);AssertEq(font.DevicePpemQuarter(14,150),84);AssertEq(font.DevicePpemQuarter(10,101),0);AssertEq(font.DevicePositionFromUnits(-125,1000,40,0).Pixel,-2);AssertEq(font.DevicePositionFromUnits(-125,1000,40,0).Phase,3);
+    Io.Println("exact DPI/cache ownership PASS");
+}

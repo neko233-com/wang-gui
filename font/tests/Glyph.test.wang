@@ -46,3 +46,16 @@ fn ExactSweepCrossingTiesAndOverlappingContours(){
     const o=new glyph.Outline{Ok:true,Code:"",MinX:-1000,MinY:-1000,MaxX:1000,MaxY:1000,Points:[P(-1000,-1000,true),P(1000,1000,true),P(-1000,1000,true),P(-875,-875,true),P(875,-875,true),P(875,875,true),P(-875,875,true),P(-750,-750,true),P(-750,750,true),P(750,750,true),P(750,-750,true)],Ends:[2,6,10]};
     for size in 8..13{const m=glyph.Raster(o,1000,size as int64);Assert(m.Ok);AssertEq(Crypto.HexEncode(m.Alpha),Crypto.HexEncode(PolygonOracle(o,1000,size as int64,m)));}
 }
+@Test
+fn QuarterPixelPhasePreservesCoverageAndOffsets(){
+    const o=glyph.ParseSimple(SquareBytes());const base=glyph.Raster(o,1000,8);const zero=glyph.RasterPhase(o,1000,8,0,0);AssertEq(Crypto.HexEncode(base.Alpha),Crypto.HexEncode(zero.Alpha));
+    const m=glyph.RasterPhase(o,1000,8,1,2);Assert(m.Ok);AssertEq(m.Width,9);AssertEq(m.Height,9);AssertEq(m.OffsetX,0);AssertEq(m.OffsetY,-8);
+    AssertEq(m.Alpha[0],96);AssertEq(m.Alpha[1],128);AssertEq(m.Alpha[8],32);AssertEq(m.Alpha[9],191);AssertEq(m.Alpha[10],255);AssertEq(m.Alpha[17],64);AssertEq(m.Alpha[72],96);AssertEq(m.Alpha[80],32);
+    AssertEq(glyph.RasterPhase(o,1000,8,-1,0).Code,"invalid_pixel_phase");AssertEq(glyph.RasterPhase(o,1000,8,0,4).Code,"invalid_pixel_phase");
+}
+@Test
+fn FractionalDevicePpemIsRerasterizedNotResampled(){
+    const o=glyph.ParseSimple(SquareBytes());const m=glyph.RasterDeviceQuarter(o,1000,50,0,0);Assert(m.Ok);AssertEq(m.Width,13);AssertEq(m.Height,13);AssertEq(m.OffsetY,-13);
+    AssertEq(m.Alpha[0],128);AssertEq(m.Alpha[12],64);AssertEq(m.Alpha[13],255);AssertEq(m.Alpha[25],128);AssertEq(m.Alpha[168],128);
+    const p=glyph.RasterDeviceQuarter(o,1000,50,2,2);Assert(p.Ok);AssertEq(p.Width,13);AssertEq(p.Height,13);AssertEq(p.OffsetY,-12);AssertEq(p.Alpha[0],128);AssertEq(p.Alpha[1],255);AssertEq(p.Alpha[12],255);
+}

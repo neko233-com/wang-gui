@@ -131,3 +131,49 @@ Font I/O, initial parsing, layout, text cache, composition and display costs
 excluded. No general app FPS, GPU throughput or other-platform claim.
 Exact old/new Mach-O hashes `4cdc66646ca01dedd51fdc030da956e814977651506089049b65e5be0a805caf`
 / `b7364274093c494e9685db2a9de229822d24b04c3c866081b568543446a04b11`.
+
+## Device-pixel DPI and bounded mask cache
+
+`DevicePpemQuarter(logicalPixels,dpiPercent)` returns exact physical ppem
+in quarters (8..64 physical px; unrepresentable quarter values return 0).
+`DevicePositionFromUnits` quantizes the absolute original font-unit baseline
+position to the nearest quarter physical pixel, with a signed integral
+pixel and phase in 0..3. Do not accumulate rounded per-glyph advances.
+`Face.RasterScalarDevice` / `glyph.RasterDeviceQuarter` rerasterize the
+outline at that physical size and right/down quarter phase, never stretch
+or filter a cached mask. Old integer-size/zero-phase coverage is unchanged.
+`OpenCachedNotoSansSC(path,entryCap,byteCap)` owns one exact pinned Face,
+1..512 entries, 1 byte..2 MiB byte cap, deterministic
+FIFO, key = pinned font identity + glyph ID + exact physical quarter ppem +
+x/y quarter phases. Copies are independent in both directions; no caller
+can change resident alpha. Oversized masks return without admission;
+invalid/closed cache cannot read. `Status` exposes hit/miss/eviction and
+exact resident/peak alpha bytes (not total runtime/metadata RSS). `Close`
+clears resident bytes and closes the held face. Single owner only; no
+GPU upload, atlas allocation, text hinting or native system font fallback.
+
+`examples/NotoDpiSpecimen.wang` actual stock0 native physical Apple arm64
+with exact compiler 7d276614…: 12 combinations (100/125/150/200% × logical
+10/12/14px), `Il1 AV To 资源管理器 骨骼网格`, 240 glyph occurrences, 205
+unique masks, 205 misses + 275 hits, peak 38,424 resident alpha bytes, no
+large image allocation. Native glyph+kerning 8/8, focused new VM 2/2;
+old Noto A/中 exact digests unchanged. Actual cache eviction/phase/DPI key,
+returned-mask mutation isolation, invalid-cap and close checks pass.
+One bounded run: open 68,091µs, 12 layouts 68,081µs, first requests (mixed
+hits/misses including held reads and raster) 252,871µs, 240 immediately
+repeated hits 297µs total. No GPU upload, frame, RSS or real application
+throughput implied. Artifact `bfe40c0fa048bf45156bb7eaebb321ff219ec61603a62984783c2791f44c42b5`.
+
+Optional maintainer `CompareNotoDpi.py` consumes exact native stdout and
+existing licensed pin, using Pillow/FreeType 2.14.3 as independent grayscale
+reference with the same Wang baseline/phase (not the reference engine's
+own text layout). Produces 96 new lossless native-density PNG crops,
+coverage/light/dark/translucent for both engines, no runtime dependency.
+At 100%/12px, own coverage raw digest
+`7a556100975e9d49d3350976743b6837bfadf843f6199fbdc0177512473fa1f5`,
+reference differs (support-pixel MAE 48.437 on 0..255; fully covered own 38
+vs reference 68). That difference is actual evidence that unhinted coverage
+is a transition, not a small-font hinting or visual equivalence signoff.
+125%/12px and 150%/10px have identical 15px physical output/digest, as
+expected. Other fonts, full shaping, hinting and atomic custom-font
+switch are hard gates listed in [PLAN.md](PLAN.md), not silently supported.
