@@ -282,12 +282,16 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   WARP OS software adapter proof on a real or controlled nonhardware path;
   actual canonical RGBA readback and retained texture/resource lifecycle.
   Historical hosted D3D12 is not stock0 or WARP evidence.
-- [ ] Independent portable stock0 CPU raster fallback with no D3D12/GPU or
-  third-party runtime; bounded WGDL v1 primitives first, v2 textures/clip/
-  alpha, v3 sampled material from immutable snapshot. Exact deterministic
-  RGBA and fixed/Auto visible backend status; no silent renderer selection.
-  Actual CPU-only offscreen and later native window presentation. CPU/GPU
-  tolerances stated, hardware render throughput not assumed.
+- [x] Independent portable CPU-only WGDL/v1 paint and explicit backend
+  policy: stock0 actual Mac pure native links only libSystem (no GPU),
+  VM/native4/4, existing v1 VM5/5, 8×8 CPU and real Metal all256 bytes match
+  exactly max diff0, RGBA50adbd39…, native137866a9. Clipped work cap, exact
+  integer top-left corners / straight alpha, owned transactional frames,
+  hardware/allowedWARP/allowedCPU visible selection reason. [CPU contract](drawlist/CpuBackend.md).
+- [ ] Portable CPU WGDL/v2 immutable texture atlas/UV/clip/alpha and v3
+  sampled material from immutable snapshot; real Windows/Linux CPU native
+  offscreen and later visible presentation. CPU/GPU tolerances stated,
+  hardware throughput not assumed. No silent renderer selection.
 - [ ] Crisp performant self-drawn text: high-DPI fractional positioning,
   deterministic hinted tiny glyph grayscale, bounded font/glyph/scale cache
   and incremental texture atlas/batched glyph quads; correct fallback,

@@ -365,3 +365,78 @@ pub fn PrepareSurfaceFrameV3(request:SurfaceRequest,raw:bytes)->SurfaceFrame{
     if(!ValidSurface(request)){return BadSurfaceFrame("invalid_surface_request");}if(raw.Len()<32||raw.Len()>393248){return BadSurfaceFrame("invalid_packet_length");}
     const owned=raw.Slice(0,raw.Len());const info=InspectPacketV3(owned);if(!info.Ok){return BadSurfaceFrame(info.Error);}if(info.Width!=request.Width||info.Height!=request.Height){return BadSurfaceFrame("surface_dimension_mismatch");}return new SurfaceFrame{Ok:true,Code:"",Data:owned,Sha256:info.Sha256,Count:info.Count};
 }
+
+// Portable explicit CPU backend. No window, GPU, native font, OS or foreign
+// calls. Render privately and publish only after all packet/work admission.
+pub class BackendChoice { Ok:bool;Code:string;Backend:int32;Reason:string; }
+// available is caller-observed preference order, not a capability probe.
+// 0 Auto, 1 Metal, 2 D3D12 hardware, 3 OpenGL, 4 D3D12 WARP, 5 CPU.
+pub fn ChooseBackend(request:int32,available:ReadOnlyList<int32>,allowWarp:bool,allowCpu:bool)->BackendChoice{
+    if(request<0||request>5||available.Len()>5){return new BackendChoice{Ok:false,Code:"InvalidPolicy",Backend:0,Reason:""};}
+    for i in 0..available.Len(){const v=available[i];if(v<1||v>5){return new BackendChoice{Ok:false,Code:"InvalidPolicy",Backend:0,Reason:""};}for j in 0..i{if(available[j]==v){return new BackendChoice{Ok:false,Code:"InvalidPolicy",Backend:0,Reason:""};}}}
+    if(request!=0){for i in 0..available.Len(){if(available[i]==request){return new BackendChoice{Ok:true,Code:"",Backend:request,Reason:"Requested"};}}return new BackendChoice{Ok:false,Code:"Unavailable",Backend:0,Reason:"RequestedBackendUnavailable"};}
+    for i in 0..available.Len(){const v=available[i];if(v<=3){return new BackendChoice{Ok:true,Code:"",Backend:v,Reason:"AutoHardware"};}}
+    if(allowWarp){for i in 0..available.Len(){if(available[i]==4){return new BackendChoice{Ok:true,Code:"",Backend:4,Reason:"AutoWarp"};}}}
+    if(allowCpu){for i in 0..available.Len(){if(available[i]==5){return new BackendChoice{Ok:true,Code:"",Backend:5,Reason:"AutoCpu"};}}}
+    return new BackendChoice{Ok:false,Code:"Unavailable",Backend:0,Reason:"NoAllowedBackend"};
+}
+pub class CpuReadback { Ok:bool;Code:string;Data:bytes;WorkPixels:int64; }
+fn CpuError(code:string)->CpuReadback{return new CpuReadback{Ok:false,Code:code,Data:Bytes.New(0),WorkPixels:0};}
+fn CpuCommand(raw:bytes,at:int32)->PaintCommand{
+    return new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+}
+fn CpuBounds(c:PaintCommand)->PaintRect{
+    if(c.Kind==1){return Rect(c.AX,c.AY,c.BX-c.AX,c.BY-c.AY);}
+    const x=Math.Imin(c.AX,Math.Imin(c.BX,c.CX));const y=Math.Imin(c.AY,Math.Imin(c.BY,c.CY));const r=Math.Imax(c.AX,Math.Imax(c.BX,c.CX));const b=Math.Imax(c.AY,Math.Imax(c.BY,c.CY));
+    return Intersect(Rect(x,y,r-x,b-y),Rect(c.ClipX,c.ClipY,c.ClipW,c.ClipH));
+}
+fn Edge(ax:int64,ay:int64,bx:int64,by:int64,x:int64,y:int64)->int64{return (bx-ax)*(y-ay)-(by-ay)*(x-ax);}
+fn TopLeft(ax:int64,ay:int64,bx:int64,by:int64)->bool{return by<ay||(by==ay&&bx>ax);}
+fn Inside(edge:int64,include:bool)->bool{return edge>0||(edge==0&&include);}
+class CpuRasterBuffer {
+    Data:bytes;Width:int64;
+    fn Blend(at:int32,r:int64,g:int64,b:int64,alpha:int64){
+    if(alpha==255){self.Data[at]=r as int32;self.Data[at+1]=g as int32;self.Data[at+2]=b as int32;return;}
+    const inverse=255-alpha;self.Data[at]=((r*alpha+(self.Data[at] as int64)*inverse+127)/255) as int32;self.Data[at+1]=((g*alpha+(self.Data[at+1] as int64)*inverse+127)/255) as int32;self.Data[at+2]=((b*alpha+(self.Data[at+2] as int64)*inverse+127)/255) as int32;
+}
+    fn Paint(c:PaintCommand,bounds:PaintRect){
+    const width=self.Width;
+    const r=(c.RGB/65536)%256;const g=(c.RGB/256)%256;const b=c.RGB%256;const alpha=c.Opacity;
+    if(c.Kind==1){for y in bounds.Y..bounds.Y+bounds.Height{var at=((y*width+bounds.X)*4) as int32;for x in 0..bounds.Width{self.Blend(at,r,g,b,alpha);at+=4;}}return;}
+    const ax=c.AX*2;const ay=c.AY*2;var bx=c.BX*2;var by=c.BY*2;var cx=c.CX*2;var cy=c.CY*2;
+    if(Edge(ax,ay,bx,by,cx,cy)<0){const tx=bx;const ty=by;bx=cx;by=cy;cx=tx;cy=ty;}
+    const tl0=TopLeft(ax,ay,bx,by);const tl1=TopLeft(bx,by,cx,cy);const tl2=TopLeft(cx,cy,ax,ay);
+    const x0=bounds.X*2+1;const y0=bounds.Y*2+1;var row0=Edge(ax,ay,bx,by,x0,y0);var row1=Edge(bx,by,cx,cy,x0,y0);var row2=Edge(cx,cy,ax,ay,x0,y0);
+    const dx0=(ay-by)*2;const dx1=(by-cy)*2;const dx2=(cy-ay)*2;const dy0=(bx-ax)*2;const dy1=(cx-bx)*2;const dy2=(ax-cx)*2;
+    for y in bounds.Y..bounds.Y+bounds.Height{var e0=row0;var e1=row1;var e2=row2;var at=((y*width+bounds.X)*4) as int32;for x in 0..bounds.Width{if(Inside(e0,tl0)&&Inside(e1,tl1)&&Inside(e2,tl2)){self.Blend(at,r,g,b,alpha);}e0+=dx0;e1+=dx1;e2+=dx2;at+=4;}row0+=dy0;row1+=dy1;row2+=dy2;}
+}
+}
+// V1 exact pure RGBA output. Clear plus conservative clipped bounding work
+// preflight ≤16,777,216 pixels; dimensions same first typed GPU cap.
+pub fn RenderCpuV1(raw:bytes,width:int64,height:int64,maxWorkPixels:int64)->CpuReadback{
+    if(width<1||height<1||width>4096||height>4096||width*height>2097152||maxWorkPixels<1||maxWorkPixels>16777216){return CpuError("InvalidSurfaceOrBudget");}
+    const info=InspectPacket(raw);if(!info.Ok){return CpuError("InvalidPacket");}if(info.Width!=width||info.Height!=height){return CpuError("DimensionMismatch");}
+    var work=width*height;if(work>maxWorkPixels){return CpuError("WorkLimit");}
+    const commands:List<PaintCommand> = List.New();const boxes:List<PaintRect> = List.New();
+    for i in 0..info.Count{const c=CpuCommand(raw,32+i*48);const bounds=CpuBounds(c);const area=bounds.Width*bounds.Height;if(area>maxWorkPixels-work){return CpuError("WorkLimit");}work+=area;commands.Push(c);boxes.Push(bounds);}
+    const data=Bytes.New((width*height*4) as int32);const r=(info.ClearRGB/65536)%256;const g=(info.ClearRGB/256)%256;const b=info.ClearRGB%256;
+    for i in 0..width*height{const at=(i*4) as int32;data[at]=r as int32;data[at+1]=g as int32;data[at+2]=b as int32;data[at+3]=255;}
+    const raster=new CpuRasterBuffer{Data:data,Width:width};for i in 0..commands.Len(){raster.Paint(commands[i],boxes[i]);}
+    return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
+}
+pub class CpuSurface {
+    Ok:bool;Code:string;Width:int64;Height:int64;WorkLimit:int64;Frame:bytes;FrameWork:int64;
+    pub fn SubmitV1(raw:bytes)->string{
+        if(!self.Ok){return "InvalidSurface";}const result=RenderCpuV1(raw,self.Width,self.Height,self.WorkLimit);if(!result.Ok){return result.Code;}
+        self.Frame=result.Data;self.FrameWork=result.WorkPixels;return "";
+    }
+    pub fn Readback(maxBytes:int64)->CpuReadback{
+        if(!self.Ok||self.Width<1||self.Height<1||self.Width>4096||self.Height>4096||self.Width*self.Height>2097152){return CpuError("InvalidSurface");}if(self.Frame.Len()==0){return CpuError("NoFrame");}if(self.Frame.Len() as int64!=self.Width*self.Height*4||self.FrameWork<self.Width*self.Height||self.FrameWork>16777216){return CpuError("InvalidFrame");}if(maxBytes<self.Frame.Len()||maxBytes>8388608){return CpuError("ReadbackLimit");}
+        return new CpuReadback{Ok:true,Code:"",Data:self.Frame.Slice(0,self.Frame.Len()),WorkPixels:self.FrameWork};
+    }
+    pub fn Close()->bool{if(!self.Ok){return false;}self.Ok=false;self.Code="Closed";self.Frame=Bytes.New(0);self.FrameWork=0;return true;}
+}
+pub fn CreateCpuSurface(width:int64,height:int64,maxWorkPixels:int64)->CpuSurface{
+    const ok=width>=1&&height>=1&&width<=4096&&height<=4096&&width*height<=2097152&&maxWorkPixels>=width*height&&maxWorkPixels<=16777216;
+    var code="";if(!ok){code="InvalidSurfaceOrBudget";}return new CpuSurface{Ok:ok,Code:code,Width:width,Height:height,WorkLimit:maxWorkPixels,Frame:Bytes.New(0),FrameWork:0};
+}

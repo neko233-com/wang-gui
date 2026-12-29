@@ -1,0 +1,26 @@
+import "../drawlist/src/DrawList.wang" as paint;
+@Version("1")
+pub fn Fixture()->paint.DrawPacket{
+    var frame=paint.Create(8,8,0,16,2);Assert(frame.Triangle(0,0,8,0,8,8,0xff0000,128));Assert(frame.Triangle(0,0,0,8,8,8,0xff0000,128));Assert(frame.PushClip(2,2,4,4));Assert(frame.Rectangle(-2,-2,12,12,0x00ff00,128));Assert(frame.PopClip());Assert(frame.Hit("fixture",0,0,8,8));return frame.Packet();
+}
+pub fn VerifyPixels(raw:bytes){
+    AssertEq(raw.Len(),256);for y in 0..8{for x in 0..8{const at=(y*8+x)*4;const middle=x>=2&&x<6&&y>=2&&y<6;var r:int32=128;var g:int32=0;if(middle){r=64;g=128;}AssertEq(raw[at],r);AssertEq(raw[at+1],g);AssertEq(raw[at+2],0);AssertEq(raw[at+3],255);}}
+}
+@Test
+fn CpuPainterEdgesClipAndAlpha(){const packet=Fixture();Assert(packet.Ok);const result=paint.RenderCpuV1(packet.Data,8,8,208);Assert(result.Ok);AssertEq(result.WorkPixels,208);VerifyPixels(result.Data);Assert(!paint.RenderCpuV1(packet.Data,8,8,207).Ok);Assert(!paint.RenderCpuV1(packet.Data,9,8,300).Ok);}
+@Test
+fn CpuSurfaceTransactionalAndOwned(){
+    var surface=paint.CreateCpuSurface(8,8,208);Assert(surface.Ok);AssertEq(surface.Readback(256).Code,"NoFrame");const packet=Fixture();AssertEq(surface.SubmitV1(packet.Data),"");const read=surface.Readback(256);Assert(read.Ok);VerifyPixels(read.Data);read.Data[0]=0;VerifyPixels(surface.Readback(256).Data);AssertEq(surface.Readback(255).Code,"ReadbackLimit");
+    const broken=packet.Data.Slice(0,packet.Data.Len());broken[35]=9;AssertEq(surface.SubmitV1(broken),"InvalidPacket");VerifyPixels(surface.Readback(256).Data);
+    var excessive=paint.Create(8,8,0,8,0);for i in 0..3{Assert(excessive.Rectangle(0,0,8,8,0xffffff,255));}AssertEq(surface.SubmitV1(excessive.Packet().Data),"WorkLimit");VerifyPixels(surface.Readback(256).Data);Assert(surface.Close());Assert(!surface.Close());AssertEq(surface.SubmitV1(packet.Data),"InvalidSurface");Assert(!surface.Readback(256).Ok);
+    Assert(!paint.CreateCpuSurface(4096,513,16777216).Ok);Assert(!paint.CreateCpuSurface(8,8,63).Ok);
+}
+@Test
+fn ExplicitBackendPolicy(){
+    const auto=paint.ChooseBackend(0,[5,4,2],true,true);Assert(auto.Ok);AssertEq(auto.Backend,2);AssertEq(auto.Reason,"AutoHardware");const warp=paint.ChooseBackend(0,[5,4],true,true);Assert(warp.Ok);AssertEq(warp.Backend,4);AssertEq(warp.Reason,"AutoWarp");const cpu=paint.ChooseBackend(0,[5],true,true);Assert(cpu.Ok);AssertEq(cpu.Backend,5);AssertEq(cpu.Reason,"AutoCpu");Assert(!paint.ChooseBackend(0,[5,4],false,false).Ok);Assert(!paint.ChooseBackend(2,[5],true,true).Ok);AssertEq(paint.ChooseBackend(5,[5],false,false).Reason,"Requested");Assert(!paint.ChooseBackend(0,[5,5],true,true).Ok);
+}
+@Test
+fn CpuMaskStraightAlpha(){
+    const mask=Bytes.New(4);mask[0]=0;mask[1]=64;mask[2]=128;mask[3]=255;var frame=paint.Create(4,2,0x203040,8,0);Assert(frame.AlphaMask(0,0,4,1,mask,0xabcdef,160));const result=paint.RenderCpuV1(frame.Packet().Data,4,2,12);Assert(result.Ok);
+    for i in 0..4{const a=(mask[i]*160+127)/255;const at=i*4;AssertEq(result.Data[at],(171*a+32*(255-a)+127)/255);AssertEq(result.Data[at+1],(205*a+48*(255-a)+127)/255);AssertEq(result.Data[at+2],(239*a+64*(255-a)+127)/255);AssertEq(result.Data[at+3],255);}
+}

@@ -237,3 +237,9 @@ fn typed_surface_uses_only_checked_provider_calls(){
         if(line.IndexOf("Sys.")>=0){AssertEq(line.Split("Sys.").Len(),2);Assert(line.IndexOf("Sys.GuiSurfaceOpen(")>=0||line.IndexOf("Sys.GuiSubmitFrame(")>=0||line.IndexOf("Sys.GuiReadback(")>=0||line.IndexOf("Sys.GuiSurfaceClose(")>=0||line.IndexOf("Sys.GuiTextureUpload(")>=0||line.IndexOf("Sys.GuiTextureClose(")>=0);calls+=1;}}
     AssertEq(calls,6);
 }
+
+@Test
+fn pure_input_is_host_independent(){
+    Assert(package_only(contents("input/wang.toml")));const source=contents("input/src/Input.wang");const lines=source.Split("\n");
+    for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import utf8;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);}
+}

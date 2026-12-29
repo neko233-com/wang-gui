@@ -112,3 +112,7 @@ and textured triangle/rect Q8 XY/Q16 UV, exact 96B records, nearest or
 premultiplied-linear reconstruction, tint/opacity and independent semantic
 hits. Pure canonical parser/admission3/3 VM/native stock0 and existing v1
 VM5/5 unchanged; native v2 provider pending and v1 rejects v2.
+
+Explicit [portable CPU backend](CpuBackend.md): actual stock0 v1 offscreen
+RGBA, same canonical packet and geometry, no GPU dependencies; v2/v3 CPU
+resource/material and visible window separate.
