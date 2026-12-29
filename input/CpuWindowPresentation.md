@@ -134,3 +134,7 @@ Wang CPU renderer proven separately. Shared official typed owner/window/
 revision/CPU tile ABI, Windows actual Wang provider/PE integration and
 Linux physical path remain open. User never must install .NET/C/SDK for the
 final application; maintainer-only diagnostic not shipped runtime.
+
+[WGCP/1 shared CPU presentation manifest and cursor](../presentation/README.md)
+now provides exact stock0 pure app/native contract and reproducible 96-byte
+wire (VM/native4/4); actual bundled OS native ABI implementation is next.

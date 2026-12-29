@@ -1,0 +1,3 @@
+import "../src/Presentation.wang" as p;
+@Version("1")
+fn main(){const indices:List<int32> = List.New();for i in 0..60{indices.Push(i);}const manifest=p.Encode(77,2,4,7,2560,1440,256,indices);Assert(manifest.Ok);const decoded=p.Decode(manifest.Data);Assert(decoded.Ok&&decoded.Tiles==60&&decoded.Dirty==60);const edge=p.Tile(2560,1440,256,59);Assert(edge.Ok&&edge.ByteLength==163840);Io.Println("WGCP/1 "+manifest.Sha256+" bytes="+ToString(manifest.Data.Len())+" edge="+ToString(edge.ByteLength)+" wire="+Crypto.HexEncode(manifest.Data));}

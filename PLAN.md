@@ -405,3 +405,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   Maintainer in-memory PInvoke source5464fb59, synthetic local tiles, no
   D3D app API/desktop capture/physical present or typed Wang PE claim.
   [Exact receipt](input/CpuWindowPresentation.md).
+
+- [x] Shared typed CPU-native `presentation/` pure WGCP/1 fixed96B dirty
+  mask/owner/resize epoch/expected+monotonic candidate revision, physical
+  backing cap8M/≤256 tiles/128 or256 extent, exact tile length opaque alpha,
+  initial/resize full, same epoch zero dirty, duplicate/stale/cancel/close
+  failclosed, no per-pixel hash default. Actual stock0 pure VM/native4/4,
+  canonical2560×1440 manifest08a1d695…, nativea18df842 only libSystem,
+  independent actual Mac and Win isolated view receipts; integrated native
+  backing/present provider pending. [WGCP/1](presentation/README.md).

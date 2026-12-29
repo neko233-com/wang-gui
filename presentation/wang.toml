@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-presentation"
+version = "0.1.0"
+entry = "src/Presentation.wang"
+description = "Pure checked CPU window tile presentation manifest and transaction reference"

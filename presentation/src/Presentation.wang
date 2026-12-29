@@ -1,0 +1,71 @@
+// WGCP/1 shared CPU native presentation manifest. Pure contract reference;
+// never claims a real window, memory backing copy or OS physical present.
+import binary;
+@Version("1")
+pub class TileGeometry { Ok:bool;Code:string;Index:int32;X:int32;Y:int32;Width:int32;Height:int32;ByteLength:int32; }
+pub class FrameManifest { Ok:bool;Code:string;OwnerHandle:int64;ResizeEpoch:int64;ExpectedRevision:int64;Revision:int64;Width:int32;Height:int32;TileExtent:int32;Tiles:int32;Dirty:int32;Mask:bytes; }
+pub class ManifestPacket { Ok:bool;Code:string;Data:bytes;Sha256:string; }
+pub class PresentationReceipt { Ok:bool;Code:string;Epoch:int64;Revision:int64;ActiveRevision:int64;Dirty:int32;Written:int32; }
+fn ErrorGeometry(code:string)->TileGeometry{return new TileGeometry{Ok:false,Code:code,Index:-1,X:0,Y:0,Width:0,Height:0,ByteLength:0};}
+fn ErrorManifest(code:string)->FrameManifest{return new FrameManifest{Ok:false,Code:code,OwnerHandle:0,ResizeEpoch:0,ExpectedRevision:0,Revision:0,Width:0,Height:0,TileExtent:0,Tiles:0,Dirty:0,Mask:Bytes.New(0)};}
+fn ErrorPacket(code:string)->ManifestPacket{return new ManifestPacket{Ok:false,Code:code,Data:Bytes.New(0),Sha256:""};}
+fn Receipt(ok:bool,code:string,epoch:int64,revision:int64,active:int64,dirty:int32,written:int32)->PresentationReceipt{return new PresentationReceipt{Ok:ok,Code:code,Epoch:epoch,Revision:revision,ActiveRevision:active,Dirty:dirty,Written:written};}
+fn Power(bit:int32)->int32{var n:int32=1;for i in 0..bit{n*=2;}return n;}
+fn Has(mask:bytes,index:int32)->bool{return mask.Len()==32&&index>=0&&index<256&&((mask[index/8]/Power(index%8))%2)==1;}
+fn TileCount(width:int32,height:int32,extent:int32)->int32{
+    if(width<1||height<1||width>4096||height>4096||(width as int64)*(height as int64)>8388608||(extent!=128&&extent!=256)){return 0;}
+    const count=((width+extent-1)/extent)*((height+extent-1)/extent);if(count>256){return 0;}return count;
+}
+pub fn Tile(width:int32,height:int32,extent:int32,index:int32)->TileGeometry{
+    const count=TileCount(width,height,extent);if(count==0||index<0||index>=count){return ErrorGeometry("InvalidTile");}const columns=(width+extent-1)/extent;const x=(index%columns)*extent;const y=(index/columns)*extent;const w=Math.Imin(extent,width-x) as int32;const h=Math.Imin(extent,height-y) as int32;
+    return new TileGeometry{Ok:true,Code:"",Index:index,X:x,Y:y,Width:w,Height:h,ByteLength:w*h*4};
+}
+fn MaskCount(mask:bytes,tiles:int32)->int32{if(mask.Len()!=32||tiles<1||tiles>256){return -1;}var count:int32=0;for i in 0..256{if(Has(mask,i)){if(i>=tiles){return -1;}count+=1;}}return count;}
+fn ManifestValid(manifest:FrameManifest)->bool{return manifest.Ok&&manifest.Code==""&&manifest.OwnerHandle>0&&manifest.ResizeEpoch>0&&manifest.ExpectedRevision>=0&&manifest.Revision>manifest.ExpectedRevision&&manifest.Tiles==TileCount(manifest.Width,manifest.Height,manifest.TileExtent)&&manifest.Tiles>0&&manifest.Dirty>=0&&MaskCount(manifest.Mask,manifest.Tiles)==manifest.Dirty;}
+pub fn Decode(raw:bytes)->FrameManifest{
+    if(raw.Len()!=96||raw[0]!=87||raw[1]!=71||raw[2]!=67||raw[3]!=80||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=96||binary.read_le(raw,28,4)!=0){return ErrorManifest("InvalidHeader");}
+    const width=binary.read_le(raw,8,4);const height=binary.read_le(raw,12,4);const extent=binary.read_le(raw,16,4);const tiles=binary.read_le(raw,20,4);const dirty=binary.read_le(raw,24,4);if(width>4096||height>4096||extent>256||tiles>256||dirty>tiles){return ErrorManifest("InvalidShape");}
+    const owner=binary.read_signed_le(raw,32,8);const epoch=binary.read_signed_le(raw,40,8);const expected=binary.read_signed_le(raw,48,8);const revision=binary.read_signed_le(raw,56,8);const mask=raw.Slice(64,96);
+    const manifest=new FrameManifest{Ok:true,Code:"",OwnerHandle:owner,ResizeEpoch:epoch,ExpectedRevision:expected,Revision:revision,Width:width as int32,Height:height as int32,TileExtent:extent as int32,Tiles:tiles as int32,Dirty:dirty as int32,Mask:mask};if(!ManifestValid(manifest)){return ErrorManifest("InvalidManifest");}return manifest;
+}
+// Dirty index order irrelevant; canonical 256-bit mask. No pixel hash
+// required in fast path (not an access grant or proof of actual rendering).
+pub fn Encode(owner:int64,epoch:int64,expectedRevision:int64,revision:int64,width:int32,height:int32,extent:int32,dirtyIndices:ReadOnlyList<int32>)->ManifestPacket{
+    const tiles=TileCount(width,height,extent);if(owner<=0||epoch<=0||expectedRevision<0||revision<=expectedRevision||tiles==0||dirtyIndices.Len()>tiles){return ErrorPacket("InvalidManifest");}
+    const raw=Bytes.New(96);raw[0]=87;raw[1]=71;raw[2]=67;raw[3]=80;binary.write_le(raw,4,2,1);binary.write_le(raw,6,2,96);binary.write_le(raw,8,4,width);binary.write_le(raw,12,4,height);binary.write_le(raw,16,4,extent);binary.write_le(raw,20,4,tiles);binary.write_le(raw,24,4,dirtyIndices.Len());binary.write_signed_le(raw,32,8,owner);binary.write_signed_le(raw,40,8,epoch);binary.write_signed_le(raw,48,8,expectedRevision);binary.write_signed_le(raw,56,8,revision);
+    for i in 0..dirtyIndices.Len(){const index=dirtyIndices[i];if(index<0||index>=tiles){return ErrorPacket("InvalidDirtyIndex");}const at=64+index/8;const bit=Power(index%8);if((raw[at]/bit)%2==1){return ErrorPacket("DuplicateDirtyIndex");}raw[at]=raw[at]+bit;}
+    if(!Decode(raw).Ok){return ErrorPacket("InvalidManifest");}return new ManifestPacket{Ok:true,Code:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
+pub fn IsDirty(manifest:FrameManifest,index:int32)->bool{return ManifestValid(manifest)&&index>=0&&index<manifest.Tiles&&Has(manifest.Mask,index);}
+pub fn ValidateTile(manifest:FrameManifest,index:int32,rgba:bytes)->string{
+    if(!ManifestValid(manifest)){return "InvalidManifest";}if(!Has(manifest.Mask,index)||index>=manifest.Tiles){return "UnexpectedTile";}const meta=Tile(manifest.Width,manifest.Height,manifest.TileExtent,index);if(!meta.Ok||rgba.Len()!=meta.ByteLength){return "InvalidTileLength";}for i in 0..(rgba.Len()/4){if(rgba[i*4+3]!=255){return "NonOpaqueTile";}}return "";
+}
+// Reference state only. The native provider must independently validate
+// and own the actual candidate backing and copy before marking writes.
+pub class PresentationCursor {
+    Open:bool;OwnerHandle:int64;Epoch:int64;Width:int32;Height:int32;TileExtent:int32;ActiveEpoch:int64;ActiveRevision:int64;LastIssued:int64;Pending:FrameManifest;Written:bytes;WrittenCount:int32;
+    pub fn Begin(raw:bytes)->PresentationReceipt{
+        if(!self.Open){return Receipt(false,"Closed",0,0,self.ActiveRevision,0,0);}if(self.Pending.Ok){return Receipt(false,"PendingFrame",self.Epoch,self.Pending.Revision,self.ActiveRevision,0,0);}const manifest=Decode(raw);if(!manifest.Ok){return Receipt(false,manifest.Code,self.Epoch,0,self.ActiveRevision,0,0);}
+        if(manifest.OwnerHandle!=self.OwnerHandle){return Receipt(false,"ForeignWindow",self.Epoch,0,self.ActiveRevision,0,0);}if(manifest.ResizeEpoch!=self.Epoch||manifest.Width!=self.Width||manifest.Height!=self.Height||manifest.TileExtent!=self.TileExtent){return Receipt(false,"StaleResize",self.Epoch,0,self.ActiveRevision,0,0);}
+        if(manifest.ExpectedRevision!=self.ActiveRevision||manifest.Revision<=self.LastIssued){return Receipt(false,"StaleRevision",self.Epoch,0,self.ActiveRevision,0,0);}if((self.ActiveRevision==0||self.ActiveEpoch!=self.Epoch)&&manifest.Dirty!=manifest.Tiles){return Receipt(false,"FullFrameRequired",self.Epoch,0,self.ActiveRevision,0,0);}
+        const receipt=Receipt(true,"",self.Epoch,manifest.Revision,self.ActiveRevision,manifest.Dirty,0);self.LastIssued=manifest.Revision;self.Pending=manifest;self.Written=Bytes.New(32);self.WrittenCount=0;return receipt;
+    }
+    pub fn MarkTile(epoch:int64,revision:int64,index:int32,rgba:bytes)->PresentationReceipt{
+        if(!self.Open||!self.Pending.Ok||epoch!=self.Epoch||revision!=self.Pending.Revision){return Receipt(false,"StaleCandidate",self.Epoch,revision,self.ActiveRevision,0,0);}if(Has(self.Written,index)){return Receipt(false,"DuplicateTile",self.Epoch,revision,self.ActiveRevision,self.Pending.Dirty,self.WrittenCount);}
+        const code=ValidateTile(self.Pending,index,rgba);if(code!=""){return Receipt(false,code,self.Epoch,revision,self.ActiveRevision,self.Pending.Dirty,self.WrittenCount);}const at=index/8;self.Written[at]=self.Written[at]+Power(index%8);self.WrittenCount+=1;return Receipt(true,"",self.Epoch,revision,self.ActiveRevision,self.Pending.Dirty,self.WrittenCount);
+    }
+    pub fn Commit(epoch:int64,revision:int64)->PresentationReceipt{
+        if(!self.Open||!self.Pending.Ok||epoch!=self.Epoch||revision!=self.Pending.Revision){return Receipt(false,"StaleCandidate",self.Epoch,revision,self.ActiveRevision,0,0);}if(self.WrittenCount!=self.Pending.Dirty){return Receipt(false,"IncompleteFrame",self.Epoch,revision,self.ActiveRevision,self.Pending.Dirty,self.WrittenCount);}
+        for i in 0..32{if(self.Written[i]!=self.Pending.Mask[i]){return Receipt(false,"IncompleteFrame",self.Epoch,revision,self.ActiveRevision,self.Pending.Dirty,self.WrittenCount);}}
+        const receipt=Receipt(true,"",self.Epoch,revision,revision,self.Pending.Dirty,self.WrittenCount);self.ActiveRevision=revision;self.ActiveEpoch=epoch;self.Pending=ErrorManifest("NoPendingFrame");self.Written=Bytes.New(0);self.WrittenCount=0;return receipt;
+    }
+    pub fn Cancel(epoch:int64,revision:int64)->bool{if(!self.Open||!self.Pending.Ok||epoch!=self.Epoch||revision!=self.Pending.Revision){return false;}self.Pending=ErrorManifest("NoPendingFrame");self.Written=Bytes.New(0);self.WrittenCount=0;return true;}
+    pub fn Resize(epoch:int64,width:int32,height:int32,extent:int32)->bool{
+        if(!self.Open||epoch<=self.Epoch||TileCount(width,height,extent)==0){return false;}self.Pending=ErrorManifest("NoPendingFrame");self.Written=Bytes.New(0);self.WrittenCount=0;self.Epoch=epoch;self.Width=width;self.Height=height;self.TileExtent=extent;return true;
+    }
+    pub fn CanPresentCurrent()->bool{return self.Open&&self.ActiveRevision>0&&self.ActiveEpoch==self.Epoch;}
+    pub fn Close()->bool{if(!self.Open){return false;}self.Open=false;self.Pending=ErrorManifest("Closed");self.Written=Bytes.New(0);self.WrittenCount=0;return true;}
+}
+pub fn CreateCursor(owner:int64,epoch:int64,width:int32,height:int32,extent:int32)->PresentationCursor{
+    const valid=owner>0&&epoch>0&&TileCount(width,height,extent)>0;return new PresentationCursor{Open:valid,OwnerHandle:owner,Epoch:epoch,Width:width,Height:height,TileExtent:extent,ActiveEpoch:0,ActiveRevision:0,LastIssued:0,Pending:ErrorManifest("NoPendingFrame"),Written:Bytes.New(0),WrittenCount:0};
+}
