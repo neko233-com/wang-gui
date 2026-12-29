@@ -467,6 +467,8 @@ def read_line(sock, cap):
         if not chunk:
             break
         data.extend(chunk)
+        if len(data)>cap:
+            fail("oversized protocol line")
         if b"\n" in chunk:
             if data[-1] != 10 or data.count(b"\n") != 1:
                 fail("one-line protocol required")
@@ -508,7 +510,7 @@ def app_request(active, operation, fields=None):
     payload = {"instance": active["instance"], "token": active["token"], "op": operation}
     if fields:
         payload.update(fields)
-    result = rpc(active["address"], payload, 5)
+    result = rpc(active["address"], payload, 5, cap=65536 if operation=="query-batch" else 2_200_000)
     return sanitized(result, active["token"])
 
 
@@ -552,6 +554,123 @@ def validate_query_fields(op, fields):
     if not exact_integer(offset,0,4096) or not exact_integer(limit,1,128):
         fail("query offset/limit out of range")
     validate_stamp(fields,required=offset>0)
+
+
+BATCH_ROLES={"control","button","tab","treeitem","menuitem","slider","textfield","checkbox","link","canvas","splitter","listitem","label"}
+
+
+def parse_batch_selectors(text):
+    if not isinstance(text,str):
+        fail("selectors must be JSON array text")
+    try:
+        if len(text.encode("utf-8",errors="strict"))>4096:
+            fail("selector input limit")
+    except UnicodeError:
+        fail("invalid UTF-8 selectors")
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:
+                fail("duplicate selector key")
+            result[k]=v
+        return result
+    def invalid_constant(_):
+        fail("non-JSON selector number")
+    try:
+        return json.loads(text,object_pairs_hook=unique,parse_constant=invalid_constant)
+    except (ValueError,RecursionError):
+        fail("invalid selector JSON")
+
+
+def validate_batch_fields(fields):
+    if fields.keys()!={"generation","frame","fingerprint","selectors"}:
+        fail("invalid batch fields")
+    validate_stamp(fields,required=True)
+    selectors=fields["selectors"]
+    if not isinstance(selectors,list) or not 1<=len(selectors)<=16:
+        fail("batch requires 1–16 selectors")
+    for row in selectors:
+        if not isinstance(row,dict) or row.get("op") not in ("query","children") or not row.keys()<={"op","id","role","ordinal","offset","limit"}:
+            fail("invalid read-only selector")
+        if row["op"]=="query" and not ({"id","role"}&row.keys()):
+            fail("query selector requires exact ID or role")
+        if "id" in row and not bounded_semantic_text(row["id"],256):
+            fail("invalid selector ID")
+        if "role" in row and (not isinstance(row["role"],str) or row["role"] not in BATCH_ROLES):
+            fail("invalid selector role")
+        if "ordinal" in row and (row["op"]!="children" or "id" not in row or not exact_integer(row["ordinal"],0,4095)):
+            fail("parent ordinal requires exact parent ID")
+        if not exact_integer(row.get("offset",0),0,4096) or not exact_integer(row.get("limit",16),1,32):
+            fail("batch selector offset/limit out of range")
+
+
+def valid_batch_control(c):
+    base={"id","ordinal","x","y","width","height","role","label","states","actions","parent"}
+    if not isinstance(c,dict) or not base<=c.keys() or not c.keys()<=base|{"textMaxBytes","numeric"}:
+        return False
+    if not bounded_semantic_text(c["id"],256) or not bounded_semantic_text(c["label"],256) or not isinstance(c["role"],str) or c["role"] not in BATCH_ROLES or not exact_integer(c["ordinal"],0,4095):
+        return False
+    if not all(exact_integer(c[k],0,16384) for k in ("x","y")) or not all(exact_integer(c[k],1,16384) for k in ("width","height")):
+        return False
+    states={"enabled","disabled","readonly","selected","expanded","collapsed","checked","unchecked","focused","busy","sensitive"}
+    actions={"activate","set-text","toggle","set-value","focus","focus-next","focus-previous"}
+    for key,allowed,cap in (("states",states,8),("actions",actions,7)):
+        items=c[key]
+        if not isinstance(items,list) or len(items)>cap or not all(isinstance(x,str) and x in allowed for x in items) or len(set(items))!=len(items):
+            return False
+    if "textMaxBytes" in c and not exact_integer(c["textMaxBytes"],1,256):
+        return False
+    if "numeric" in c:
+        n=c["numeric"]
+        if not isinstance(n,dict) or n.keys()!={"minimum","maximum","step","value"} or not all(exact_integer(v,-9007199254740990,9007199254740990) for v in n.values()):
+            return False
+    parent=c["parent"]
+    return parent is None or (isinstance(parent,dict) and parent.keys()=={"id","ordinal"} and bounded_semantic_text(parent["id"],256) and exact_integer(parent["ordinal"],0,4095))
+
+
+def verify_batch_response(active, fields, result):
+    # Read-only batch endpoints cannot return an app context or arbitrary
+    # receipt. Check exact source stamp, result index/order/count and caps.
+    common={"ok","code","instance","frame","fingerprint"}
+    if result.get("ok") is not True:
+        if result.get("ok") is not False or not result.keys()<=common:
+            fail("invalid batch refusal")
+        return result
+    allowed=common|{"results","width","height","returnedControls","controlLimit","byteLimit"}
+    if result.keys()!=allowed or result.get("code")!="ok" or result.get("instance")!=active["instance"] or not exact_integer(result.get("frame"),fields["frame"],fields["frame"]) or result.get("fingerprint")!=fields["fingerprint"]:
+        fail("batch frame receipt mismatch")
+    rows=result.get("results")
+    if not isinstance(rows,list) or len(rows)!=len(fields["selectors"]) or not exact_integer(result.get("width"),1,16384) or not exact_integer(result.get("height"),1,16384) or not exact_integer(result.get("controlLimit"),128,128) or not exact_integer(result.get("byteLimit"),65536,65536):
+        fail("invalid batch response bounds")
+    count=0
+    for i,(row,selector) in enumerate(zip(rows,fields["selectors"])):
+        if not isinstance(row,dict) or not exact_integer(row.get("index"),i,i) or row.get("op")!=selector["op"]:
+            fail("invalid batch result order")
+        base={"index","op","ok","code"};limit=selector.get("limit",16)
+        if row.get("ok") is True:
+            if row.keys()!=base|{"controls","total","offset","nextOffset","truncated","budgetLimited"} or row.get("code")!="ok":
+                fail("invalid batch page")
+            controls=row.get("controls");total=row.get("total");offset=row.get("offset")
+            if not isinstance(controls,list) or len(controls)>limit or not all(valid_batch_control(c) for c in controls) or not exact_integer(total,0,4096) or not exact_integer(offset,selector.get("offset",0),selector.get("offset",0)) or len(controls)>max(0,total-offset):
+                fail("invalid batch page bounds")
+            more=offset+len(controls)<total
+            if row.get("truncated") is not more or not exact_integer(row.get("nextOffset"),offset+len(controls) if more else -1,offset+len(controls) if more else -1) or type(row.get("budgetLimited")) is not bool or (row["budgetLimited"] and not more):
+                fail("invalid batch continuation")
+            count+=len(controls)
+        elif row.get("ok") is False and row.get("code")=="ambiguous-parent":
+            if row.keys()!=base|{"candidates","candidateTotal","truncated","budgetLimited"} or selector["op"]!="children" or "id" not in selector or "ordinal" in selector:
+                fail("invalid batch ambiguity")
+            candidates=row.get("candidates");total=row.get("candidateTotal")
+            if not isinstance(candidates,list) or len(candidates)>limit or not all(valid_batch_control(c) for c in candidates) or not exact_integer(total,2,4096) or len(candidates)>total or row.get("truncated") is not (len(candidates)<total) or type(row.get("budgetLimited")) is not bool:
+                fail("invalid batch candidate bounds")
+            count+=len(candidates)
+        elif row.get("ok") is False and row.get("code")=="unknown-parent" and row.keys()==base and selector["op"]=="children" and "id" in selector:
+            pass
+        else:
+            fail("invalid batch selector result")
+    if not exact_integer(result.get("returnedControls"),count,count) or count>128 or len((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode())>65536:
+        fail("batch response limit")
+    return result
 
 
 def validate_action_fields(op, fields):
@@ -853,6 +972,12 @@ def supervise(args):
                         result={"ok":True,"generation":active["receipt"]["generation"],"diagnostics":active["tail"].text(active["token"],secret)}
                     elif op == "inspect":
                         result={**app_request(active,"inspect"), "generation":active["receipt"]["generation"], "run":str(active["run"])}
+                    elif op=="query-batch":
+                        validate_batch_fields(req)
+                        if req.pop("generation") != active["receipt"]["generation"]:
+                            fail("stale generation")
+                        answer=verify_batch_response(active,req,app_request(active,op,req))
+                        result={**answer,"generation":active["receipt"]["generation"]}
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -934,6 +1059,10 @@ def command(args):
         fail("invalid supervisor endpoint")
     secret=read_secret(root/"control-token")
     payload={"token":secret,"op":args.command}
+    if args.command=="query-batch":
+        fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"selectors":parse_batch_selectors(args.selectors)}
+        validate_batch_fields(fields)
+        payload.update(fields)
     if args.command in ("query","children"):
         fields={key:getattr(args,key) for key in ("id","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         if args.command=="children" and args.ordinal is not None:
@@ -953,7 +1082,7 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10),secret)
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command=="query-batch" else 2_200_000),secret)
 
 
 def main():
@@ -964,14 +1093,16 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children"):
-            required=name in ("action","capture")
+        if name in ("action","capture","query","children","query-batch"):
+            required=name in ("action","capture","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
+        if name=="query-batch":
+            control.add_argument("--selectors",required=True,help="bounded JSON array of exact read-only selectors")
         if name in ("action","query","children"):
             control.add_argument("--id",required=name=="action")
         if name in ("action","children"):
