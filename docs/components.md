@@ -35,6 +35,26 @@ fn toolbar(){
 - `align` 支持 start、center、end、space-between、space-around、space-evenly。`reverse` 镜像位置。`hidden` 保留注册位置，布局时跳过该项及对应间距。
 - 每轴最多 4096 项。`append` 在轴内创建轨道并返回槽位，失败返回 -1。`clear` 后槽位失效。`append_detached` 可复制已解绑轨道的约束，布局结果只写回新轴对应槽位。布局失败读 `error`，上一次几何仍有效。
 
+<a id="compact-controls"></a>
+
+## Compact controls / 紧凑工具栏控件
+
+The standard `label` (24 px) and `button` (30 px) are unchanged. For a dense editor tree, timeline or toolbar, use the public package entry:
+
+```wang
+gui.label_sized(view, 8, 0, 160, 22, "Root", 0xffffff, 0x202020);
+gui.button_sized(view, "play", 8, 26, 64, 22, "", 0xffffff, 0x303030);
+gui.draw_icon(view, 32, 29, 16, "play", 0xffffff);
+```
+
+- `label_sized(view,x,y,w,h,text,fg,bg) -> bool`: 12–24 px row height. It samples the existing 24 px opaque font raster with a proportional source width `ceil(w*24/h)` (at most 4096), preserving the text aspect ratio without an independent font cache or native ABI rewrite. This is scaled raster text, not a new vector font size/metrics engine. Invalid dimensions return false; empty text is a successful no-op. Failed raster allocation is not cached. `label_source_width(w,h)` returns this checked width or zero.
+- `button_sized(view,id,x,y,w,h,text,fg,bg) -> bool`: width 8–4096 px, height 16–40 px; nonempty ID. The caption centers vertically, uses up to 24 px raster height, and leaves horizontal padding. Use an empty caption for a caller-drawn icon. A successful button registers its exact row rectangle as a clipped, origin-translated hit; invalid dimensions or a failed label never register a hit. A failed raster allocation may leave the already-painted background.
+- `draw_icon(view,x,y,size,kind,fg) -> bool`: size 8–64 px. Independent vector geometry, no glyph font, SVG or imported asset. Supported names: `plus`, `minus`, `caret`/`caret-right`, `caret-left`, `caret-up`, `caret-down`, `play`, `pause`, `stop`, `diamond`, `check`, `eye`/`visible`, `eye-off`/`hidden`, `lock`, `unlock`, `bone`, `slot`, `skin`, `image`, `constraint`. Unknown names or invalid sizes return false with no draw. Icons do not register hits on their own; use `hit` or `button_sized`. All primitives follow the existing origin and scissor.
+
+紧凑编辑器组件使用同一套 320 条文字纹理缓存、裁剪与命中规则。默认控件尺寸不变。标签高度 12–24 px、按钮 16–40 px，图标 8–64 px；空按钮文字可在上层自行绘制图标。文字为等比例缩放现有光栅，不是独立可变字体度量引擎。输入超界返回 false。
+
+Verified on Apple M4/macOS arm64 with Wang 1.0.9: compact controls 2/2, source boundary 2/2, restored headless hover 4/4, each VM and native (8/8 per lane). `tests/CompactControlsGpu.wang` rendered independent native Metal and CGL windows, each 640×240, with BMP pixel assertions for 12/22/24px labels, cache reuse, compact button color, clipped translated button and all 20 representative icons. Probe capture path must be relative to an owned working directory (the native FS reader is scoped). Windows/DX12 and Linux were not exercised for this increment. No new release tag or strict/full-regression claim.
+
 ## 虚拟列表
 
 [virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。

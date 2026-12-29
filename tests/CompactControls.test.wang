@@ -1,0 +1,34 @@
+import "../src/gui.wang" as gui;
+import "headless.wang" as fixture;
+@Version("1")
+
+@Test
+fn SizedTextPreservesSourceAspectAndBounds(){
+    AssertEq(gui.label_source_width(100,24),100);
+    AssertEq(gui.label_source_width(100,20),120);
+    AssertEq(gui.label_source_width(100,12),200);
+    AssertEq(gui.label_source_width(101,22),111);
+    AssertEq(gui.label_source_width(2048,12),4096);
+    AssertEq(gui.label_source_width(2049,12),0);
+    AssertEq(gui.label_source_width(4096,24),4096);
+    AssertEq(gui.label_source_width(1,11),0);
+    AssertEq(gui.label_source_width(1,25),0);
+    AssertEq(gui.label_source_width(0,24),0);
+}
+
+@Test
+fn InvalidCompactControlsDoNotDrawOrRegisterHits(){
+    const v=fixture.view();
+    Assert(!gui.label_sized(v,0,0,90,11,"bad",0xffffff,0));
+    Assert(!gui.label_sized(v,0,0,3000,12,"bad",0xffffff,0));
+    Assert(gui.label_sized(v,0,0,90,22,"",0xffffff,0));
+    Assert(!gui.button_sized(v,"",0,0,90,22,"x",0xffffff,0));
+    Assert(!gui.button_sized(v,"bad",0,0,90,15,"x",0xffffff,0));
+    Assert(!gui.button_sized(v,"bad",0,0,7,22,"x",0xffffff,0));
+    Assert(!gui.button_sized(v,"bad",0,0,4096,16,"x",0xffffff,0));
+    Assert(!gui.draw_icon(v,0,0,12,"unknown",0xffffff));
+    Assert(!gui.draw_icon(v,0,0,7,"plus",0xffffff));
+    Assert(!gui.draw_icon(v,0,0,65,"plus",0xffffff));
+    Assert(!gui.draw_icon(v,1000000001,0,12,"plus",0xffffff));
+    AssertEq(v.hits.Len(),0);AssertEq(v.labels.Len(),0);
+}
