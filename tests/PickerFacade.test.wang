@@ -1,0 +1,16 @@
+import "../src/gui.wang" as gui;
+import "../picker/src/FilePicker.wang" as picker;
+@Version("1")
+@Test
+fn PickerRowsSharedDrawlistAndExactSemanticHits(){
+    const filters:List<string> = List.New();filters.Push("png");
+    const request=gui.picker_request("WangSelfDrawn","OpenFile",".",true,3,false,filters);
+    const entries:List<picker.Entry> = List.New();entries.Push(gui.picker_entry("A.png","File"));entries.Push(gui.picker_entry("Folder","Folder"));entries.Push(gui.picker_entry("Link.png","Redirect"));
+    var c=gui.picker_create(request,".",entries,1,1);const first=gui.picker_row(c,0,1,1);Assert(gui.picker_select(c,first.Id,1,1,true));
+    var p=gui.paint_control(160,100,0,128,8);Assert(gui.paint_clip_push(p,10,10,120,55));
+    Assert(gui.picker_record_rows(c,p,0,3,0,0,160,24,0x111111,0x3366aa,0x222222,1,1));Assert(gui.paint_clip_pop(p));
+    const packet=gui.paint_packet(p);Assert(packet.Ok);AssertEq(packet.Hits,2);AssertEq(packet.Commands,3);AssertEq(p.Model.TopHit(11,11).Id,first.Id);AssertEq(p.Model.TopHit(11,54).Id,"");
+    const selected=p.Model.CommandAt(0);AssertEq(selected.RGB,0x3366aa);
+    var narrow=gui.paint_control(160,100,0,1,1);Assert(!gui.picker_record_rows(c,narrow,0,3,0,0,160,24,1,2,3,1,1));AssertEq(narrow.Model.Count(),0);AssertEq(narrow.Model.HitCount(),0);
+    Assert(gui.picker_filter(c,"A",1,1,2));Assert(!gui.picker_record_rows(c,p,0,1,0,0,160,24,1,2,3,1,1));AssertEq(gui.paint_packet(p).Sha256,packet.Sha256);
+}

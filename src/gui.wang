@@ -19,6 +19,7 @@ import "TimelineAxis.wang" as timeAxis;
 import "Splitter.wang" as split;
 import "TreeRows.wang" as tree;
 import "../drawlist/src/DrawList.wang" as paint;
+import "../picker/src/FilePicker.wang" as picking;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -1162,3 +1163,28 @@ pub fn paint_rounded_rect(c:PaintControl,x:int64,y:int64,w:int64,h:int64,r:int64
 pub fn paint_switch(c:PaintControl,id:string,x:int64,y:int64,w:int64,h:int64,on:bool,enabled:bool,onRGB:int64,offRGB:int64,mutedRGB:int64,knobRGB:int64)->bool{return c.Model.Switch(id,x,y,w,h,on,enabled,onRGB,offRGB,mutedRGB,knobRGB);}
 pub fn paint_checkbox(c:PaintControl,id:string,x:int64,y:int64,size:int64,state:int32,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,ink:int64)->bool{return c.Model.Checkbox(id,x,y,size,state,enabled,border,field,accent,muted,ink);}
 pub fn paint_radio(c:PaintControl,id:string,x:int64,y:int64,size:int64,on:bool,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,dot:int64)->bool{return c.Model.Radio(id,x,y,size,on,enabled,border,field,accent,muted,dot);}
+
+pub class PickerControl { Model:picking.Picker; }
+pub fn picker_entry(name:string,kind:string)->picking.Entry{return new picking.Entry{Name:name.AsBytes().AsString(),Kind:kind.AsBytes().AsString()};}
+pub fn picker_request(mode:string,operation:string,root:string,multi:bool,maximum:int32,caseInsensitive:bool,filters:ReadOnlyList<string>)->picking.Request{return picking.NewRequest(mode,operation,root,multi,maximum,caseInsensitive,filters);}
+pub fn picker_create(request:picking.Request,directory:string,entries:ReadOnlyList<picking.Entry>,revision:int64,projection:int64)->PickerControl{return new PickerControl{Model:picking.Create(request,directory,entries,revision,projection)};}
+pub fn picker_count(c:PickerControl,revision:int64,projection:int64)->int32{return c.Model.RowCount(revision,projection);}
+pub fn picker_row(c:PickerControl,index:int32,revision:int64,projection:int64)->picking.Row{return c.Model.RowAt(index,revision,projection);}
+pub fn picker_filter(c:PickerControl,query:string,revision:int64,projection:int64,next:int64)->bool{return c.Model.Filter(query,revision,projection,next);}
+pub fn picker_select(c:PickerControl,id:string,revision:int64,projection:int64,toggle:bool)->bool{return c.Model.Select(id,revision,projection,toggle);}
+pub fn picker_navigate(c:PickerControl,target:string,entries:ReadOnlyList<picking.Entry>,revision:int64,projection:int64,nextRevision:int64,nextProjection:int64)->bool{return c.Model.Navigate(target,entries,revision,projection,nextRevision,nextProjection);}
+pub fn picker_confirm(c:PickerControl,revision:int64,projection:int64,allowExistingReview:bool,currentFolder:bool)->picking.PickResult{return c.Model.Confirm(revision,projection,allowExistingReview,currentFolder);}
+pub fn picker_cancel(c:PickerControl,revision:int64,projection:int64)->picking.PickResult{return c.Model.Cancel(revision,projection);}
+pub fn picker_system_unavailable(request:picking.Request)->picking.PickResult{return picking.SystemUnavailable(request);}
+// Bounded row geometry only; labels use the corresponding owned picker_row.
+pub fn picker_record_rows(c:PickerControl,target:PaintControl,first:int32,maxRows:int32,x:int64,y:int64,w:int64,rowHeight:int64,normal:int64,selected:int64,disabled:int64,revision:int64,projection:int64)->bool{
+    const count=c.Model.RowCount(revision,projection);
+    if(count<0||first<0||first>count||maxRows<1||maxRows>128||x< -1000000||y< -1000000||w<1||w>4096||rowHeight<18||rowHeight>40||x>1000000-w||y>1000000-maxRows*rowHeight||normal<0||normal>0xffffff||selected<0||selected>0xffffff||disabled<0||disabled>0xffffff){return false;}
+    const n=Math.Imin(count-first,maxRows) as int32;
+    if(!target.Model.Ok||target.Model.Count()+n>target.Model.Budget||target.Model.HitCount()+n>target.Model.HitBudget){return false;}
+    for i in 0..n{const row=c.Model.RowAt(first+i,revision,projection);if(!row.Ok){return false;}
+        var color=normal;if(row.Selected){color=selected;}if(!row.Selectable&&!row.Navigable){color=disabled;}
+        const top=y+(i as int64)*rowHeight;if(!target.Model.Rectangle(x,top,w,rowHeight,color,255)){return false;}
+        if(row.Selectable||row.Navigable){if(!target.Model.Hit(row.Id,x,top,w,rowHeight)){return false;}}
+    }return true;
+}

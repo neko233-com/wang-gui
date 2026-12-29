@@ -102,7 +102,22 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   with exact resource lifetime. Current system CoreText/GDI/Xft raster
   and system image decode historical host-dependent paths, not final
   cross-platform self-drawn parity or stock0 acceptance.
-- [ ] File picker explicit WangSelfDrawn/SystemNative modes, recoverable
+- [x] Pure standalone typed picker subpackage and root facade, explicit
+  WangSelfDrawn/SystemNative, OpenFile/SaveFile/ChooseFolder/multiple≤64,
+  canonical portable scope path≤1024 UTF-8, complete ordered one-level
+  snapshot≤4096/1MiB, filters≤16, stable lexical SHA IDs and exact
+  revisions, filtered selections retained, safe child/parent/refresh,
+  redirect/other disabled, stale selection/refusal/cancel, Save existing
+  exact review not write authorization, typed explicit Unsupported when
+  SystemNative provider absent. Root draws bounded shared WGDL row geometry
+  and stable semantic hits (owned text labels separately). Source ownership
+  zero picker2mod69fn12types, root27/1550/126; focused picker VM4/4 and
+  actual Apple arm64 stock0 compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18
+  native4/4 zero unsupported, facade VM1/1 and source guard5/5.
+  No filesystem scanning, OS modal, grant, physical or GPU claim.
+- [ ] Actual file picker adapter: bound one-level held nofollow
+  filesystem snapshot for already authorized root (no recursive walk).
+  Optional SystemNative typed native selection service, recoverable
   OpenFile/SaveFile/ChooseFolder with bounded safe selection/filter/cancel;
   Wang-owned pure picker model and app-owned file actions. Optional system
   NSOpenPanel/NSSavePanel, IFileDialog COM, XDG portal only via shipped
@@ -111,5 +126,5 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   permission escalation. Actual system modal/physical evidence separate.
 - [ ] Exact cross-platform semantic/draw geometry and actual native GPU
   pixel-tolerance gates, window/input/IME/accessibility/clipboard adapters,
-  OpenSpine real application stock0; physical interaction separate.
+  OpenSpine real application stock0; physical interaction separate. Native permission-scoped selection requires an opaque exact operation-bound lease/URL, explicit close/revoke/cancel, no path-only privilege; persistent bookmark only with separate authorization.
   All official optional modules stock0; mode1 explicit user foreign C only.

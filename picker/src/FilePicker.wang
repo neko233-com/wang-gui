@@ -1,0 +1,172 @@
+// Pure picker state over one complete authorized directory snapshot.
+// No directory walk, filesystem capability changes, callbacks or OS modal.
+import utf8;
+@Version("1")
+pub class Entry { Name:string;Kind:string; }
+pub class Row { Ok:bool;Id:string;Name:string;Path:string;Kind:string;Selectable:bool;Navigable:bool;Selected:bool; }
+pub class Request{
+    readonly Mode:string;readonly Operation:string;readonly Root:string;
+    readonly Multi:bool;readonly Maximum:int32;readonly CaseInsensitive:bool;readonly Filters:ReadOnlyList<string>;
+}
+pub class PickResult{
+    readonly Ok:bool;readonly Status:string;readonly Code:string;readonly Mode:string;readonly Operation:string;
+    readonly Revision:int64;readonly Paths:ReadOnlyList<string>;readonly ExistingTarget:bool;
+}
+class Member { Id:string;Name:string;Path:string;Kind:string; }
+class Snapshot { Ok:bool;Code:string;Items:List<Member>;Index:Map<string,int32>; }
+fn Result(mode:string,op:string,status:string,code:string,rev:int64,paths:List<string>,existing:bool)->PickResult{
+    const copied:List<string> = List.New();for i in 0..paths.Len(){copied.Push(paths[i].AsBytes().AsString());}return new PickResult{Ok:status=="Selected",Status:status.AsBytes().AsString(),Code:code.AsBytes().AsString(),Mode:mode.AsBytes().AsString(),Operation:op.AsBytes().AsString(),Revision:rev,Paths:copied,ExistingTarget:existing};
+}
+fn Failed(mode:string,op:string,code:string,rev:int64)->PickResult{return Result(mode,op,"Error",code,rev,List.New(),false);}
+fn Text(s:string,limit:int32)->bool{
+    const raw=s.AsBytes();if(raw.Len()>limit||utf8.first_error(raw)>=0){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
+}
+fn Name(s:string)->bool{
+    const raw=s.AsBytes();if(raw.Len()==0||!Text(s,255)||s=="."||s==".."||s.EndsWith(".")||s.EndsWith(" ")){return false;}
+    for i in 0..raw.Len(){const c=raw[i];if(c==47||c==92||c==58||c==60||c==62||c==34||c==124||c==63||c==42){return false;}}
+    const stem=s.Split(".")[0].ToLower();if(stem=="con"||stem=="prn"||stem=="aux"||stem=="nul"){return false;}
+    for i in 1..10{if(stem=="com"+ToString(i)||stem=="lpt"+ToString(i)){return false;}}return true;
+}
+pub fn CanonicalPath(path:string)->bool{
+    if(path=="."){return true;}if(path==""||!Text(path,1024)){return false;}
+    const parts=path.Split("/");if(parts.Len()>64){return false;}for i in 0..parts.Len(){if(!Name(parts[i])){return false;}}return true;
+}
+fn Under(root:string,path:string)->bool{return CanonicalPath(root)&&CanonicalPath(path)&&(root=="."||path==root||path.StartsWith(root+"/"));}
+fn Join(dir:string,name:string)->string{if(dir=="."){return name;}return dir+"/"+name;}
+fn Parent(dir:string)->string{
+    if(dir=="."){return ".";}const raw=dir.AsBytes();var end:int32=-1;
+    for i in 0..raw.Len(){if(raw[i]==47){end=i;}}if(end<0){return ".";}return raw.Slice(0,end).AsString();
+}
+fn Compare(a:string,b:string)->int32{
+    const aa=a.AsBytes();const bb=b.AsBytes();const n=Math.Imin(aa.Len(),bb.Len());
+    for i in 0..n{if(aa[i]<bb[i]){return -1;}if(aa[i]>bb[i]){return 1;}}if(aa.Len()<bb.Len()){return -1;}if(aa.Len()>bb.Len()){return 1;}return 0;
+}
+fn ValidFilter(s:string)->bool{
+    const b=s.AsBytes();if(b.Len()==0||b.Len()>16||s.StartsWith(".")||s.EndsWith(".")||s.Contains("..")){return false;}
+    for i in 0..b.Len(){const c=b[i];if(!((c>=97&&c<=122)||(c>=48&&c<=57)||c==46)){return false;}}return true;
+}
+fn ValidRequest(r:Request)->bool{
+    if((r.Mode!="WangSelfDrawn"&&r.Mode!="SystemNative")||(r.Operation!="OpenFile"&&r.Operation!="SaveFile"&&r.Operation!="ChooseFolder")||!CanonicalPath(r.Root)||r.Maximum<1||r.Maximum>64||(!r.Multi&&r.Maximum!=1)||(r.Operation=="SaveFile"&&(r.Multi||r.Maximum!=1))||r.Filters.Len()>16){return false;}
+    var seen:Map<string,bool> = Map.New();for i in 0..r.Filters.Len(){const f=r.Filters[i];if(!ValidFilter(f)||seen.Has(f)){return false;}seen.Set(f,true);}return true;
+}
+pub fn NewRequest(mode:string,operation:string,root:string,multi:bool,maximum:int32,caseInsensitive:bool,filters:ReadOnlyList<string>)->Request{
+    const copied:List<string> = List.New();for i in 0..filters.Len(){if(i>=17){break;}copied.Push(filters[i].AsBytes().AsString());}
+    return new Request{Mode:mode.AsBytes().AsString(),Operation:operation.AsBytes().AsString(),Root:root.AsBytes().AsString(),Multi:multi,Maximum:maximum,CaseInsensitive:caseInsensitive,Filters:copied};
+}
+pub fn SystemUnavailable(r:Request)->PickResult{
+    if(!ValidRequest(r)||r.Mode!="SystemNative"){return Failed(r.Mode,r.Operation,"InvalidRequest",-1);}
+    return Result(r.Mode,r.Operation,"Unsupported","TypedSystemProviderUnavailable",-1,List.New(),false);
+}
+fn MatchesFilter(r:Request,name:string)->bool{
+    if(r.Filters.Len()==0){return true;}const lower=name.ToLower();
+    for i in 0..r.Filters.Len(){if(lower.EndsWith("."+r.Filters[i])){return true;}}return false;
+}
+fn EmptySnapshot(code:string)->Snapshot{return new Snapshot{Ok:false,Code:code,Items:List.New(),Index:Map.New()};}
+fn BuildSnapshot(r:Request,dir:string,entries:ReadOnlyList<Entry>)->Snapshot{
+    if(!Under(r.Root,dir)||entries.Len()>4096){return EmptySnapshot("InvalidDirectoryOrEntryLimit");}
+    const items:List<Member> = List.New();var seen:Map<string,bool> = Map.New();var index:Map<string,int32> = Map.New();
+    var total:int64=0;var previous="";
+    for i in 0..entries.Len(){
+        const e=entries[i];if(!Name(e.Name)||(e.Kind!="File"&&e.Kind!="Folder"&&e.Kind!="Redirect"&&e.Kind!="Other")){return EmptySnapshot("InvalidMember");}
+        if(i>0&&Compare(previous,e.Name)>=0){return EmptySnapshot("UnsortedOrDuplicateName");}previous=e.Name.AsBytes().AsString();
+        const path=Join(dir,e.Name);if(!CanonicalPath(path)){return EmptySnapshot("PathLimit");}total+=path.AsBytes().Len();if(total>1048576){return EmptySnapshot("SnapshotByteLimit");}
+        var key=e.Name.AsBytes().AsString();if(r.CaseInsensitive){key=key.ToLower();}if(seen.Has(key)){return EmptySnapshot("AmbiguousCaseAlias");}seen.Set(key,true);
+        const id="picker:"+Crypto.Sha256(path);if(index.Has(id)){return EmptySnapshot("SemanticIdCollision");}
+        index.Set(id,i);items.Push(new Member{Id:id,Name:e.Name.AsBytes().AsString(),Path:path,Kind:e.Kind.AsBytes().AsString()});
+    }
+    return new Snapshot{Ok:true,Code:"",Items:items,Index:index};
+}
+fn Visible(r:Request,s:Snapshot,query:string)->List<int32>{
+    const rows:List<int32> = List.New();const q=query.ToLower();if(!s.Ok){return rows;}
+    for i in 0..s.Items.Len(){const e=s.Items[i];if(e.Kind=="File"&&r.Operation=="ChooseFolder"){continue;}
+        if(e.Kind=="File"&&!MatchesFilter(r,e.Name)){continue;}if(q!=""&&!e.Name.ToLower().Contains(q)){continue;}rows.Push(i);}
+    return rows;
+}
+fn Selectable(r:Request,member:Member)->bool{
+    if(r.Operation=="ChooseFolder"){return member.Kind=="Folder";}return member.Kind=="File"&&MatchesFilter(r,member.Name);
+}
+fn EmptyRow()->Row{return new Row{Ok:false,Id:"",Name:"",Path:"",Kind:"",Selectable:false,Navigable:false,Selected:false};}
+pub class Picker{
+    Request:Request;Directory:string;Revision:int64;Projection:int64;Status:string;Code:string;Query:string;Draft:string;
+    Snapshot:Snapshot;Visible:List<int32>;Selected:List<string>;
+    fn Current(revision:int64,projection:int64)->bool{return self.Status=="Browsing"&&revision==self.Revision&&projection==self.Projection;}
+    pub fn RowCount(revision:int64,projection:int64)->int32{if(!self.Current(revision,projection)){return -1;}return self.Visible.Len();}
+    pub fn RowAt(index:int32,revision:int64,projection:int64)->Row{
+        if(!self.Current(revision,projection)||index<0||index>=self.Visible.Len()){return EmptyRow();}
+        const e=self.Snapshot.Items[self.Visible[index]];
+        return new Row{Ok:true,Id:e.Id.AsBytes().AsString(),Name:e.Name.AsBytes().AsString(),Path:e.Path.AsBytes().AsString(),Kind:e.Kind.AsBytes().AsString(),Selectable:Selectable(self.Request,e),Navigable:e.Kind=="Folder",Selected:self.Selected.Contains(e.Id)};
+    }
+    pub fn SelectedCount()->int32{return self.Selected.Len();}
+    pub fn Filter(query:string,revision:int64,projection:int64,next:int64)->bool{
+        if(!self.Current(revision,projection)||next<=projection||!Text(query,128)){return false;}
+        self.Query=query.AsBytes().AsString();self.Visible=Visible(self.Request,self.Snapshot,query);self.Projection=next;return true;
+    }
+    fn VisibleId(id:string)->int32{
+        if(!self.Snapshot.Index.Has(id)){return -1;}const at=self.Snapshot.Index.Get(id);
+        if(!self.Visible.Contains(at)){return -1;}return at;
+    }
+    pub fn Select(id:string,revision:int64,projection:int64,toggle:bool)->bool{
+        if(!self.Current(revision,projection)){return false;}const at=self.VisibleId(id);if(at<0){return false;}const e=self.Snapshot.Items[at];
+        if(!Selectable(self.Request,e)){return false;}
+        if(self.Request.Operation=="SaveFile"){self.Draft=e.Name.AsBytes().AsString();return true;}
+        if(toggle&&self.Request.Multi&&self.Selected.Contains(id)){
+            const next:List<string> = List.New();for i in 0..self.Selected.Len(){if(self.Selected[i]!=id){next.Push(self.Selected[i].AsBytes().AsString());}}self.Selected=next;return true;
+        }
+        if(!toggle||!self.Request.Multi){self.Selected.Clear();}
+        if(self.Selected.Len()>=self.Request.Maximum){return false;}self.Selected.Push(id.AsBytes().AsString());return true;
+    }
+    pub fn NavigationTarget(id:string,revision:int64,projection:int64)->string{
+        if(!self.Current(revision,projection)){return "";}const at=self.VisibleId(id);
+        if(at<0||self.Snapshot.Items[at].Kind!="Folder"){return "";}return self.Snapshot.Items[at].Path.AsBytes().AsString();
+    }
+    pub fn ParentTarget(revision:int64,projection:int64)->string{
+        if(!self.Current(revision,projection)||self.Directory==self.Request.Root){return "";}const p=Parent(self.Directory);if(!Under(self.Request.Root,p)){return "";}return p;
+    }
+    // Caller supplies newly checked complete single-directory snapshot.
+    // Only explicit visible child, exact parent or current refresh accepted.
+    pub fn Navigate(target:string,entries:ReadOnlyList<Entry>,revision:int64,projection:int64,nextRevision:int64,nextProjection:int64)->bool{
+        if(!self.Current(revision,projection)||nextRevision<=revision||nextProjection<=projection||!Under(self.Request.Root,target)){return false;}
+        var allowed=target==self.Directory||target==self.ParentTarget(revision,projection);
+        if(!allowed){for i in 0..self.Visible.Len(){const e=self.Snapshot.Items[self.Visible[i]];if(e.Kind=="Folder"&&e.Path==target){allowed=true;break;}}}
+        if(!allowed){return false;}const snap=BuildSnapshot(self.Request,target,entries);if(!snap.Ok){return false;}
+        self.Snapshot=snap;self.Directory=target.AsBytes().AsString();self.Revision=nextRevision;self.Projection=nextProjection;self.Query="";self.Draft="";self.Selected.Clear();self.Visible=Visible(self.Request,self.Snapshot,"");return true;
+    }
+    pub fn SetDraft(name:string,revision:int64,projection:int64)->bool{
+        if(!self.Current(revision,projection)||self.Request.Operation!="SaveFile"||!Name(name)||!MatchesFilter(self.Request,name)||!CanonicalPath(Join(self.Directory,name))){return false;}
+        self.Draft=name.AsBytes().AsString();return true;
+    }
+    pub fn Confirm(revision:int64,projection:int64,allowExistingReview:bool,currentFolder:bool)->PickResult{
+        if(!self.Current(revision,projection)){return Failed(self.Request.Mode,self.Request.Operation,"StaleOrClosed",self.Revision);}
+        const paths:List<string> = List.New();var existing=false;
+        if(self.Request.Operation=="SaveFile"){
+            if(currentFolder||!Name(self.Draft)||!MatchesFilter(self.Request,self.Draft)){return Failed(self.Request.Mode,self.Request.Operation,"InvalidDraft",self.Revision);}
+            var path=Join(self.Directory,self.Draft);if(!CanonicalPath(path)){return Failed(self.Request.Mode,self.Request.Operation,"InvalidDraft",self.Revision);}
+            for i in 0..self.Snapshot.Items.Len(){const e=self.Snapshot.Items[i];if(e.Name==self.Draft||(self.Request.CaseInsensitive&&e.Name.ToLower()==self.Draft.ToLower())){
+                if(e.Kind!="File"||e.Name!=self.Draft){return Failed(self.Request.Mode,self.Request.Operation,"ExistingNonFileOrCaseAlias",self.Revision);}
+                if(!allowExistingReview){return Failed(self.Request.Mode,self.Request.Operation,"ExistingTargetRequiresReview",self.Revision);}existing=true;
+            }}paths.Push(path);
+        }else if(currentFolder){
+            if(self.Request.Operation!="ChooseFolder"||self.Selected.Len()!=0){return Failed(self.Request.Mode,self.Request.Operation,"InvalidCurrentFolderChoice",self.Revision);}
+            paths.Push(self.Directory.AsBytes().AsString());
+        }else{
+            if(self.Selected.Len()==0||self.Selected.Len()>self.Request.Maximum){return Failed(self.Request.Mode,self.Request.Operation,"EmptyOrExcessSelection",self.Revision);}
+            // Return snapshot order, not click chronology, for deterministic agent receipts.
+            for i in 0..self.Snapshot.Items.Len(){const e=self.Snapshot.Items[i];if(self.Selected.Contains(e.Id)&&Selectable(self.Request,e)){paths.Push(e.Path.AsBytes().AsString());}}
+            if(paths.Len()!=self.Selected.Len()){return Failed(self.Request.Mode,self.Request.Operation,"StaleSelection",self.Revision);}
+        }
+        self.Status="Selected";return Result(self.Request.Mode,self.Request.Operation,"Selected","",self.Revision,paths,existing);
+    }
+    pub fn Cancel(revision:int64,projection:int64)->PickResult{
+        if(!self.Current(revision,projection)){return Failed(self.Request.Mode,self.Request.Operation,"StaleOrClosed",self.Revision);}
+        self.Status="Cancelled";self.Selected.Clear();self.Draft="";return Result(self.Request.Mode,self.Request.Operation,"Cancelled","UserCancelled",self.Revision,List.New(),false);
+    }
+}
+pub fn Create(r:Request,dir:string,entries:ReadOnlyList<Entry>,revision:int64,projection:int64)->Picker{
+    var snap=EmptySnapshot("InvalidRequest");var status="Error";var code="InvalidRequest";
+    if(ValidRequest(r)&&revision>=0&&projection>=0){
+        if(r.Mode=="SystemNative"){status="Unsupported";code="TypedSystemProviderUnavailable";}
+        else{snap=BuildSnapshot(r,dir,entries);code=snap.Code;if(snap.Ok){status="Browsing";}}
+    }
+    const request=NewRequest(r.Mode,r.Operation,r.Root,r.Multi,r.Maximum,r.CaseInsensitive,r.Filters);
+    return new Picker{Request:request,Directory:dir.AsBytes().AsString(),Revision:revision,Projection:projection,Status:status,Code:code,Query:"",Draft:"",Snapshot:snap,Visible:Visible(r,snap,""),Selected:List.New()};
+}

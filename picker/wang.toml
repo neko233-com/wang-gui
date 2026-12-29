@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-file-picker"
+version = "0.1.0"
+entry = "src/FilePicker.wang"
+description = "Pure bounded self-drawn picker selection and explicit native-service contract"

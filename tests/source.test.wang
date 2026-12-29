@@ -95,6 +95,7 @@ fn wang_source(path: string, text: string) -> bool {
             }
             // Exactly one same-repository checked pure drawlist subpackage.
             if(path=="gui.wang"&&line=="import \"../drawlist/src/DrawList.wang\" as paint;"){i+=1;continue;}
+            if(path=="gui.wang"&&line=="import \"../picker/src/FilePicker.wang\" as picking;"){i+=1;continue;}
             // AssetBrowser uses the standard library's read-only GUID index.
             if (path == "AssetBrowser.wang" && line == "import fs;") {
                 i += 1;
@@ -199,4 +200,17 @@ fn pure_drawlist_is_host_independent(){
     }
     Assert(wang_source("gui.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
     Assert(!wang_source("TreeRows.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
+}
+
+@Test
+fn pure_picker_is_host_independent(){
+    Assert(package_only(contents("picker/wang.toml")));
+    const source=contents("picker/src/FilePicker.wang");const lines=source.Split("\n");
+    for i in 0..lines.Len(){
+        const line=lines[i].Trim();
+        if(line.StartsWith("import ")){Assert(line=="import utf8;");}
+        Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
+    }
+    Assert(wang_source("gui.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
+    Assert(!wang_source("TreeRows.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
 }

@@ -1,0 +1,56 @@
+import "../src/FilePicker.wang" as picker;
+@Version("1")
+fn Entry(name:string,kind:string)->picker.Entry{return new picker.Entry{Name:name,Kind:kind};}
+fn Rows()->List<picker.Entry>{
+    const items:List<picker.Entry> = List.New();
+    items.Push(Entry("A.png","File"));items.Push(Entry("B.PNG","File"));items.Push(Entry("Draft.txt","File"));items.Push(Entry("Folder","Folder"));items.Push(Entry("Redirect.png","Redirect"));
+    return items;
+}
+fn Filters()->List<string>{const f:List<string> = List.New();f.Push("png");return f;}
+@Test
+fn ExplicitOpenMultiScopedSelectionFilterAndStaleGuard(){
+    const r=picker.NewRequest("WangSelfDrawn","OpenFile","Project",true,2,false,Filters());
+    var p=picker.Create(r,"Project/Art",Rows(),7,1);AssertEq(p.Status,"Browsing");AssertEq(p.RowCount(7,1),4);
+    const a=p.RowAt(0,7,1);const b=p.RowAt(1,7,1);const folder=p.RowAt(2,7,1);const link=p.RowAt(3,7,1);
+    Assert(a.Selectable&&b.Selectable&&folder.Navigable&&!folder.Selectable&&!link.Selectable&&!link.Navigable);
+    Assert(!p.Select(link.Id,7,1,false));Assert(!p.Select(folder.Id,7,1,false));Assert(p.Select(b.Id,7,1,true));
+    Assert(p.Filter("A.png",7,1,2));AssertEq(p.RowCount(7,1),-1);AssertEq(p.RowCount(7,2),1);AssertEq(p.RowAt(0,7,2).Id,a.Id);
+    Assert(!p.Select(a.Id,7,1,true));Assert(p.Select(a.Id,7,2,true));AssertEq(p.SelectedCount(),2);
+    const result=p.Confirm(7,2,false,false);Assert(result.Ok);AssertEq(result.Status,"Selected");AssertEq(result.Paths.Len(),2);
+    AssertEq(result.Paths[0],"Project/Art/A.png");AssertEq(result.Paths[1],"Project/Art/B.PNG");Assert(!p.Confirm(7,2,false,false).Ok);
+}
+@Test
+fn FolderNavigationScopeAndAtomicSnapshotReplacement(){
+    const f:List<string> = List.New();const r=picker.NewRequest("WangSelfDrawn","ChooseFolder","Project",false,1,false,f);
+    var p=picker.Create(r,"Project/Art",Rows(),10,1);AssertEq(p.RowCount(10,1),2);
+    const folder=p.RowAt(0,10,1);Assert(folder.Navigable&&folder.Selectable);AssertEq(p.NavigationTarget(folder.Id,10,1),"Project/Art/Folder");AssertEq(p.ParentTarget(10,1),"Project");
+    const nested:List<picker.Entry> = List.New();nested.Push(Entry("Sub","Folder"));Assert(!p.Navigate("../Outside",nested,10,1,11,2));Assert(!p.Navigate("Project/Other",nested,10,1,11,2));
+    const bad:List<picker.Entry> = List.New();bad.Push(Entry("../Escape","Folder"));Assert(!p.Navigate("Project/Art/Folder",bad,10,1,11,2));AssertEq(p.Directory,"Project/Art");
+    Assert(p.Navigate("Project/Art/Folder",nested,10,1,11,2));AssertEq(p.ParentTarget(11,2),"Project/Art");AssertEq(p.RowCount(10,1),-1);AssertEq(p.SelectedCount(),0);
+    const result=p.Confirm(11,2,false,true);Assert(result.Ok);AssertEq(result.Paths[0],"Project/Art/Folder");
+    var root=picker.Create(r,"Project",Rows(),1,1);AssertEq(root.ParentTarget(1,1),"");Assert(!root.Navigate(".",nested,1,1,2,2));
+    AssertEq(root.Cancel(1,1).Status,"Cancelled");Assert(!root.Confirm(1,1,false,true).Ok);
+}
+@Test
+fn SaveDraftExistingExplicitReviewNoWriteAuthority(){
+    const r=picker.NewRequest("WangSelfDrawn","SaveFile",".",false,1,true,Filters());var p=picker.Create(r,"Art",Rows(),1,1);
+    Assert(!p.SetDraft("../Escape.png",1,1));Assert(!p.SetDraft("C:\\Escape.png",1,1));Assert(!p.SetDraft("CON.png",1,1));Assert(!p.SetDraft("Bad.txt",1,1));
+    Assert(p.SetDraft("a.png",1,1));AssertEq(p.Confirm(1,1,true,false).Code,"ExistingNonFileOrCaseAlias");
+    Assert(p.SetDraft("Redirect.png",1,1));AssertEq(p.Confirm(1,1,true,false).Code,"ExistingNonFileOrCaseAlias");
+    Assert(p.SetDraft("A.png",1,1));AssertEq(p.Confirm(1,1,false,false).Code,"ExistingTargetRequiresReview");
+    const existing=p.Confirm(1,1,true,false);Assert(existing.Ok&&existing.ExistingTarget);AssertEq(existing.Paths[0],"Art/A.png");
+    var newFile=picker.Create(r,"Art",Rows(),1,1);Assert(newFile.SetDraft("New.png",1,1));const fresh=newFile.Confirm(1,1,false,false);Assert(fresh.Ok&&!fresh.ExistingTarget);AssertEq(fresh.Paths[0],"Art/New.png");
+}
+@Test
+fn ExplicitSystemNativeUnsupportedAndMalformedSnapshots(){
+    const all:List<string> = List.New();const system=picker.NewRequest("SystemNative","OpenFile",".",true,4,false,all);const status=picker.SystemUnavailable(system);
+    Assert(!status.Ok);AssertEq(status.Status,"Unsupported");AssertEq(status.Paths.Len(),0);
+    const sysModel=picker.Create(system,".",Rows(),1,1);AssertEq(sysModel.Status,"Unsupported");AssertEq(sysModel.RowCount(1,1),-1);
+    Assert(!picker.CanonicalPath("/tmp/file"));Assert(!picker.CanonicalPath("Art//File.png"));Assert(!picker.CanonicalPath("Art/../File.png"));Assert(!picker.CanonicalPath("Folder/NUL"));Assert(!picker.CanonicalPath("Trailing./file"));Assert(picker.CanonicalPath("Art/二次元.png"));
+    const request=picker.NewRequest("WangSelfDrawn","OpenFile",".",false,1,true,all);
+    const aliases:List<picker.Entry> = List.New();aliases.Push(Entry("A.png","File"));aliases.Push(Entry("a.png","File"));AssertEq(picker.Create(request,".",aliases,1,1).Code,"AmbiguousCaseAlias");
+    const invalid:List<picker.Entry> = List.New();invalid.Push(Entry("Z.png","File"));invalid.Push(Entry("A.png","File"));AssertEq(picker.Create(request,".",invalid,1,1).Code,"UnsortedOrDuplicateName");
+    const badFilters:List<string> = List.New();badFilters.Push("*.png");const bad=picker.NewRequest("WangSelfDrawn","OpenFile",".",false,1,false,badFilters);AssertEq(picker.Create(bad,".",Rows(),1,1).Status,"Error");
+    const mutableRows=Rows();var owned=picker.Create(request,".",mutableRows,1,1);mutableRows[0].Name="Mutated";AssertEq(owned.RowAt(0,1,1).Name,"A.png");
+    const row=owned.RowAt(0,1,1);row.Path="mutated";AssertEq(owned.RowAt(0,1,1).Path,"A.png");
+}
