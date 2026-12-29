@@ -1,0 +1,20 @@
+import "../src/gui.wang" as gui;
+import fs;
+import os;
+@Version("1")
+fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{const p=(54+((h-1-y)*w+x)*4) as int32;return (frame[p+2] as int64)*65536+(frame[p+1] as int64)*256+(frame[p] as int64);}
+fn NearChannel(a:int64,b:int64){Assert(a>=b-1&&a<=b+1);}
+fn Near(actual:int64,expected:int64){NearChannel(actual/65536,expected/65536);NearChannel(actual/256%256,expected/256%256);NearChannel(actual%256,expected%256);}
+fn Draw(v:gui.Ui,file:string){
+    gui.poll(v);gui.begin(v);gui.box(v,0,0,v.width,v.height,0x204060);
+    Assert(gui.alpha_tri(v,20,20,120,20,20,120,0xff0000,128));Assert(gui.alpha_tri(v,50,40,150,40,50,140,0x00ff00,128));
+    Assert(gui.alpha_tri(v,180,20,280,20,180,120,0xffffff,0));Assert(!gui.alpha_tri(v,180,20,280,20,180,120,0xffffff,256));Assert(!gui.alpha_tri(v,180,20,280,20,180,120,-1,128));Assert(!gui.alpha_tri(v,9223372036854775807,20,280,20,180,120,0xffffff,128));
+    gui.tri(v,180,20,280,20,180,120,0x2255cc);gui.box(v,180,20,8,8,0x112233);
+    gui.clip(v,200,140,40,30);Assert(gui.alpha_tri(v,180,130,300,130,180,195,0xffffff,128));
+    gui.capture_next(v,file);gui.present(v);const w=v.width;const h=v.height;const f=fs.read_byte_buf(file);AssertEq(f.Len() as int64,54+w*h*4);
+    Near(Pixel(f,w,h,30,30),0x902030);Near(Pixel(f,w,h,65,50),0x489018);Near(Pixel(f,w,h,95,90),0x10a030);
+    AssertEq(Pixel(f,w,h,155,155),0x204060);AssertEq(Pixel(f,w,h,195,35),0x2255cc);AssertEq(Pixel(f,w,h,184,24),0x112233);
+    Near(Pixel(f,w,h,205,145),0x90a0b0);AssertEq(Pixel(f,w,h,195,145),0x204060);
+    Io.Println("alpha-triangle-ok "+gui.backend(v)+" "+ToString(w)+"x"+ToString(h)+" straight-alpha overlap clip opaque bounds");
+}
+fn main(){const args=os.args();AssertEq(args.Len(),2);const backend=args.Get(0);const file=args.Get(1);if(backend=="cgl"){const v=gui.window_backend("Wang alpha triangle synthetic",320,200,false,"");Draw(v,file);gui.shutdown(v);}else{const v=gui.offscreen(320,200,backend);Draw(v,file);gui.shutdown(v);}}

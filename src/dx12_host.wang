@@ -970,17 +970,19 @@ pub fn begin(clearRgb:int64){
     self.quad(0,0,self.width,self.height,clearRgb);
 }
 
-pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
+pub fn triangle_rgba(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64,opacity:float64){
     if(!self.valid()){return;}
     var d=d_mkdraw(1);
     d.x0=x0 as float64;d.y0=y0 as float64;d.x1=x1 as float64;d.y1=y1 as float64;d.x2=x2 as float64;d.y2=y2 as float64;
     d.r=(((rgb/65536)%256) as float64)/255.0;
     d.g=(((rgb/256)%256) as float64)/255.0;
     d.b=((rgb%256) as float64)/255.0;
-    d.a=1.0;
+    d.a=opacity;
     d.clip=self.clipOn;d.cx=self.clipX;d.cy=self.clipY;d.cw=self.clipW;d.ch=self.clipH;
     self.draws.Push(d);
 }
+
+pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){self.triangle_rgba(x0,y0,x1,y1,x2,y2,rgb,1.0);}
 
 pub fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
     if(thickness<=0){return;}
@@ -1779,6 +1781,7 @@ pub fn device_name(win:Dx12Host)->string{ return win.device_name(); }
 pub fn rgba(win:Dx12Host,x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){ win.rgba(x,y,w,h,r,g,b,a); }
 pub fn quad(win:Dx12Host,x:int64,y:int64,w:int64,h:int64,rgb:int64){ win.quad(x,y,w,h,rgb); }
 pub fn begin(win:Dx12Host,clearRgb:int64){ win.begin(clearRgb); }
+pub fn triangle_rgba(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64,opacity:float64){win.triangle_rgba(x0,y0,x1,y1,x2,y2,rgb,opacity);}
 pub fn triangle(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){ win.triangle(x0,y0,x1,y1,x2,y2,rgb); }
 pub fn line(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){ win.line(x0,y0,x1,y1,thickness,rgb); }
 pub fn clip(win:Dx12Host,x:int64,y:int64,w:int64,h:int64){ win.clip(x,y,w,h); }

@@ -715,6 +715,12 @@ pub fn label_mask_sized(v:Ui,x:int64,y:int64,w:int64,h:int64,s:string,fg:int64)-
 pub fn alpha_box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int64)->bool{
     return gpu.alpha_box(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,opacity);
 }
+pub fn alpha_tri(v:Ui,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64,opacity:int64)->bool{
+    const dx=v.origin_x;const dy=v.origin_y;
+    // Validate before translation as well as at the native admission boundary.
+    if(x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||a< -1000000000||a>1000000000||b< -1000000000||b>1000000000||c< -1000000000||c>1000000000||d< -1000000000||d>1000000000||dx< -1000000000||dx>1000000000||dy< -1000000000||dy>1000000000){return false;}
+    return gpu.alpha_tri(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb,opacity);
+}
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
     const a=x+v.origin_x;const b=y+v.origin_y;
     const p=v.views.frames.Get(v.views.depth);

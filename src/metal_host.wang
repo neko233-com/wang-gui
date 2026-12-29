@@ -1011,19 +1011,21 @@ pub fn quad(win:MetalHost,x:int64,y:int64,w:int64,h:int64,rgb:int64){
 
 pub fn begin(win:MetalHost,clearRgb:int64){win.begin(clearRgb);}
 
-pub fn triangle(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){
+pub fn triangle_rgba(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64,opacity:float64){
     if(!valid(win)){return;}
     const tmp=Ptr.Alloc(8);
     const r=(((rgb/65536)%256) as float64)/255.0;
     const g=(((rgb/256)%256) as float64)/255.0;
     const b=((rgb%256) as float64)/255.0;
     const start=win.vertCount;
-    m_vtx(win,tmp,x0 as float64,y0 as float64,0.0,0.0,r,g,b,1.0);
-    m_vtx(win,tmp,x1 as float64,y1 as float64,0.0,0.0,r,g,b,1.0);
-    m_vtx(win,tmp,x2 as float64,y2 as float64,0.0,0.0,r,g,b,1.0);
+    m_vtx(win,tmp,x0 as float64,y0 as float64,0.0,0.0,r,g,b,opacity);
+    m_vtx(win,tmp,x1 as float64,y1 as float64,0.0,0.0,r,g,b,opacity);
+    m_vtx(win,tmp,x2 as float64,y2 as float64,0.0,0.0,r,g,b,opacity);
     Ptr.Free(tmp);
     m_push_draw(win,start,3,Ptr.Null(),false);
 }
+pub fn triangle(win:MetalHost,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){triangle_rgba(win,x0,y0,x1,y1,x2,y2,rgb,1.0);}
+
 
 
 // Match windows.wang clip: w==0 disables scissor, otherwise scissor rectangle in top-left coords.

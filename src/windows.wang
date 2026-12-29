@@ -1082,6 +1082,21 @@ pub fn alpha_box(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int6
     Ptr.CallVoid(win.begin,7);Ptr.CallVoid(win.draw,x,y);Ptr.CallVoid(win.draw,x+w,y);Ptr.CallVoid(win.draw,x+w,y+h);Ptr.CallVoid(win.draw,x,y+h);Ptr.CallVoid(win.end);
     Ptr.CallVoid(gl("glPopAttrib"));return true;
 }
+// Straight-alpha solid triangle, same draw order and active clip as alpha_box.
+pub fn alpha_tri(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64,opacity:int64)->bool{
+    if(win.closed || x< -1000000000 || x>1000000000 || y< -1000000000 || y>1000000000 || a< -1000000000 || a>1000000000 || b< -1000000000 || b>1000000000 || c< -1000000000 || c>1000000000 || d< -1000000000 || d>1000000000 || rgb<0 || rgb>0xffffff || opacity<0 || opacity>255){return false;}
+    if(opacity==0){return true;}
+    const alpha=(opacity as float64)/255.0;
+    if(metal.valid(win.surface)){metal.triangle_rgba(win.surface,x,y,a,b,c,d,rgb,alpha);return true;}
+    if(dx.valid(win.dx_surface)){dx.triangle_rgba(win.dx_surface,x,y,a,b,c,d,rgb,alpha);return true;}
+    if(Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    flush(win);Ptr.CallVoid(gl("glPushAttrib"),0x42041+0x4000);
+    Ptr.CallVoid(gl("glDisable"),3553);Ptr.CallVoid(gl("glDisable"),2929);Ptr.CallVoid(gl("glDisable"),2884);
+    Ptr.CallVoid(gl("glEnable"),3042);Ptr.CallVoid(gl("glBlendFunc"),770,771);
+    Ptr.CallVoid(win.tint,rgb/65536,rgb/256%256,rgb%256,opacity);
+    Ptr.CallVoid(win.begin,4);Ptr.CallVoid(win.draw,x,y);Ptr.CallVoid(win.draw,a,b);Ptr.CallVoid(win.draw,c,d);Ptr.CallVoid(win.end);
+    Ptr.CallVoid(gl("glPopAttrib"));return true;
+}
 pub fn glass_snapshot_count(win:Host)->int64{
     if(metal.valid(win.surface)){return win.surface.backdropCopies;}
     return win.glass.copies;
