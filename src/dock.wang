@@ -249,6 +249,7 @@ pub class Tree {
         }
     }
     // Middle half merges tabs; horizontal split wins normalized edge ties.
+    fn EmptyProbe(w:int64,h:int64){self.target=0;self.zone="center";self.x=0;self.y=0;self.w=w;self.h=h;}
     fn Probe(window:int64,x:int64,y:int64)->bool{
         self.target=0;self.zone="";self.x=0;self.y=0;self.w=0;self.h=0;
         const id=hit(self,window,x,y);
@@ -509,3 +510,5 @@ fn number(s:string)->int64{
 pub fn remove(t:Tree,panel:int64)->bool{return t.Remove(panel);}
 pub fn probe(t:Tree,window:int64,x:int64,y:int64)->bool{return t.Probe(window,x,y);}
 pub fn restore(t:Tree,text:string)->bool{return t.Restore(text);}
+
+pub fn empty_probe(t:Tree,w:int64,h:int64){t.EmptyProbe(w,h);}
