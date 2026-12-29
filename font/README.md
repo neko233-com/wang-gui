@@ -177,3 +177,5 @@ is a transition, not a small-font hinting or visual equivalence signoff.
 125%/12px and 150%/10px have identical 15px physical output/digest, as
 expected. Other fonts, full shaping, hinting and atomic custom-font
 switch are hard gates listed in [PLAN.md](PLAN.md), not silently supported.
+
+The next [official font-provider design and independent static prototype receipt](ProviderDesign.md) records actual two-font/TTC explicit-memory/OT/hint evidence from verified upstream source, exact release and remaining bounded typed `CWANG=0` integration gates. It is not a GUI package native bridge or consumer dependency.
