@@ -719,7 +719,7 @@ def drop_run(active):
     shutil.rmtree(path)
 
 
-def launch(root, receipt, instance):
+def launch(root, receipt, instance, offscreen=False):
     run = root / ("run-" + secrets.token_hex(16))
     private_dir(run, create=True)
     try:
@@ -730,16 +730,19 @@ def launch(root, receipt, instance):
         env.update({"XDG_DATA_HOME":str(run/"data"), "XDG_CACHE_HOME":str(run/"cache"),
                     "TMPDIR":str(run/"tmp"), "TEMP":str(run/"tmp"), "TMP":str(run/"tmp"), "WANG_SANDBOX":str(run), "WANG_GUI_DATA_ROOT":str(run/"data"),
                     "WANG_GUI_CACHE_ROOT":str(run/"cache"), "WANG_GUI_INSTANCE":instance})
-        child = owned_child([receipt["artifact"], "--session-root", str(run),
-                                "--instance", instance, "--address", "127.0.0.1:0"],
-                                run, env)
+        argv = [receipt["artifact"], "--session-root", str(run),
+                "--instance", instance, "--address", "127.0.0.1:0"]
+        if offscreen:
+            argv.append("--offscreen")
+        child = owned_child(argv, run, env)
     except BaseException:
         if private_dir(run)!=run:
             fail('changed run root; cleanup refused')
         shutil.rmtree(run)
         raise
     active = {"child":child, "run":run, "token":token, "instance":instance,
-              "receipt":receipt, "address":"", "tail":AppTail(child.stdout)}
+              "receipt":receipt, "address":"", "tail":AppTail(child.stdout),
+              "surface":"offscreen" if offscreen else "default"}
     try:
         deadline = time.monotonic()+15
         while time.monotonic() < deadline:
@@ -752,6 +755,8 @@ def launch(root, receipt, instance):
                 continue
             if ready.get("instance") != instance or not isinstance(ready.get("schema"), str):
                 fail("candidate readiness identity mismatch")
+            if offscreen and ready.get("surface") != "offscreen":
+                fail("candidate did not acknowledge requested offscreen surface")
             active["address"] = ready["address"]
             endpoint(active["address"])
             answer = app_request(active, "inspect")
@@ -778,7 +783,7 @@ def active_status(active):
             "instance":active["instance"], "run":str(active["run"]),
             "generation":active["receipt"]["generation"],
             "artifact":active["receipt"]["artifact"], "sha256":active["receipt"]["sha256"],
-            "exit":exit_code}
+            "exit":exit_code, "surface":active.get("surface", "default")}
 
 
 def supervise(args):
@@ -806,7 +811,7 @@ def supervise(args):
         if not candidate["ok"]:
             return candidate
         try:
-            active = launch(root, candidate, args.instance)
+            active = launch(root, candidate, args.instance, args.offscreen)
             publish(root, candidate)
         except BaseException:
             if active:
@@ -872,7 +877,7 @@ def supervise(args):
                         else:
                             fresh=None
                             try:
-                                fresh=launch(root,candidate,args.instance)
+                                fresh=launch(root,candidate,args.instance,args.offscreen)
                                 previous=current(root)
                                 atomic_json(root/"current.json",candidate)
                             except (Refused,ValueError,OSError,KeyError,subprocess.SubprocessError) as exc:
@@ -958,6 +963,7 @@ def main():
     dev_parser = commands.add_parser("dev", help="foreground owned Dev session and explicit batch rebuild")
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
+    dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
     for name in ("status","inspect","query","children","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)

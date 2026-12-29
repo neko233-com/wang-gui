@@ -27,10 +27,10 @@ def invoke(*args,ok=True):
 def wrapper_main():
     source=FIXTURE.read_text(encoding='utf-8').replace('import "../src/metal_host.wang" as metal;','import "MetalHost.wang" as metal;').replace('import "../dev/src/Dev.wang" as dev;','import gui_dev as dev;')
     old='const args=os.args();AssertEq(args.Len(),2);AssertEq(os.platform(),"macos");const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));'
-    new='const args=os.args();AssertEq(args.Len(),6);AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");AssertEq(os.platform(),"macos");const token=fs.read_text("token");const s=dev.Open(args.Get(3),token,args.Get(5));'
+    new='const args=os.args();AssertEq(args.Len(),7);AssertEq(args.Get(6),"--offscreen");AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");AssertEq(os.platform(),"macos");const token=fs.read_text("token");const s=dev.Open(args.Get(3),token,args.Get(5));'
     assert source.count(old)==1;source=source.replace(old,new).replace('if(args.Get(0)=="B")','if(args.Get(3)=="B")')
     old='Io.Println("ready "+s.Address());'
-    new='const ready=Json.Object();ready.Put("schema",Json.FromString("capture-probe"));ready.Put("instance",Json.FromString(args.Get(3)));ready.Put("address",Json.FromString(s.Address()));Assert(Json.AsBool(Json.Get(Sys.FsWriteTextNewAtomic("ready.json",Json.Stringify(ready)),"ok")));'
+    new='const ready=Json.Object();ready.Put("schema",Json.FromString("capture-probe"));ready.Put("surface",Json.FromString("offscreen"));ready.Put("instance",Json.FromString(args.Get(3)));ready.Put("address",Json.FromString(s.Address()));Assert(Json.AsBool(Json.Get(Sys.FsWriteTextNewAtomic("ready.json",Json.Stringify(ready)),"ok")));'
     assert source.count(old)==1;return source.replace(old,new).replace('Time.NowUs()+30000000','Time.NowUs()+120000000')
 
 
@@ -64,13 +64,13 @@ def main():
         try:
             for name in ('A','B'):
                 output=root/name;log=(root/(name+'.log')).open('w+',encoding='utf-8')
-                flags=['--project',str(project),'--compiler',str(compiler),'--compiler-sha256',sha,'--profile','dev','--manifest','wang.toml','--lock','wang.lock','--entry','src/Main.wang','--source','src','--output-root',str(output),'--instance',name]
+                flags=['--project',str(project),'--compiler',str(compiler),'--compiler-sha256',sha,'--profile','dev','--manifest','wang.toml','--lock','wang.lock','--entry','src/Main.wang','--source','src','--output-root',str(output),'--instance',name,'--offscreen']
                 child=subprocess.Popen([sys.executable,str(TOOL),'dev',*flags],stdout=log,stderr=subprocess.STDOUT,start_new_session=True);children.append((child,output,log))
                 deadline=time.monotonic()+120
                 while not (output/'control.json').exists():
                     if child.poll() is not None:log.seek(0);raise AssertionError(log.read()[-4096:])
                     assert time.monotonic()<deadline,'native package startup timeout';time.sleep(.1)
-            a,b=root/'A',root/'B';ia=call(a,'inspect');ib=call(b,'inspect');assert ia['verifiedCapture'] and ib['verifiedCapture'] and ia['fingerprint']!=ib['fingerprint']
+            a,b=root/'A',root/'B';assert call(a,'status')['surface']==call(b,'status')['surface']=='offscreen';ia=call(a,'inspect');ib=call(b,'inspect');assert ia['verifiedCapture'] and ib['verifiedCapture'] and ia['fingerprint']!=ib['fingerprint']
             ra=call(a,'capture','--verified',*stamp(ia));rb=call(b,'capture','--verified',*stamp(ib));ha=proof(ra,ia,0x123456);hb=proof(rb,ib,0x654321);assert ha!=hb
             assert call(a,'inspect')==ia and call(b,'inspect')==ib
             assert call(a,'action','--id','change',*stamp(ia))['ok']
