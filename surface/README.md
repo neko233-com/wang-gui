@@ -12,7 +12,7 @@ surface = { git_package = { origin = "https://github.com/neko233-com/wang-gui", 
 Metal; other modes/backends explicit unsupported in current compiler.
 `Submit(session,packet:bytes)->Result<bool,string>`,
 `Readback(session,maxBytes:int64)->Result<bytes,string>`,
-`Close(session)->Result<bool,string>` use only four checked compiler
+`Close(session)->Result<bool,string>` use only checked compiler
 builtins, no arbitrary system call, foreign ABI, plugin, installed tool
 or substitute renderer. Close retires local session handle only after
 provider success. Always explicitly close on all application exits; don't
@@ -24,9 +24,8 @@ receipt](https://github.com/neko233-com/wang-mig/blob/cee7e757488e254e74eba83ead
 `drawlist` and `font` remain separate pure same-repo modules (hostless
 pure controls/semantic hit model and own licensed font masks). Pass
 actual `DrawPacket.Data` or independently admitted owned frame bytes;
-provider validates canonical WGDL again. No visible window/input/IME,
-textures/atlas/liquid glass render, platform widget or legacy raw GUI
-entrypoint migration yet. Do not silently use `CWANG=1` or legacy host.
+provider validates canonical WGDL again. No visible window/input/IME, sampled liquid glass render, platform widget
+or legacy raw GUI entrypoint migration yet. Do not silently use `CWANG=1` or legacy host.
 
 ## Actual native glyph/readback proof
 
@@ -56,3 +55,33 @@ ordinary `wang get --install ... --commit ...` Git installation and strict
 `67bd61ec07a0994f1fa8a19249c5cc95bb18a2d6a9335472dc2840932742aac1` actual same
 RGBA/WGDL/hit/coverage values as direct-source gate. Run consumer from repo
 root for existing licensed font path; no native system font/fallback.
+
+## Actual immutable textures and WGDL/v2
+
+Core source [2687a4bb](https://github.com/neko233-com/wang-mig/blob/2687a4bb978ebe3caae5696e5c030978fbe8f467/docs/gui-stock-surface.md)
+implements the exact typed v2 texture ABI. `UploadTexture(session,w,h,rgba)`
+returns a `TextureSession` owned metadata with `Ok`, `Code`, dimensions,
+`SurfaceHandle` and opaque `Handle`. `CloseTexture(session,texture)` rejects
+wrong owner locally and closes the specific native generation; only native
+success retires the local handle. Never use or forge a copied handle as an
+authority. Close textures before their parent on all exits. If parent closed
+first, native retires its children; local child metadata is stale and must be
+abandoned. The facade does not track or mutate other copies. `Submit` accepts
+canonical v1 or v2 bytes, but the provider independently verifies all handles
+before publishing. Use `drawlist.CreateTextureFrame` and `PacketV2`.
+
+Actual core compiler SHA256
+`454d33da279383ff1a10bf77bdf90ec0e17f8f60696655c9139491e3f5e98a4e`.
+Mac arm64 Metal: 2×1 immutable copied texture, 8×4 actual RGBA8 readback,
+opaque red and half-alpha blue, foreign owner/length/closed rejection,
+prior readback exact after stale submit, parent invalidation. Strict pure
+facade 8 functions/3 structs ownership0, scoped VM/native tests 2/2. Run
+`CWANG=0 wang build surface/examples/TextureOwnershipProbe.wang -o /owned/scratch/texture-probe`
+and execute `/owned/scratch/texture-probe/wang-gui-surface`. Actual standalone
+strict6 modules/175 functions/24 structs, ownership0; native SHA256
+`311360913c182f92ca91f6d4d3ba570e251e77f109e0b8725d7d5b4ee1b143c8`.
+The source guard passed VM/native1/1. The standalone probe
+requires actual provider success, never accepts Unsupported. VM/WBC remain
+explicit Unsupported; other native platforms not certified. No fallback,
+raw pointer or window. `surface/tests/TextureSession.test.wang` contains the
+same verified assertions and treats VM's explicit unsupported lane separately.

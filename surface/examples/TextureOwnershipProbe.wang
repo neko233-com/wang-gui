@@ -1,0 +1,3 @@
+import "../tests/TextureSession.test.wang" as probe;
+@Version("1")
+fn main(){probe.VerifyTextureOwnership(true);Io.Println("actual typed texture ownership and readback passed");}

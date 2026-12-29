@@ -1,12 +1,12 @@
 # WGDL/v2 typed immutable RGBA texture and mixed painter protocol
 
-Pure Wang protocol/admission only; existing actual stock0 Metal provider
-accepts v1 and explicitly rejects v2 until this separate GPU resource ABI
-is integrated. No implicit conversion/fallback or fake GPU claim.
+Pure Wang protocol plus actual stock0 Apple Metal v2 integration in compiler
+`2687a4bb978ebe3caae5696e5c030978fbe8f467`. No implicit conversion/fallback;
+VM/WBC explicitly unsupported and other target provider parity remains open.
 
 ## Resource contract
 
-Future exact compiler-owned typed `Sys.GuiTextureUpload(surface:int64,
+Exact compiler-owned typed `Sys.GuiTextureUpload(surface:int64,
 width:int32,height:int32,rgba:bytes)` returns `Result<int64,string>`
 opaque texture generation handle tied to that exact live surface and owner
 thread. `Sys.GuiTextureClose(surface:int64,texture:int64)` returns
@@ -15,7 +15,7 @@ owned bytes, exact length, provider caps and texture/parent generation
 before allocation; public pure `PrepareTextureUpload` is advisory owned
 copy of top-left row-major RGBA8 **straight** unpremultiplied, including RGB
 when alpha0. Width,height 1..4096, ≤2,097,152 pixels and ≤8MiB per upload,
-max16 live textures per surface; propose max8,388,608 texture pixels per
+max16 live textures per surface; max8,388,608 texture pixels per
 surface (32MiB), max16,777,216 process (64MiB), preflight aggregate BEFORE
 native allocation. No arbitrary path, shader, texture pointer or OS input;
 no update in place first. Close exact texture once; stale, unknown,
@@ -91,7 +91,13 @@ green opaque, blue alpha128, transparent yellow. Actual GPU required:
 
 Pure actual VM/native3/3 for shape/ownership/negative/version boundary,
 existing v1 exact VM5/5, compiler stock0 `0e5cca784e06c41dea1f259b2ca2af40bf61fbf2220c4f8d932457198c9f61b9`.
-This does not certify actual texture upload/render until typed provider
-integration and real GPU sample. Future own font atlas incremental updates,
+Actual stock0 M4 Metal compiler `454d33da279383ff1a10bf77bdf90ec0e17f8f60696655c9139491e3f5e98a4e`
+passes 32×16 pixel/readback, mixed valid+foreign/no mutation, stale, limits,
+clip, tint and independent alpha filtering. Actual RGBA lowercase-hex
+SHA256 `fb962b5621ac0250a6245a45392b527df0c9ab8e27d88f038c9cfc8d540d11f5`.
+The [surface facade](../surface/README.md) now exposes checked texture lifetime.
+Actual OpenSpine consumer `9a0e901686790f4a689ad7aae09ed0014b927bee` verifies
+368 cropped atlas GPU pixels, shared GUID overlap and distinct animated frames.
+Future own font atlas incremental updates,
 texture cache, sampled backdrop material, visible windows/event/IME remain
 separate scopes.

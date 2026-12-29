@@ -25,3 +25,26 @@ pub fn Readback(session:SurfaceSession,maxBytes:int64)->Result<bytes,string>{
 pub fn Close(session:SurfaceSession)->Result<bool,string>{
     const result=session.CloseOwned();if(result.Ok){return Result.Ok(true);}return Result.Error(result.Code);
 }
+
+// Opaque provider-owned resource, explicitly associated with one parent.
+// A copied or forged numeric handle is not a native access grant.
+pub class TextureSession {
+    Ok:bool;Code:string;Width:int32;Height:int32;SurfaceHandle:int64;Handle:int64;
+    pub fn CloseOwned(parentHandle:int64)->CloseStatus{
+        if(!self.Ok||self.Handle<=0||parentHandle<=0){return new CloseStatus{Ok:false,Code:"InvalidHandle"};}
+        if(self.SurfaceHandle!=parentHandle){return new CloseStatus{Ok:false,Code:"ForeignSurface"};}
+        const result=Sys.GuiTextureClose(parentHandle,self.Handle);
+        if(Result.UnwrapOr(result,false)){self.Handle=0;self.SurfaceHandle=0;self.Ok=false;self.Code="Closed";return new CloseStatus{Ok:true,Code:""};}
+        return new CloseStatus{Ok:false,Code:Result.ErrorOr(result,"CloseFailed")};
+    }
+}
+pub fn UploadTexture(session:SurfaceSession,width:int32,height:int32,rgba:bytes)->TextureSession{
+    if(!session.Ok||session.Handle<=0){return new TextureSession{Ok:false,Code:"InvalidHandle",Width:width,Height:height,SurfaceHandle:0,Handle:0};}
+    const result=Sys.GuiTextureUpload(session.Handle,width,height,rgba);const handle=Result.UnwrapOr(result,0 as int64);
+    if(handle<=0){return new TextureSession{Ok:false,Code:Result.ErrorOr(result,"InvalidHandle"),Width:width,Height:height,SurfaceHandle:0,Handle:0};}
+    return new TextureSession{Ok:true,Code:"",Width:width,Height:height,SurfaceHandle:session.Handle,Handle:handle};
+}
+pub fn CloseTexture(session:SurfaceSession,texture:TextureSession)->Result<bool,string>{
+    if(!session.Ok||session.Handle<=0){return Result.Error("InvalidHandle");}
+    const result=texture.CloseOwned(session.Handle);if(result.Ok){return Result.Ok(true);}return Result.Error(result.Code);
+}

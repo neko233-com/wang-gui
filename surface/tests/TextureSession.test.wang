@@ -1,0 +1,21 @@
+import "../src/Surface.wang" as surface;
+import "../../drawlist/src/DrawList.wang" as paint;
+@Version("1")
+pub fn VerifyTextureOwnership(requireActual:bool){
+    var s=surface.OpenOffscreen(8,4,1);const image=Bytes.New(8);image[0]=255;image[3]=255;image[6]=255;image[7]=128;
+    if(!s.Ok){Assert(!requireActual);AssertEq(s.Code,"Unsupported");const absent=surface.UploadTexture(s,2,1,image);Assert(!absent.Ok&&absent.Handle==0);AssertEq(absent.Code,"InvalidHandle");return;}
+    var other=surface.OpenOffscreen(8,4,1);Assert(other.Ok);
+    const bad=surface.UploadTexture(s,2,2,image);Assert(!bad.Ok&&bad.Handle==0&&bad.SurfaceHandle==0);
+    var tex=surface.UploadTexture(s,2,1,image);Assert(tex.Ok&&tex.Handle>0&&tex.SurfaceHandle==s.Handle);
+    const saved=tex.Handle;image[0]=0; // provider copied immutable bytes
+    var frame=paint.CreateTextureFrame(8,4,0,4,0);Assert(frame.TextureRectangle(tex.Handle,0,0,0,8,4,0,0,65536,65536,0xffffff,255));
+    const packet=frame.PacketV2();Assert(packet.Ok);Assert(Result.UnwrapOr(surface.Submit(s,packet.Data),false));
+    const read=surface.Readback(s,128);Assert(Result.IsOk(read));const pixels=Result.UnwrapOr(read,Bytes.New(0));AssertEq(pixels.Len(),128);const left=(1*8+1)*4;const right=(1*8+6)*4;AssertEq(pixels[left],255);AssertEq(pixels[left+2],0);AssertEq(pixels[right],0);Assert(Math.Iabs(pixels[right+2]-128)<=1);AssertEq(pixels[right+3],255);
+    AssertEq(Result.ErrorOr(surface.CloseTexture(other,tex),""),"ForeignSurface");Assert(tex.Ok&&tex.Handle==saved);
+    Assert(!Result.IsOk(surface.Submit(other,packet.Data)));Assert(Result.UnwrapOr(surface.CloseTexture(s,tex),false));Assert(!tex.Ok&&tex.Handle==0&&tex.SurfaceHandle==0);AssertEq(Result.ErrorOr(surface.CloseTexture(s,tex),""),"InvalidHandle");
+    Assert(!Result.IsOk(surface.Submit(s,packet.Data)));const after=Result.UnwrapOr(surface.Readback(s,128),Bytes.New(0));AssertEq(Crypto.HexEncode(after),Crypto.HexEncode(pixels));
+    var child=surface.UploadTexture(s,2,1,image);Assert(child.Ok);Assert(Result.UnwrapOr(surface.Close(s),false));AssertEq(Result.ErrorOr(surface.CloseTexture(s,child),""),"InvalidHandle");Assert(Result.UnwrapOr(surface.Close(other),false));
+}
+
+@Test
+fn ExplicitTextureOwnershipAndReadback(){VerifyTextureOwnership(false);}
