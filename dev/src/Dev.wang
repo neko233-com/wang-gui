@@ -11,10 +11,10 @@ pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:in
 class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; CanSetValue:bool; Minimum:int64; Maximum:int64; Step:int64; NumericValue:int64; }
 class Input {
     Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string;
-    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
+    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasVerified:bool; Verified:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
 }
 fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};}
-fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,Action:"activate",Value:"",NumericValue:0,IsNumber:false,HasAction:false,HasValue:false,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
+fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,Action:"activate",Value:"",NumericValue:0,IsNumber:false,HasAction:false,HasValue:false,HasVerified:false,Verified:false,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
 fn SafeInstance(value:string)->bool{
     const data=Bytes.FromString(value);if(data.Len()<1 || data.Len()>64){return false;}var i:int32=0;
     while(i<data.Len()){const c=data[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==95)){return false;}i+=1;}return true;
@@ -66,6 +66,8 @@ fn Parse(data:bytes,length:int32)->Input{
         if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"||k=="action"){
             if(value.kind!="string"){return input;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
             if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else if(k=="action"){input.Action=s;input.HasAction=true;}else{input.Id=s;input.HasId=true;}
+        }else if(k=="verified"){
+            if(value.kind!="true"&&value.kind!="false"){return input;}input.HasVerified=true;input.Verified=value.kind=="true";
         }else if(k=="value"){
             input.HasValue=true;
             if(value.kind=="string"){
@@ -94,10 +96,19 @@ pub class Session {
     instance:string; token:string; listener:int64; peer:int64; deadline:int64; input:bytes; used:int32;
     outgoing:bytes; sent:int32; waiting:bool; revision:int64; fingerprint:string; published:bool;
     width:int64; height:int64; controls:List<Registered>; snapshot:string;
+    captureEnabled:bool; pendingOperation:string; pendingFrame:int64; pendingFingerprint:string; captureNames:Map<string,bool>;
     pub fn IsOpen()->bool{return self.listener>0;}
     pub fn Address()->string{if(self.listener<=0){return "";}return Net.LocalAddr(self.listener);}
     pub fn Frame()->int64{return self.revision;}
     pub fn Fingerprint()->string{return self.fingerprint;}
+    // Explicit app opt-in before first publication. Capture handlers must render
+    // and confirm the actual GPU frame, never infer pixel equality from metadata.
+    pub fn EnableVerifiedCapture()->bool{
+        if(!self.IsOpen()||self.revision!=0||self.waiting){return false;}self.captureEnabled=true;return true;
+    }
+    pub fn CaptureCurrent()->bool{
+        return self.captureEnabled&&self.peer>0&&Time.NowUs()<self.deadline&&self.waiting&&self.pendingOperation=="capture"&&self.published&&self.revision==self.pendingFrame&&self.fingerprint==self.pendingFingerprint;
+    }
     pub fn Publish(width:int64,height:int64,controls:List<Control>)->bool{return self.PublishContext(width,height,controls,"");}
     pub fn PublishContext(width:int64,height:int64,controls:List<Control>,context:string)->bool{
         const empty:List<Semantic> = List.New();return self.PublishSemanticContext(width,height,controls,empty,context);
@@ -112,7 +123,28 @@ pub class Session {
         const empty:List<SemanticNumeric> = List.New();return self.PublishNumericContext(width,height,controls,metadata,links,capabilities,empty,context);
     }
     pub fn PublishNumericContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string)->bool{
-        self.published=false;
+        return self.PublishFrame(width,height,controls,metadata,links,capabilities,numerics,context,false);
+    }
+    pub fn PublishStableContext(width:int64,height:int64,controls:List<Control>,context:string)->bool{
+        const metadata:List<Semantic> = List.New();return self.PublishStableSemanticContext(width,height,controls,metadata,context);
+    }
+    pub fn PublishStableSemanticContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,context:string)->bool{
+        const links:List<SemanticLink> = List.New();return self.PublishStableTreeContext(width,height,controls,metadata,links,context);
+    }
+    pub fn PublishStableTreeContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,context:string)->bool{
+        const capabilities:List<SemanticCapability> = List.New();return self.PublishStableActionContext(width,height,controls,metadata,links,capabilities,context);
+    }
+    pub fn PublishStableActionContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,context:string)->bool{
+        const numerics:List<SemanticNumeric> = List.New();return self.PublishStableNumericContext(width,height,controls,metadata,links,capabilities,numerics,context);
+    }
+    // Stable publication preserves the prior stamp only when the admitted
+    // semantic snapshot is byte-identical and was already published. An
+    // accepted mutation invalidates published, so it cannot be replayed.
+    pub fn PublishStableNumericContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string)->bool{
+        return self.PublishFrame(width,height,controls,metadata,links,capabilities,numerics,context,true);
+    }
+    fn PublishFrame(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,numerics:List<SemanticNumeric>,context:string,stable:bool)->bool{
+        const wasPublished=self.published;self.published=false;
         if(Bytes.FromString(context).Len()>4096){return false;}
         if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()||numerics.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
         const next:List<Registered> = List.New();const ordinals:Map<string,int32> = Map.New();const byKey:Map<string,int32> = Map.New();const indices:Map<string,int32> = Map.New();const array=Json.Array();var i:int32=0;
@@ -173,10 +205,11 @@ pub class Session {
         i=0;while(i<next.Len()){Json.Push(array,Rectangle(next.Get(i)));i+=1;}
         const frame=Json.Object();frame.Put("width",Json.FromI64(width));frame.Put("height",Json.FromI64(height));frame.Put("controls",array);frame.Put("context",Json.FromString(context));
         const content=Json.Stringify(frame);if(Bytes.FromString(content).Len()>2097152){return false;}
+        if(stable&&wasPublished&&content==self.snapshot){self.published=true;return true;}
         self.revision+=1;self.fingerprint=Crypto.Sha256(self.instance+":"+ToString(self.revision)+":"+content);
         self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.published=true;return true;
     }
-    fn ResetPeer(){if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;}
+    fn ResetPeer(){if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;self.pendingOperation="";self.pendingFrame=0;self.pendingFingerprint="";}
     pub fn Close(){self.ResetPeer();if(self.listener>0){Net.Close(self.listener);}self.listener=0;self.token="";self.published=false;}
     // Nonblocking flush. Call until true before closing after an acknowledged close operation.
     pub fn Flush()->bool{
@@ -199,7 +232,27 @@ pub class Session {
     fn RejectAnonymous(code:string)->Request{const d=Json.Object();d.Put("ok",Json.FromBool(false));d.Put("code",Json.FromString(code));self.Queue(d);return NotReady();}
     pub fn Reply(ok:bool,code:string,data:string)->bool{
         if(!self.waiting||!SafeInstance(code)||Bytes.FromString(data).Len()>65536){return false;}
+        if(ok&&self.captureEnabled&&self.pendingOperation=="capture"){return self.Queue(self.Response(false,"capture-receipt-required"));}
         const d=self.Response(ok,code);d.Put("data",Json.FromString(data));return self.Queue(d);
+    }
+    // App must write one actual native 32-bit BGRA BMP under its exclusive
+    // run root, verify CaptureCurrent again after drawing, then reply. The
+    // host CLI independently checks bytes/header and streams the file hash.
+    pub fn CaptureNameAvailable(name:string)->bool{
+        if(!self.CaptureCurrent()||name.Len()<5||name.Len()>68||!name.EndsWith(".bmp")||!SafeInstance(name.Substr(0,name.Len()-4))){return false;}
+        // Refuse Windows device basenames on every platform and conservatively
+        // reject case-insensitive reuse, even on case-sensitive filesystems.
+        const base=name.Substr(0,name.Len()-4).ToLower();
+        if(base=="con"||base=="prn"||base=="aux"||base=="nul"){return false;}
+        if(base.Len()==4&&(base.StartsWith("com")||base.StartsWith("lpt"))&&"123456789".IndexOf(base.Substr(3,1))>=0){return false;}
+        return !self.captureNames.Has(name.ToLower())&&self.captureNames.Len()<128&&self.width>=1&&self.height>=1&&self.width<=2048&&self.height<=1536&&self.width*self.height<=2097152;
+    }
+    pub fn ReplyCapture(name:string,data:string)->bool{
+        if(!self.waiting||self.pendingOperation!="capture"||!self.captureEnabled){return false;}
+        if(!self.CaptureCurrent()){return self.Queue(self.Response(false,"capture-stale"));}
+        if(!self.CaptureNameAvailable(name)||Bytes.FromString(data).Len()>65536){return self.Queue(self.Response(false,"capture-invalid"));}
+        self.captureNames.Set(name.ToLower(),true);
+        const d=self.Response(true,"captured");d.Put("data",Json.FromString(data));const receipt=Json.Object();receipt.Put("schema",Json.FromString("wang-gui-capture/v1"));receipt.Put("name",Json.FromString(name));receipt.Put("width",Json.FromI64(self.width));receipt.Put("height",Json.FromI64(self.height));receipt.Put("byteLength",Json.FromI64(54+self.width*self.height*4));receipt.Put("frame",Json.FromI64(self.pendingFrame));receipt.Put("fingerprint",Json.FromString(self.pendingFingerprint));d.Put("captureReceipt",receipt);return self.Queue(d);
     }
     // Query page generation keeps client token cost independent of full tree size.
     fn Query(input:Input,children:bool)->Request{
@@ -229,19 +282,22 @@ pub class Session {
     fn Dispatch(input:Input)->Request{
         if(!input.Valid){return self.RejectAnonymous("invalid-request");}
         if(input.Instance!=self.instance||!MatchToken(input.Token,self.token)){return self.RejectAnonymous("unauthorized");}
+        if(input.Operation!="capture"&&input.HasVerified){return self.Reject("invalid-request");}
         if(input.Operation!="action"&&(input.HasAction||input.HasValue)){return self.Reject("invalid-request");}
         if(input.Operation=="query"||input.Operation=="children"){return self.Query(input,input.Operation=="children");}
         if(input.HasRole||input.HasOffset||input.HasLimit){return self.Reject("invalid-request");}
         if(input.Operation=="inspect"){
             if(input.HasFrame||input.HasFingerprint||input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
             if(!self.published){return self.Reject("frame-unavailable");}
-            const d=self.Response(true,"ok");const frame=Json.Parse(self.snapshot);d.Put("width",frame.Get("width"));d.Put("height",frame.Get("height"));d.Put("controls",frame.Get("controls"));d.Put("context",frame.Get("context"));self.Queue(d);return NotReady();
+            const d=self.Response(true,"ok");const frame=Json.Parse(self.snapshot);d.Put("width",frame.Get("width"));d.Put("height",frame.Get("height"));d.Put("controls",frame.Get("controls"));d.Put("context",frame.Get("context"));d.Put("verifiedCapture",Json.FromBool(self.captureEnabled));self.Queue(d);return NotReady();
         }
         if(input.Operation!="action"&&input.Operation!="capture"&&input.Operation!="close"){return self.Reject("unknown-operation");}
         if(!input.HasFrame||!input.HasFingerprint||!self.published||input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
         if(input.Operation!="action"){
             if(input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
-            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
+            if(input.Operation=="capture"&&input.Verified&&!self.captureEnabled){return self.Reject("capture-unavailable");}
+            if(input.Operation=="capture"&&self.captureEnabled&&(self.width>2048||self.height>1536||self.width*self.height>2097152||self.captureNames.Len()>=128)){return self.Reject("capture-limit");}
+            self.pendingOperation=input.Operation;self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
         }
         if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
         if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"&&input.Action!="set-value"){return self.Reject("unknown-action");}
@@ -257,7 +313,7 @@ pub class Session {
         if(input.Action=="set-value"&&(input.NumericValue<item.Minimum||input.NumericValue>item.Maximum||(input.NumericValue-item.Minimum)%item.Step!=0)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
         if(!Inside(item,x,y)){return self.Reject("outside-control");}
         i=self.controls.Len()-1;while(i>selected){if(Inside(self.controls.Get(i),x,y)){return self.Reject("occluded-control");}i-=1;}
-        self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value,NumericValue:input.NumericValue};
+        self.pendingOperation="action";self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value,NumericValue:input.NumericValue};
     }
     pub fn Poll()->Request{
         if(self.listener<=0){return NotReady();}
@@ -273,5 +329,5 @@ pub class Session {
 }
 pub fn Open(instance:string,token:string,address:string)->Session{
     var listener:int64=0;if(SafeInstance(instance)&&SafeToken(token)&&ValidAddress(address)){listener=Net.TcpListen(address);Net.TcpSetNonblocking(listener,true);}
-    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:""};
+    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:"",captureEnabled:false,pendingOperation:"",pendingFrame:0,pendingFingerprint:"",captureNames:Map.New()};
 }

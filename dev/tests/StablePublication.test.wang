@@ -1,0 +1,11 @@
+import "../src/Dev.wang" as dev;
+@Version("1")
+@Test
+fn StablePublicationRetainsOnlyValidIdenticalSnapshot(){
+    const s=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"a",X:0,Y:0,Width:20,Height:20});
+    Assert(s.PublishStableContext(20,20,controls,"state"));const frame=s.Frame();const stamp=s.Fingerprint();
+    Assert(s.PublishStableContext(20,20,controls,"state"));AssertEq(s.Frame(),frame);AssertEq(s.Fingerprint(),stamp);
+    Assert(!s.PublishStableContext(1,1,controls,"state"));Assert(s.PublishStableContext(20,20,controls,"state"));AssertEq(s.Frame(),frame+1);Assert(s.Fingerprint()!=stamp);
+    const next=s.Frame();Assert(s.PublishStableContext(20,20,controls,"new state"));AssertEq(s.Frame(),next+1);
+    Assert(!s.CaptureCurrent());Assert(!s.EnableVerifiedCapture());s.Close();
+}

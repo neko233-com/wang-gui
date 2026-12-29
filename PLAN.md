@@ -24,6 +24,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Actual packaged Mac semantic Dev supervisor CLI using exact public `gui_dev` source 2c5eb5a: bounded `query`/`children` pages with generation+frame fingerprint, legacy activation compatibility, explicit text/toggle/numeric dispatch, non-sensitive text and exact integer admission, stale generation/frame rejection before mutation, no token in structured replies, clean owned shutdown. `dev/tests/VerifySemanticTool.py` native headless external package test passed; Windows host adapter prior independent receipt unchanged.
 
+- [x] Exact verified capture transport opt-in: live pending frame/fingerprint, stable publication only on identical valid semantic snapshot, app-confirmed actual draw, bounded new BMP basename/size receipt, generic success/stale/redraw/path/device/reuse refusal. `StablePublication` strict VM/native 1/1; actual two independent native offscreen M4 Metal package tests assert real pixels, exact receipt, stale-before-capture, changed-redraw refusal, legacy refusal and isolation without visible windows. Host streamed file verification separate following stage.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).

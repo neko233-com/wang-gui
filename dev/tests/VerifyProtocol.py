@@ -104,6 +104,7 @@ def main(binary):
             assert wire(pa,duplicate)["code"] == "invalid-request"
             assert wire(pa,b"x"*4097)["code"] == "request-too-large"
             assert request(pa,"A",ta,"capture",**stamp)["code"] == "unsupported"
+            assert request(pa,"A",ta,"capture",verified=True,**stamp)["code"] == "capture-unavailable"
             action = request(pa,"A",ta,"action",id="choice",ordinal=1,**stamp)
             assert action["ok"] and action["data"] == "choice:1:140:20"
             assert request(pa,"A",ta,"action",id="choice",ordinal=0,**stamp)["code"] == "stale-frame"
