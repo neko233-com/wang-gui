@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -102,17 +103,80 @@ def atomic_json(path, value):
         tmp.unlink(missing_ok=True)
 
 
+def windows_host():
+    # Use native Win32 owner DACL/job helpers, never chmod as Windows ACL.
+    # The script directory is explicit even when imported by a test harness.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("_wang_gui_windows_host", Path(__file__).with_name("gui_windows_host.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+_WINDOWS = windows_host() if os.name == "nt" else None
+
+
 def private_dir(path, create=False):
-    # POSIX only until a real Windows DACL proof is landed. chmod on Windows
-    # cannot establish owner-only access, so never pretend it does.
+    if _WINDOWS:
+        return _WINDOWS.create_private_directory(path) if create else _WINDOWS.verify_private(path, directory=True, protected=True)
     if os.name != "posix":
-        fail("private POSIX directory proof unavailable on this host")
+        fail("private directory proof unavailable on this host")
     if create:
         path.mkdir(mode=0o700)
     st = path.lstat()
     if not stat.S_ISDIR(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
         fail("private owner directory required")
     return path.resolve(strict=True)
+
+
+def private_file(path):
+    if _WINDOWS:
+        _WINDOWS.verify_private(path, directory=False)
+    else:
+        st = path.lstat()
+        if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
+            fail("invalid private capability file")
+
+
+@contextmanager
+def owned_temp(root):
+    path = private_dir(root / (".candidate-" + secrets.token_hex(16)), create=True)
+    try:
+        yield path
+    finally:
+        # Verify exact owned path before recursive removal on both platforms.
+        if path.parent != root or not path.name.startswith(".candidate-") or private_dir(path) != path:
+            fail("changed candidate area; cleanup refused")
+        shutil.rmtree(path)
+
+
+def owned_child(argv, cwd, env=None):
+    if _WINDOWS:
+        return _WINDOWS.Child(argv, cwd, env)
+    return subprocess.Popen(argv, cwd=cwd, env=env, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, start_new_session=True)
+
+
+def signal_child(child, force=False):
+    if _WINDOWS:
+        child.terminate()  # private job, never a PID lookup
+    elif child.poll() is None:
+        import signal
+        try:
+            os.killpg(child.pid, signal.SIGKILL if force else signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
+def finish_child(child, tail):
+    try:
+        if _WINDOWS:
+            child.close()  # includes remaining job children and active-count check
+        else:
+            child.wait(timeout=5)
+    finally:
+        if tail:
+            tail.finish()
 
 
 def owned_root(raw, profile):
@@ -222,52 +286,32 @@ def run_build(args, root):
     validate_manifest(manifest, lock, args.profile, args.entry)
     # Build into an owned sibling temp directory; never remove or replace an
     # existing published generation until an independent candidate succeeds.
-    with tempfile.TemporaryDirectory(prefix=".candidate-", dir=root) as scratch:
-        scratch = Path(scratch)
+    with owned_temp(root) as scratch:
         source = scratch / "source"
-        source.mkdir(mode=0o700)
+        private_dir(source, create=True)
         source_hash, count, size = snapshot(project, args.source, args.entry, source)
         (source / "wang.toml").write_bytes(manifest)
         (source / "wang.lock").write_bytes(lock)
         out = scratch / "out"
         command = [str(compiler), "build", str(source), "--target", "native", "--mode", args.mode,
                    "--no-plugins", "--error-format", "json", "-o", str(out)]
-        # Drain and retain only a capped diagnostic tail, without unbounded
-        # log files or blocking wait on a child full stdout pipe.
-        with subprocess.Popen(command, cwd=source, stdout=subprocess.PIPE,
-                              stderr=subprocess.STDOUT, start_new_session=True) as child:
-            import selectors
-            import signal
-            selector = selectors.DefaultSelector()
-            selector.register(child.stdout, selectors.EVENT_READ)
-            tail = bytearray()
-            deadline = time.monotonic() + args.timeout
-            try:
-                while True:
-                    remain = deadline - time.monotonic()
-                    if remain <= 0:
-                        fail("build timeout")
-                    events = selector.select(min(remain, 0.2))
-                    if events:
-                        chunk = os.read(child.stdout.fileno(), 8192)
-                        if not chunk:
-                            break
-                        tail.extend(chunk)
-                        if len(tail) > MAX_DIAGNOSTIC:
-                            del tail[:-MAX_DIAGNOSTIC]
-                    elif child.poll() is not None:
-                        continue
-                child.wait(timeout=max(0.01, deadline-time.monotonic()))
-            except BaseException:
-                if child.poll() is None:
-                    os.killpg(child.pid, signal.SIGKILL)
-                child.wait(timeout=5)
-                raise
-            finally:
-                selector.close()
+        # One bounded memory-only drain on both POSIX and Windows, no pipe
+        # selector on Windows (anonymous pipes are not socket-selectable).
+        child = owned_child(command, source)
+        tail = AppTail(child.stdout)
+        try:
+            child.wait(timeout=args.timeout)
+        except subprocess.TimeoutExpired:
+            signal_child(child, force=True)
+            fail("build timeout")
+        except BaseException:
+            signal_child(child, force=True)
+            raise
+        finally:
+            finish_child(child, tail)
         if child.returncode != 0:
             return {"ok": False, "code": "build-failed", "exit": child.returncode,
-                    "diagnostics": tail.decode("utf-8", errors="replace")}
+                    "diagnostics": tail.text()}
         if file_digest(compiler, 512 << 20) != args.compiler_sha256:
             fail("compiler changed during candidate")
         if (source/"wang.toml").read_bytes() != manifest or (source/"wang.lock").read_bytes() != lock:
@@ -295,7 +339,7 @@ def run_build(args, root):
         # published executable package. The report is the evidence receipt.
         generation = secrets.token_hex(16)
         candidate = scratch / "generation"
-        candidate.mkdir(mode=0o700)
+        private_dir(candidate, create=True)
         shutil.copy2(executable, candidate / name)
         shutil.copy2(out / "wang.pack.json", candidate / "wang.pack.json")
         receipt = {"schema": SCHEMA, "ok": True, "profile": args.profile,
@@ -358,7 +402,7 @@ def build(args):
     # Atomic owner-only lock, no stale PID guessing or unrelated process kill.
     lock = root / "build.lock"
     try:
-        lock.mkdir(mode=0o700)
+        private_dir(lock, create=True)
     except FileExistsError:
         fail("output root already has an active build or session")
     try:
@@ -391,14 +435,13 @@ def private_secret(path):
     token = secrets.token_hex(32)
     fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
     with os.fdopen(fd, "w", encoding="ascii") as stream:
+        private_file(path)
         stream.write(token)
     return token
 
 
 def read_secret(path):
-    st = path.lstat()
-    if not stat.S_ISREG(st.st_mode) or st.st_uid != os.getuid() or st.st_mode & 0o077:
-        fail("invalid private capability file")
+    private_file(path)
     token = read_bounded(path, 64).decode("ascii")
     if not SHA.fullmatch(token):
         fail("invalid capability")
@@ -505,33 +548,26 @@ class AppTail:
 
 
 def close_child(active):
-    import signal
     child = active["child"]
-    if child.poll() is None:
-        try:
-            previous = app_request(active, "inspect")
-            if previous.get("ok"):
-                app_request(active, "close", {"frame":previous["frame"], "fingerprint":previous["fingerprint"]})
-        except (Refused, ValueError, OSError, KeyError):
-            pass
-        try:
-            child.wait(timeout=2)
-        except subprocess.TimeoutExpired:
-            # We still hold a live Popen handle to our direct process. Signal
-            # only its own session/process group and reap before clearing it.
-            if child.poll() is None:
-                os.killpg(child.pid, signal.SIGTERM)
+    try:
+        if child.poll() is None:
+            try:
+                previous = app_request(active, "inspect")
+                if previous.get("ok"):
+                    app_request(active, "close", {"frame":previous["frame"], "fingerprint":previous["fingerprint"]})
+            except (Refused, ValueError, OSError, KeyError):
+                pass
             try:
                 child.wait(timeout=2)
             except subprocess.TimeoutExpired:
-                if child.poll() is None:
-                    os.killpg(child.pid, signal.SIGKILL)
-                child.wait(timeout=5)
-    else:
-        child.wait()
-    tail=active.get("tail")
-    if tail:
-        tail.finish()
+                signal_child(child)
+                try:
+                    child.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    signal_child(child, force=True)
+                    child.wait(timeout=5)
+    finally:
+        finish_child(child, active.get("tail"))
 
 
 def drop_run(active):
@@ -544,19 +580,20 @@ def drop_run(active):
 def launch(root, receipt, instance):
     run = root / ("run-" + secrets.token_hex(16))
     private_dir(run, create=True)
-    token = private_secret(run / "token")
-    for name in ("data", "cache", "tmp"):
-        private_dir(run / name, create=True)
-    env = dict(os.environ)
-    env.update({"XDG_DATA_HOME":str(run/"data"), "XDG_CACHE_HOME":str(run/"cache"),
-                "TMPDIR":str(run/"tmp"), "WANG_SANDBOX":str(run), "WANG_GUI_DATA_ROOT":str(run/"data"),
-                "WANG_GUI_CACHE_ROOT":str(run/"cache"), "WANG_GUI_INSTANCE":instance})
     try:
-        child = subprocess.Popen([receipt["artifact"], "--session-root", str(run),
-                              "--instance", instance, "--address", "127.0.0.1:0"],
-                             cwd=run, env=env, stdout=subprocess.PIPE,
-                             stderr=subprocess.STDOUT, start_new_session=True)
+        token = private_secret(run / "token")
+        for name in ("data", "cache", "tmp"):
+            private_dir(run / name, create=True)
+        env = dict(os.environ)
+        env.update({"XDG_DATA_HOME":str(run/"data"), "XDG_CACHE_HOME":str(run/"cache"),
+                    "TMPDIR":str(run/"tmp"), "TEMP":str(run/"tmp"), "TMP":str(run/"tmp"), "WANG_SANDBOX":str(run), "WANG_GUI_DATA_ROOT":str(run/"data"),
+                    "WANG_GUI_CACHE_ROOT":str(run/"cache"), "WANG_GUI_INSTANCE":instance})
+        child = owned_child([receipt["artifact"], "--session-root", str(run),
+                                "--instance", instance, "--address", "127.0.0.1:0"],
+                                run, env)
     except BaseException:
+        if private_dir(run)!=run:
+            fail('changed run root; cleanup refused')
         shutil.rmtree(run)
         raise
     active = {"child":child, "run":run, "token":token, "instance":instance,
@@ -594,11 +631,12 @@ def launch(root, receipt, instance):
 def active_status(active):
     if not active:
         return {"ok":True,"running":False}
-    return {"ok":True, "running":active["child"].poll() is None,
+    exit_code = active["child"].poll()
+    return {"ok":True, "running":exit_code is None,
             "instance":active["instance"], "run":str(active["run"]),
             "generation":active["receipt"]["generation"],
             "artifact":active["receipt"]["artifact"], "sha256":active["receipt"]["sha256"],
-            "exit":active["child"].poll()}
+            "exit":exit_code}
 
 
 def supervise(args):
@@ -610,7 +648,7 @@ def supervise(args):
     root = owned_root(args.output_root,"dev")
     lock = root/"build.lock"
     try:
-        lock.mkdir(mode=0o700)
+        private_dir(lock, create=True)
     except FileExistsError:
         fail("output root already has active build/session")
     active = None
