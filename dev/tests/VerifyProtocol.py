@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Bounded external-client proof for the Dev-only protocol; no real project data."""
 import json
+import hashlib
 import os
 from pathlib import Path
 import secrets
@@ -55,7 +56,7 @@ def main(binary):
             b, pb, tb = launch(binary, root, "B"); processes.append(b)
             initial = request(pa, "A", ta, "inspect")
             other = request(pb, "B", tb, "inspect")
-            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 6
+            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 9
             assert other["context"] == "count=0" and pa != pb and initial["fingerprint"] != other["fingerprint"]
             assert request(pa,"A",tb,"inspect") == {"ok":False,"code":"unauthorized"}
             assert request(pb,"A",ta,"inspect") == {"ok":False,"code":"unauthorized"}
@@ -66,7 +67,7 @@ def main(binary):
             second_page=request(pa,"A",ta,"query",role="tab",offset=1,limit=1,**stamp)
             assert second_page["controls"][0]["ordinal"]==1 and second_page["nextOffset"]==-1
             assert request(pa,"A",ta,"query",id="choice")["total"]==2
-            assert request(pa,"A",ta,"query",role="checkbox")["controls"]==[]
+            assert request(pa,"A",ta,"query",role="slider")["controls"]==[]
             assert request(pa,"A",ta,"query",role="invalid")["code"]=="invalid-request"
             assert request(pa,"A",ta,"query",offset=1)["code"]=="invalid-request"
             assert request(pa,"A",ta,"query",limit=129)["code"]=="invalid-request"
@@ -112,6 +113,27 @@ def main(binary):
             assert request(pb,"B",tb,"inspect") == other
             second = request(pa,"A",ta,"action",id="edit/汉",frame=after["frame"],fingerprint=after["fingerprint"])
             assert second["ok"] and second["data"] == "edit/汉:0:140:80"
+            current=request(pa,"A",ta,"inspect"); stamp2=dict(frame=current["frame"],fingerprint=current["fingerprint"])
+            field=request(pa,"A",ta,"query",id="field")["controls"][0]
+            assert field["actions"]==["set-text"] and field["textMaxBytes"]==12 and "value" not in field
+            assert request(pa,"A",ta,"action",id="field",**stamp2)["code"]=="action-unavailable"
+            assert request(pa,"A",ta,"action",id="field",action="set-text",**stamp2)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="field",action="set-text",value="a"*13,**stamp2)["code"]=="invalid-value"
+            assert request(pa,"A",ta,"action",id="field",action="set-text",value="a\nb",**stamp2)["code"]=="invalid-value"
+            assert request(pa,"A",ta,"action",id="field",action="set-text",value="x",x=10,y=135,**stamp2)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="secret",action="set-text",value="not allowed",**stamp2)["code"]=="action-unavailable"
+            assert request(pa,"A",ta,"action",id="choice",ordinal=0,action="invoke",**stamp2)["code"]=="unknown-action"
+            text_result=request(pa,"A",ta,"action",id="field",action="set-text",value="hello汉",**stamp2)
+            assert text_result["ok"] and text_result["data"]=="text-bytes=8" and "hello" not in json.dumps(text_result)
+            assert request(pa,"A",ta,"action",id="field",action="set-text",value="",**stamp2)["code"]=="stale-frame"
+            latest=request(pa,"A",ta,"inspect"); assert latest["context"].endswith("textHash="+hashlib.sha256("hello汉".encode()).hexdigest()); stamp3=dict(frame=latest["frame"],fingerprint=latest["fingerprint"])
+            cleared=request(pa,"A",ta,"action",id="field",action="set-text",value="",**stamp3); assert cleared["ok"] and cleared["data"]=="text-bytes=0"
+            latest=request(pa,"A",ta,"inspect"); assert latest["context"].endswith("textHash="+hashlib.sha256(b"").hexdigest()); stamp3=dict(frame=latest["frame"],fingerprint=latest["fingerprint"])
+            box=request(pa,"A",ta,"query",id="checkbox")["controls"][0]; assert box["actions"]==["toggle"] and box["states"]==["unchecked"]
+            assert request(pa,"A",ta,"action",id="checkbox",action="toggle",value="true",**stamp3)["code"]=="invalid-request"
+            toggled=request(pa,"A",ta,"action",id="checkbox",action="toggle",**stamp3); assert toggled["ok"] and toggled["data"]=="checked=true"
+            assert request(pa,"A",ta,"query",id="checkbox")["controls"][0]["states"]==["checked"]
+            assert request(pb,"B",tb,"inspect") == other
             # Do not monopolize the GUI loop with partial clients. Timeout releases lane.
             with socket.create_connection(("127.0.0.1",pa),timeout=4) as stalled:
                 stalled.sendall(b'{'); time.sleep(2.15); assert stalled.recv(1) == b''
@@ -119,7 +141,7 @@ def main(binary):
                 frame = request(port,name,token,"inspect")
                 assert request(port,name,token,"close",frame=frame["frame"],fingerprint=frame["fingerprint"])["ok"]
                 assert proc.wait(timeout=4)==0, proc.stderr.read().decode()
-            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass hierarchy=pass")
+            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass hierarchy=pass typed-actions=pass")
         finally:
             for proc in processes:
                 if proc.poll() is None:

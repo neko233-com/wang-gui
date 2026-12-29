@@ -5,14 +5,15 @@ import jsonwire;
 pub class Control { Id:string; X:int64; Y:int64; Width:int64; Height:int64; }
 pub class Semantic { Id:string; Ordinal:int32; Role:string; Label:string; States:List<string>; CanActivate:bool; }
 pub class SemanticLink { ChildId:string; ChildOrdinal:int32; ParentId:string; ParentOrdinal:int32; }
-pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; }
-class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; }
+pub class SemanticCapability { Id:string; Ordinal:int32; Kind:string; MaxBytes:int32; }
+pub class Request { Ready:bool; Operation:string; Id:string; Ordinal:int32; X:int64; Y:int64; Value:string; }
+class Registered { Id:string; Ordinal:int32; X:int64; Y:int64; Width:int64; Height:int64; Role:string; Label:string; States:List<string>; CanActivate:bool; ParentIndex:int32; ParentId:string; ParentOrdinal:int32; TextLimit:int32; CanToggle:bool; }
 class Input {
     Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string;
-    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
+    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; Offset:int32; Limit:int32; Action:string; Value:string; HasAction:bool; HasValue:bool; HasRole:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
 }
-fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0};}
-fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
+fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0,Value:""};}
+fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Id:"",Ordinal:-1,X:0,Y:0,Role:"",Offset:0,Limit:32,Action:"activate",Value:"",HasAction:false,HasValue:false,HasRole:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
 fn SafeInstance(value:string)->bool{
     const data=Bytes.FromString(value);if(data.Len()<1 || data.Len()>64){return false;}var i:int32=0;
     while(i<data.Len()){const c=data[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==95)){return false;}i+=1;}return true;
@@ -38,7 +39,7 @@ fn ValidRole(role:string)->bool{
     return role=="control"||role=="button"||role=="tab"||role=="treeitem"||role=="menuitem"||role=="slider"||role=="textfield"||role=="checkbox"||role=="link"||role=="canvas"||role=="splitter"||role=="listitem"||role=="label";
 }
 fn ValidState(state:string)->bool{
-    return state=="enabled"||state=="disabled"||state=="readonly"||state=="selected"||state=="expanded"||state=="collapsed"||state=="checked"||state=="unchecked"||state=="focused"||state=="busy";
+    return state=="enabled"||state=="disabled"||state=="readonly"||state=="selected"||state=="expanded"||state=="collapsed"||state=="checked"||state=="unchecked"||state=="focused"||state=="busy"||state=="sensitive";
 }
 fn ValidSemantic(m:Semantic)->bool{
     if(!ValidId(m.Id)||m.Ordinal<0||m.Ordinal>4095||!ValidRole(m.Role)||!ValidId(m.Label)||m.States.Len()>8){return false;}
@@ -48,6 +49,11 @@ fn ValidSemantic(m:Semantic)->bool{
     return !m.CanActivate||(!found.Has("disabled")&&!found.Has("readonly")&&!found.Has("busy")&&m.Role!="label");
 }
 fn SemanticKey(id:string,ordinal:int32)->string{return id+":"+ToString(ordinal);}
+fn HasState(c:Registered,name:string)->bool{var i:int32=0;while(i<c.States.Len()){if(c.States.Get(i)==name){return true;}i+=1;}return false;}
+fn ValidText(value:string,limit:int32)->bool{
+    const data=Bytes.FromString(value);if(limit<1||data.Len()>limit){return false;}var i:int32=0;
+    while(i<data.Len()){if(data[i]<32||data[i]==127){return false;}i+=1;}return true;
+}
 fn Parse(data:bytes,length:int32)->Input{
     const input=NewInput();const scan=jsonwire.scan_unique_keys_window(data,0,length,4096,1,64,12);
     if(!scan.ok||scan.tokens.Len()<5||scan.tokens.Get(0).kind!="object_start"){return input;}
@@ -56,9 +62,9 @@ fn Parse(data:bytes,length:int32)->Input{
         const key=scan.tokens.Get(i);if(key.kind!="key"||i+2>=scan.tokens.Len()-1||scan.tokens.Get(i+1).kind!="colon"){return input;}
         const name=jsonwire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){return input;}
         const k=name.data.AsString();const value=scan.tokens.Get(i+2);
-        if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"){
+        if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"||k=="action"||k=="value"){
             if(value.kind!="string"){return input;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
-            if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else{input.Id=s;input.HasId=true;}
+            if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else if(k=="action"){input.Action=s;input.HasAction=true;}else if(k=="value"){input.Value=s;input.HasValue=true;}else{input.Id=s;input.HasId=true;}
         }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"||k=="offset"||k=="limit"){
             if(value.kind!="number"){return input;}const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
             if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else if(k=="y"){input.Y=n.value;input.HasY=true;}else if(k=="offset"){if(n.value<0||n.value>4096){return input;}input.Offset=n.value as int32;input.HasOffset=true;}else{if(n.value<1||n.value>128){return input;}input.Limit=n.value as int32;input.HasLimit=true;}
@@ -71,7 +77,7 @@ fn Parse(data:bytes,length:int32)->Input{
 fn Rectangle(c:Registered)->json{
     const d=Json.Object();d.Put("id",Json.FromString(c.Id));d.Put("ordinal",Json.FromI64(c.Ordinal));d.Put("x",Json.FromI64(c.X));d.Put("y",Json.FromI64(c.Y));d.Put("width",Json.FromI64(c.Width));d.Put("height",Json.FromI64(c.Height));d.Put("role",Json.FromString(c.Role));d.Put("label",Json.FromString(c.Label));
     const states=Json.Array();var i:int32=0;while(i<c.States.Len()){Json.Push(states,Json.FromString(c.States.Get(i)));i+=1;}d.Put("states",states);
-    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}d.Put("actions",actions);
+    const actions=Json.Array();if(c.CanActivate){Json.Push(actions,Json.FromString("activate"));}if(c.TextLimit>0){Json.Push(actions,Json.FromString("set-text"));d.Put("textMaxBytes",Json.FromI64(c.TextLimit));}if(c.CanToggle){Json.Push(actions,Json.FromString("toggle"));}d.Put("actions",actions);
     if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
 }
 fn Inside(c:Registered,x:int64,y:int64)->bool{return x>=c.X&&y>=c.Y&&x<c.X+c.Width&&y<c.Y+c.Height;}
@@ -91,9 +97,12 @@ pub class Session {
         const empty:List<SemanticLink> = List.New();return self.PublishTreeContext(width,height,controls,metadata,empty,context);
     }
     pub fn PublishTreeContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,context:string)->bool{
+        const empty:List<SemanticCapability> = List.New();return self.PublishActionContext(width,height,controls,metadata,links,empty,context);
+    }
+    pub fn PublishActionContext(width:int64,height:int64,controls:List<Control>,metadata:List<Semantic>,links:List<SemanticLink>,capabilities:List<SemanticCapability>,context:string)->bool{
         self.published=false;
         if(Bytes.FromString(context).Len()>4096){return false;}
-        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
+        if(width<1||height<1||width>16384||height>16384||controls.Len()>4096||metadata.Len()>controls.Len()||links.Len()>controls.Len()||capabilities.Len()>controls.Len()||self.revision>=9007199254740990){return false;}
         const next:List<Registered> = List.New();const ordinals:Map<string,int32> = Map.New();const byKey:Map<string,int32> = Map.New();const indices:Map<string,int32> = Map.New();const array=Json.Array();var i:int32=0;
         while(i<metadata.Len()){
             const m=metadata.Get(i);const key=SemanticKey(m.Id,m.Ordinal);if(!ValidSemantic(m)||byKey.Has(key)){return false;}byKey.Set(key,i);i+=1;
@@ -108,7 +117,7 @@ pub class Session {
                 const m=metadata.Get(byKey.Get(key));role=m.Role;label=m.Label;canActivate=m.CanActivate;var j:int32=0;
                 while(j<m.States.Len()){states.Push(m.States.Get(j));j+=1;}matched+=1;
             }else{states.Push("enabled");}
-            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1};indices.Set(key,i);next.Push(item);i+=1;
+            const item=new Registered{Id:c.Id,Ordinal:ordinal,X:c.X,Y:c.Y,Width:c.Width,Height:c.Height,Role:role,Label:label,States:states,CanActivate:canActivate,ParentIndex:-1,ParentId:"",ParentOrdinal:-1,TextLimit:0,CanToggle:false};indices.Set(key,i);next.Push(item);i+=1;
         }
         if(matched!=metadata.Len()){return false;}
         i=0;while(i<links.Len()){
@@ -118,6 +127,18 @@ pub class Session {
             if(childKey==parentKey||!indices.Has(childKey)||!indices.Has(parentKey)){return false;}
             const child=next.Get(indices.Get(childKey));if(child.ParentIndex>=0){return false;}
             child.ParentIndex=indices.Get(parentKey);child.ParentId=link.ParentId;child.ParentOrdinal=link.ParentOrdinal;
+        }
+        // Additional mutation capabilities are explicit, role-specific and never inherited.
+        i=0;while(i<capabilities.Len()){
+            const capability=capabilities.Get(i);i+=1;
+            if(!ValidId(capability.Id)||capability.Ordinal<0||capability.Ordinal>4095){return false;}
+            const key=SemanticKey(capability.Id,capability.Ordinal);if(!indices.Has(key)){return false;}
+            const c=next.Get(indices.Get(key));if(HasState(c,"disabled")||HasState(c,"readonly")||HasState(c,"busy")||HasState(c,"sensitive")){return false;}
+            if(capability.Kind=="set-text"){
+                if(c.Role!="textfield"||c.TextLimit!=0||capability.MaxBytes<1||capability.MaxBytes>256){return false;}c.TextLimit=capability.MaxBytes;
+            }else if(capability.Kind=="toggle"){
+                if(c.Role!="checkbox"||c.CanToggle||capability.MaxBytes!=0||(!HasState(c,"checked")&&!HasState(c,"unchecked"))){return false;}c.CanToggle=true;
+            }else{return false;}
         }
         // One parent per node and iterative color traversal give O(n) cycle validation.
         const marks:List<int32> = List.New();const path:List<int32> = List.New();i=0;while(i<next.Len()){marks.Push(0);i+=1;}
@@ -187,6 +208,7 @@ pub class Session {
     fn Dispatch(input:Input)->Request{
         if(!input.Valid){return self.RejectAnonymous("invalid-request");}
         if(input.Instance!=self.instance||!MatchToken(input.Token,self.token)){return self.RejectAnonymous("unauthorized");}
+        if(input.Operation!="action"&&(input.HasAction||input.HasValue)){return self.Reject("invalid-request");}
         if(input.Operation=="query"||input.Operation=="children"){return self.Query(input,input.Operation=="children");}
         if(input.HasRole||input.HasOffset||input.HasLimit){return self.Reject("invalid-request");}
         if(input.Operation=="inspect"){
@@ -198,18 +220,22 @@ pub class Session {
         if(!input.HasFrame||!input.HasFingerprint||!self.published||input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
         if(input.Operation!="action"){
             if(input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
-            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0};
+            self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:""};
         }
         if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
+        if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"){return self.Reject("unknown-action");}
+        if((input.Action=="set-text")!=input.HasValue||(input.Action!="activate"&&(input.HasX||input.HasY))){return self.Reject("invalid-request");}
         var selected:int32=-1;var matches:int32=0;var i:int32=0;
         const candidates=Json.Array();
         while(i<self.controls.Len()){const c=self.controls.Get(i);if(c.Id==input.Id){matches+=1;if(candidates.Len()<128){Json.Push(candidates,Rectangle(c));}if(!input.HasOrdinal||c.Ordinal==input.Ordinal){selected=i;}}i+=1;}
         if(matches==0||selected<0){return self.Reject("unknown-control");}
         if(!input.HasOrdinal&&matches>1){const d=self.Response(false,"ambiguous-control");d.Put("candidates",candidates);d.Put("candidateTotal",Json.FromI64(matches));self.Queue(d);return NotReady();}
-        const item=self.controls.Get(selected);if(!item.CanActivate){return self.Reject("action-unavailable");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
+        const item=self.controls.Get(selected);
+        if(input.Action=="activate"&&!item.CanActivate||input.Action=="toggle"&&!item.CanToggle||input.Action=="set-text"&&item.TextLimit<=0){return self.Reject("action-unavailable");}
+        if(input.Action=="set-text"&&!ValidText(input.Value,item.TextLimit)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
         if(!Inside(item,x,y)){return self.Reject("outside-control");}
         i=self.controls.Len()-1;while(i>selected){if(Inside(self.controls.Get(i),x,y)){return self.Reject("occluded-control");}i-=1;}
-        self.waiting=true;self.published=false;return new Request{Ready:true,Operation:"action",Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y};
+        self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value};
     }
     pub fn Poll()->Request{
         if(self.listener<=0){return NotReady();}

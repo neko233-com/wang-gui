@@ -18,6 +18,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Optional Dev-only semantic parent links per exact ID/ordinal, linear iterative cycle validation and paged roots/direct-child `children` query. Strict VM/native 2/2 including 512-node chain, invalid links/duplicate parent/cycle; actual two native package external process test passes duplicate-parent ambiguity, exact children, parent role filter and stale pages. Paint order/action admission unchanged; no OS accessibility-tree claim.
 
+- [x] Explicit Dev-only typed `set-text` (non-sensitive single-line textfield, max 256 bytes/per-field cap, empty clear) and `toggle` (checkbox state) capability, exact current stamp/ID/ordinal/topmost and distinct app dispatch; no arbitrary input/eval. Strict VM/native 1/1; actual native two-process test mutates owned text with digest proof/clear, toggles actual checkbox state, rejects sensitive/wrong role/stale/invalid payload and isolates second instance. Ordinary GUI/Release and existing activate unchanged.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits). Windows DACL and process supervision remain unverified and fail closed.

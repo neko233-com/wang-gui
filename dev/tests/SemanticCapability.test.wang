@@ -1,0 +1,17 @@
+import "../src/Dev.wang" as dev;
+@Version("1")
+@Test
+fn CapabilitiesRequireExplicitSafeRolesAndUniqueKeys(){
+    const session=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"field",X:0,Y:0,Width:20,Height:20});
+    const states:List<string> = List.New();states.Push("enabled");const metadata:List<dev.Semantic> = List.New();const field=new dev.Semantic{Id:"field",Ordinal:0,Role:"textfield",Label:"Name",States:states,CanActivate:false};metadata.Push(field);
+    const links:List<dev.SemanticLink> = List.New();const caps:List<dev.SemanticCapability> = List.New();const capability=new dev.SemanticCapability{Id:"field",Ordinal:0,Kind:"set-text",MaxBytes:24};caps.Push(capability);
+    Assert(session.PublishActionContext(20,20,controls,metadata,links,caps,""));const stamp=session.Fingerprint();const revision=session.Frame();
+    states.Set(0,"sensitive");Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));states.Set(0,"readonly");Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));states.Set(0,"enabled");
+    field.Role="button";Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));field.Role="textfield";
+    capability.MaxBytes=257;Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));capability.MaxBytes=24;
+    capability.Ordinal=1;Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));capability.Ordinal=0;
+    capability.Kind="eval";Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));capability.Kind="set-text";
+    AssertEq(session.Frame(),revision);AssertEq(session.Fingerprint(),stamp);
+    field.Role="checkbox";capability.Kind="toggle";capability.MaxBytes=0;Assert(!session.PublishActionContext(20,20,controls,metadata,links,caps,""));states.Set(0,"unchecked");
+    Assert(session.PublishActionContext(20,20,controls,metadata,links,caps,""));session.Close();
+}
