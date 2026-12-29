@@ -54,7 +54,8 @@ may coexist). Wang renderer emits only bounded tiles (actual largest
 backings/swap without extra copy, account separate aggregate/transient cap.
 Source retained as maintainer prototype for compiler integration, no foreign
 bridge published in this pure GUI repository; fixture source reproducible.
-No sustained application FPS or actual Windows/Linux CPU presentation yet.
+No sustained application FPS or integrated typed Windows/Linux CPU
+presentation yet. Subsequent actual isolated Windows own-view evidence below.
 
 ## Future bounded official typed presentation ABI
 
@@ -91,7 +92,7 @@ input alpha255. No D3D/DXGI GPU dependency required on this CPU path.
 Prototype test small owned nonactivating HWND (`WS_EX_NOACTIVATE`,
 `WS_EX_TOOLWINDOW`, SW_SHOWNOACTIVATE/HWND_BOTTOM) no focus/global hooks;
 actual DIB paint, dirty/stale/resize transaction with same Wang tile fixture.
-Physical Windows CPU view test coordinated separately, not claimed yet.
+Physical Windows actual isolated own-view prototype now separately verified below.
 
 ### Apple / Linux
 
@@ -100,3 +101,36 @@ needed for CPU-only app. Linux use explicit available OS window service
 (X11 own `XPutImage`, Wayland own `wl_shm`) with exact backing and native
 commit/paint status; no GTK/Qt/browser fallback. If unavailable explicit
 Unsupported; headless pure CPU renderer remains independent.
+
+
+## Actual physical Windows own CPU view feasibility
+
+NEKO233 physical Windows x64, current window DPI144 (150%). Tiny own
+`WS_EX_NOACTIVATE|WS_EX_TOOLWINDOW` HWND ordered at bottom with explicit
+SWP_NOACTIVATE; `IsWindowVisible=True`, never foreground. Own WM_PAINT plus
+WM_PRINTCLIENT **own memory DIB DC** only, 1:1 native BitBlt, top-down BGRA32
+(no screen DC/global/other-window capture). Actual GDI CreateDIBSection/
+SelectObject/BitBlt/DestroyWindow, no app D3D/Metal GPU API. Independent
+in-memory maintainer PowerShell/PInvoke source SHA
+`5464fb5993f314a7e0a59bcbf8f8da495956476bb0034a1b8c683a794f91a058`;
+synthetic local RGBA tiles (not actual Wang Windows PE), no persisted
+test source/artifact or installed SDK. Exact own HWND/DIB/DC cleanup,
+thread-local DPI context restored, no machine setting change or user input.
+
+- Initial160×96 physical pixels, all15360 RGB exact max0, all alpha255
+  preserved through DIB/BitBlt. Duplicate, wrong tile length and incomplete
+  candidate commit rejected.
+- One dirty tile staged; actual readback old unchanged before new commit,
+  new all RGB exact max0, all15360 alpha255 preserved. Stale epoch refused.
+- Actual WM_SIZE176×100 physical pixels; old-size backing excluded and
+  clear all RGB exact max0, GDI clear alpha0 (not app RGBA output); partial
+  new resize manifest refused. Full new frame all17600 RGB exact max0,
+  all17600 alpha255 preserved through 1:1 BitBlt. Own paint calls10,
+  visible but nonforeground, destroyed. This is own native view/readback,
+  not a physical screen presentation or OS compositor hardware claim.
+
+Both actual Mac and Windows isolated OS CPU native paths feasible, portable
+Wang CPU renderer proven separately. Shared official typed owner/window/
+revision/CPU tile ABI, Windows actual Wang provider/PE integration and
+Linux physical path remain open. User never must install .NET/C/SDK for the
+final application; maintainer-only diagnostic not shipped runtime.

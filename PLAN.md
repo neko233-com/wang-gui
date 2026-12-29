@@ -395,3 +395,13 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   class/window provider integration, Linux explicit OS service. No GPU
   app dependency, no old-size stretch or hidden OS style; actual visible
   physical presentation and sustained FPS separate.
+
+- [x] Actual physical Windows NEKO233 GPU-less app CPU native HWND/DIB/BitBlt
+  feasibility, own nonactivating bottom window visible/nonforeground at
+  DPI144 (150%). Initial160×96 all15360 RGB max0 alpha255, dirty one tile
+  prior unchanged then max0, actual WM_SIZE176×100 old clear no stretch
+  max0 (GDI clear alpha0), full17600 RGB max0/alpha255. Stale/duplicate/
+  incomplete/length reject, own DIB/DC/HWND cleanup and thread DPI restored.
+  Maintainer in-memory PInvoke source5464fb59, synthetic local tiles, no
+  D3D app API/desktop capture/physical present or typed Wang PE claim.
+  [Exact receipt](input/CpuWindowPresentation.md).
