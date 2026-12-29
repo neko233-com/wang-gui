@@ -67,3 +67,20 @@ no displayed user window, no claim of packaged Wang v3 or iOS parity. Source
 will accompany actual typed provider integration, not foreign code in this
 pure Wang GUI library. Future exact parser/actual generated Wang stock0 GPU
 sample and platform-specific receipts required.
+
+## Canonical pure v3 writer/reader now available
+
+`CreateMaterialFrame`, `AppendTextureLayer` / `AppendPaint` (balanced matching
+layer at root clip and exact ordered paint/semantic copies), `Glass` with
+explicit tint/blur/refraction/rim and preserved original rounded rectangle
+geometry, `Hit`, clip, `PacketV3()`, independent `InspectPacketV3` and
+`PrepareSurfaceFrameV3`. Conservative pane count8 and aggregate clipped area
+≤2 surface areas, exact reserved/shape/radius/UV/work/version rejection;
+no provider/execution authority. Existing v1/v2 stay explicit and reject v3.
+Actual focused stock0 VM/native pure2/2, existing v2 VM3/3 and exact original
+v2 packet/hit SHA unchanged. Canonical `examples/MaterialProtocolProbe.wang`
+64×32 striped gradient built from 64 rects plus material (65 records/1 hit),
+packet SHA `7cee987033da0d8f2b96029bb1f5b8ca53c902eaadc2c2078fbe9558c99c7c1b`,
+hit `969da373cc5d2c68b63e7eee4692c5c8ba7eb630b8937fa8e9a394a9248b7b49`.
+This pure packet remains a future actual integrated GPU fixture, not the
+above isolated shader result itself. No native v3 provider yet.

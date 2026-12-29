@@ -278,17 +278,82 @@ pub class TextureFrame {
 pub fn CreateTextureFrame(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->TextureFrame{
     return new TextureFrame{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,Ok:ValidFrame(width,height,clearRGB,budget,hitBudget),Semantic:Create(width,height,clearRGB,1,hitBudget),Records:List.New()};
 }
+fn ValidTextureWireRecord(raw:bytes,at:int32,w:int64,h:int64)->bool{
+    if(raw[at+3]!=0){return false;}for j in 80..96{if(raw[at+j]!=0){return false;}}
+    const base=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+    const r=new TextureRecord{Base:base,Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};return ValidTextureRecord(r,w,h);
+}
 pub fn InspectPacketV2(raw:bytes)->PacketInfo{
     if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=2||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=96||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v2 header");}
     const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
     if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*96){return BadInfo("invalid WGDL/v2 dimensions/count/length");}
-    for i in 0..count{const at=32+(i as int32)*96;if(raw[at+3]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}for j in 80..96{if(raw[at+j]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}}
-        const base=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
-        const r=new TextureRecord{Base:base,Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};if(!ValidTextureRecord(r,w,h)){return BadInfo("invalid WGDL/v2 texture/paint command");}
-    }return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+    for i in 0..count{const at=32+(i as int32)*96;if(raw[at+3]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}for j in 80..96{if(raw[at+j]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}}if(!ValidTextureWireRecord(raw,at,w,h)){return BadInfo("invalid WGDL/v2 texture/paint command");}}return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
 }
 // Separate v2 admission. Current v1-only native provider explicitly rejects v2.
 pub fn PrepareSurfaceFrameV2(request:SurfaceRequest,raw:bytes)->SurfaceFrame{
     if(!ValidSurface(request)){return BadSurfaceFrame("invalid_surface_request");}if(raw.Len()<32||raw.Len()>393248){return BadSurfaceFrame("invalid_packet_length");}
     const owned=raw.Slice(0,raw.Len());const info=InspectPacketV2(owned);if(!info.Ok){return BadSurfaceFrame(info.Error);}if(info.Width!=request.Width||info.Height!=request.Height){return BadSurfaceFrame("surface_dimension_mismatch");}return new SurfaceFrame{Ok:true,Code:"",Data:owned,Sha256:info.Sha256,Count:info.Count};
+}
+
+// WGDL/v3 sampled backdrop pane proposal, canonical pure shape. Never sends
+// a v3 packet to the current v1 native provider or turns solid tint into glass.
+fn MaterialParams(radius:int64,blur:int64,refractionQ8:int64,rimWidthQ8:int64,rimRGB:int64,rimOpacity:int64,w:int64,h:int64)->bool{
+    return radius>=0&&radius<=32&&radius*2<=w&&radius*2<=h&&blur>=0&&blur<=12&&refractionQ8>=0&&refractionQ8<=1024&&rimWidthQ8>=0&&rimWidthQ8<=512&&ValidColor(rimRGB,rimOpacity);
+}
+// -1 malformed; otherwise clipped conservative area. Preserve original rect
+// geometry across clipping so the rounded signed-distance field never reflows.
+fn MaterialWireArea(raw:bytes,at:int32,w:int64,h:int64)->int64{
+    if(raw[at]!=4||raw[at+2]!=0||raw[at+3]!=0||binary.read_le(raw,at+4,4)>0xffffff||binary.read_le(raw,at+24,4)!=0||binary.read_le(raw,at+28,4)!=0){return -1;}
+    for j in 69..96{if(raw[at+j]!=0){return -1;}}
+    const x=binary.read_signed_le(raw,at+8,4);const y=binary.read_signed_le(raw,at+12,4);const right=binary.read_signed_le(raw,at+16,4);const bottom=binary.read_signed_le(raw,at+20,4);
+    if(!ValidRect(x,y,right-x,bottom-y)||right<=x||bottom<=y){return -1;}
+    const cx=binary.read_le(raw,at+32,4);const cy=binary.read_le(raw,at+36,4);const cw=binary.read_le(raw,at+40,4);const ch=binary.read_le(raw,at+44,4);
+    if(!FrameRect(cx,cy,cw,ch,w,h)||!MaterialParams(binary.read_le(raw,at+48,4),binary.read_le(raw,at+52,4),binary.read_le(raw,at+56,4),binary.read_le(raw,at+60,4),binary.read_le(raw,at+64,4),raw[at+68] as int64,right-x,bottom-y)){return -1;}
+    const clipped=Intersect(Rect(x,y,right-x,bottom-y),Rect(cx,cy,cw,ch));if(clipped.Width<=0||clipped.Height<=0){return -1;}return clipped.Width*clipped.Height;
+}
+pub class MaterialFrame {
+    Width:int64;Height:int64;ClearRGB:int64;Budget:int32;Ok:bool;Semantic:DrawList;Records:List<bytes>;Panes:int32;PanePixels:int64;
+    pub fn Count()->int32{return self.Records.Len();}
+    pub fn HitCount()->int32{return self.Semantic.HitCount();}
+    pub fn TopHit(x:int64,y:int64)->PaintHit{return self.Semantic.TopHit(x,y);}
+    pub fn Hit(id:string,x:int64,y:int64,w:int64,h:int64)->bool{return self.Ok&&self.Semantic.Hit(id,x,y,w,h);}
+    pub fn PushClip(x:int64,y:int64,w:int64,h:int64)->bool{return self.Ok&&self.Semantic.PushClip(x,y,w,h);}
+    pub fn PopClip()->bool{return self.Ok&&self.Semantic.PopClip();}
+    pub fn AppendTextureLayer(layer:TextureFrame)->bool{
+        if(!self.Ok||self.Semantic.ClipDepth()!=0||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||layer.Width!=self.Width||layer.Height!=self.Height||layer.ClearRGB!=self.ClearRGB||self.Records.Len()+layer.Count()>self.Budget||self.Semantic.HitCount()+layer.HitCount()>self.Semantic.HitBudget){return false;}
+        const packet=layer.PacketV2();const current=self.Semantic.Packet();if(!packet.Ok||!current.Ok||!InspectPacketV2(packet.Data).Ok){return false;}
+        for i in 0..packet.Commands{self.Records.Push(packet.Data.Slice(32+i*96,32+(i+1)*96));}
+        for i in 0..layer.HitCount(){const h=layer.Semantic.HitAt(i);if(!self.Semantic.Hit(h.Id,h.X,h.Y,h.Width,h.Height)){return false;}}return true;
+    }
+    pub fn AppendPaint(layer:DrawList)->bool{
+        if(!self.Ok||layer.Count()>self.Budget||layer.HitCount()>self.Semantic.HitBudget){return false;}
+        var textured=CreateTextureFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget);if(!textured.AppendPaint(layer)){return false;}return self.AppendTextureLayer(textured);
+    }
+    pub fn Glass(x:int64,y:int64,w:int64,h:int64,radius:int64,blur:int64,refractionQ8:int64,rimWidthQ8:int64,tintRGB:int64,tintOpacity:int64,rimRGB:int64,rimOpacity:int64)->bool{
+        if(!self.Ok||!ValidRect(x,y,w,h)||w<=0||h<=0||!ValidColor(tintRGB,tintOpacity)||!MaterialParams(radius,blur,refractionQ8,rimWidthQ8,rimRGB,rimOpacity,w,h)){return false;}
+        const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];const actual=Intersect(clip,Rect(x,y,w,h));if(actual.Width==0||actual.Height==0){return true;}
+        const area=actual.Width*actual.Height;if(self.Records.Len()>=self.Budget||self.Panes>=8||self.PanePixels+area>self.Width*self.Height*2){return false;}
+        const base=new PaintCommand{Kind:4,RGB:tintRGB,Opacity:tintOpacity,AX:x,AY:y,BX:x+w,BY:y+h,CX:0,CY:0,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height};
+        const raw=Bytes.New(96);WriteRecord(raw,0,base);binary.write_le(raw,48,4,radius);binary.write_le(raw,52,4,blur);binary.write_le(raw,56,4,refractionQ8);binary.write_le(raw,60,4,rimWidthQ8);binary.write_le(raw,64,4,rimRGB);binary.write_le(raw,68,1,rimOpacity);
+        if(MaterialWireArea(raw,0,self.Width,self.Height)!=area){return false;}self.Records.Push(raw);self.Panes+=1;self.PanePixels+=area;return true;
+    }
+    pub fn PacketV3()->DrawPacket{
+        if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Records.Len()>self.Budget||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget)){return PacketError("invalid v3 frame");}
+        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,3);binary.write_le(raw,6,2,32);binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);binary.write_le(raw,24,4,96);
+        for i in 0..count{const r=self.Records[i];if(r.Len()!=96){return PacketError("invalid v3 record length");}binary.copy(raw,32+i*96,r,0,96);}const info=InspectPacketV3(raw);if(!info.Ok){return PacketError(info.Error);}return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:info.Sha256,HitSha256:semantic.HitSha256,Commands:count,Hits:semantic.Hits};
+    }
+}
+pub fn CreateMaterialFrame(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->MaterialFrame{
+    return new MaterialFrame{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,Ok:ValidFrame(width,height,clearRGB,budget,hitBudget),Semantic:Create(width,height,clearRGB,1,hitBudget),Records:List.New(),Panes:0,PanePixels:0};
+}
+pub fn InspectPacketV3(raw:bytes)->PacketInfo{
+    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=3||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=96||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v3 header");}
+    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*96){return BadInfo("invalid WGDL/v3 dimensions/count/length");}
+    var panes:int32=0;var pixels:int64=0;for i in 0..count{const at=32+(i as int32)*96;if(raw[at]==4){const area=MaterialWireArea(raw,at,w,h);if(area<0){return BadInfo("invalid material record");}panes+=1;pixels+=area;if(panes>8||pixels>w*h*2){return BadInfo("material work limit");}}else if(!ValidTextureWireRecord(raw,at,w,h)){return BadInfo("invalid WGDL/v3 texture/paint command");}}
+    return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
+pub fn PrepareSurfaceFrameV3(request:SurfaceRequest,raw:bytes)->SurfaceFrame{
+    if(!ValidSurface(request)){return BadSurfaceFrame("invalid_surface_request");}if(raw.Len()<32||raw.Len()>393248){return BadSurfaceFrame("invalid_packet_length");}
+    const owned=raw.Slice(0,raw.Len());const info=InspectPacketV3(owned);if(!info.Ok){return BadSurfaceFrame(info.Error);}if(info.Width!=request.Width||info.Height!=request.Height){return BadSurfaceFrame("surface_dimension_mismatch");}return new SurfaceFrame{Ok:true,Code:"",Data:owned,Sha256:info.Sha256,Count:info.Count};
 }

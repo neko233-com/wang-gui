@@ -248,3 +248,10 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   refraction60, 1104 changed interior pixels, outside/corners unchanged,
   overlapping second pane samples original. Not integrated Wang stock0 v3,
   no iOS/physical parity claim. Actual typed v2 texture provider first.
+
+- [x] Independent pure WGDL/v3 `MaterialFrame` canonical sampled shape,
+  mixed ordered v1/v2 layers, exact original rect+clip, ≤8 panes and ≤2×
+  surface aggregate clipped area, independent parser/owned admission;
+  stock0 pure VM/native2/2, affected v2 VM3/3 and exact v2 hash unchanged.
+  Actual pure 64×32 gradient packet7cee9870… 65 records/1 hit. Native
+  material integration remains unchecked (separate actual isolated proof).

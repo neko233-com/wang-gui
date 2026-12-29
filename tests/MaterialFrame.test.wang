@@ -1,0 +1,18 @@
+import "../drawlist/src/DrawList.wang" as paint;
+import binary;
+@Version("1")
+@Test
+fn MixedV3MaterialPreservesOriginalShapeAndStableOrder(){
+    var base=paint.CreateTextureFrame(32,16,0x102030,8,2);Assert(base.TextureRectangle(1,0,0,0,16,16,0,0,65536,65536,0xffffff,255));Assert(base.Hit("view",0,0,16,16));
+    var frame=paint.CreateMaterialFrame(32,16,0x102030,8,4);Assert(frame.AppendTextureLayer(base));Assert(frame.PushClip(0,0,8,8));Assert(frame.Glass(-4,-2,16,12,4,3,1024,512,0xffffff,0,0xffffff,128));Assert(frame.PopClip());
+    var overlay=paint.Create(32,16,0x102030,2,1);Assert(overlay.Rectangle(2,2,3,3,0xff0000,255));Assert(overlay.Hit("view",2,2,3,3));Assert(frame.AppendPaint(overlay));const packet=frame.PacketV3();Assert(packet.Ok);AssertEq(packet.Commands,4);AssertEq(packet.Hits,2);AssertEq(frame.TopHit(2,2).Ordinal,1);AssertEq(packet.Data.Len(),32+4*96);AssertEq(binary.read_le(packet.Data,4,2),3);
+    AssertEq(packet.Data[32],3);AssertEq(packet.Data[128],3);const at=224;AssertEq(packet.Data[at],4);AssertEq(packet.Data[at+1],0);AssertEq(binary.read_signed_le(packet.Data,at+8,4),-4);AssertEq(binary.read_signed_le(packet.Data,at+12,4),-2);AssertEq(binary.read_le(packet.Data,at+40,4),8);AssertEq(binary.read_le(packet.Data,at+48,4),4);AssertEq(binary.read_le(packet.Data,at+56,4),1024);AssertEq(packet.Data[320],1);
+    const req=paint.PlanOffscreenSurface(32,16,1,0);Assert(!paint.InspectPacket(packet.Data).Ok);Assert(!paint.InspectPacketV2(packet.Data).Ok);Assert(!paint.PrepareSurfaceFrameV2(req,packet.Data).Ok);const accepted=paint.PrepareSurfaceFrameV3(req,packet.Data);Assert(accepted.Ok);AssertEq(accepted.Sha256,packet.Sha256);
+    var bad=packet.Data.Slice(0,packet.Data.Len());binary.write_le(bad,at+52,4,13);Assert(!paint.InspectPacketV3(bad).Ok);bad=packet.Data.Slice(0,packet.Data.Len());binary.write_le(bad,at+56,4,1025);Assert(!paint.InspectPacketV3(bad).Ok);bad=packet.Data.Slice(0,packet.Data.Len());binary.write_le(bad,at+48,4,7);Assert(!paint.InspectPacketV3(bad).Ok);bad=packet.Data.Slice(0,packet.Data.Len());bad[at+69]=1;Assert(!paint.InspectPacketV3(bad).Ok);bad=packet.Data.Slice(0,packet.Data.Len());bad[at+24]=1;Assert(!paint.InspectPacketV3(bad).Ok);bad=packet.Data.Slice(0,packet.Data.Len());bad[32+2]=2;Assert(!paint.InspectPacketV3(bad).Ok);
+}
+@Test
+fn PaneWorkLimitsAndFailureAtomicity(){
+    var frame=paint.CreateMaterialFrame(8,8,0,12,0);Assert(frame.Glass(0,0,8,8,2,0,0,0,0,0,0,0));Assert(frame.Glass(0,0,8,8,2,12,1024,512,0xffffff,64,0xffffff,255));const before=frame.PacketV3();Assert(before.Ok);AssertEq(frame.Panes,2);AssertEq(frame.PanePixels,128);Assert(!frame.Glass(0,0,1,1,0,0,0,0,0,0,0,0));AssertEq(frame.PacketV3().Sha256,before.Sha256);
+    const bad=Bytes.New(32+3*96);binary.copy(bad,0,before.Data,0,before.Data.Len());binary.copy(bad,32+2*96,before.Data,32,96);binary.write_le(bad,16,4,3);Assert(!paint.InspectPacketV3(bad).Ok);
+    var panes=paint.CreateMaterialFrame(32,16,0,12,0);for i in 0..8{Assert(panes.Glass(i*2,0,2,2,1,1,1,1,0,0,0,0));}AssertEq(panes.Panes,8);Assert(!panes.Glass(16,0,2,2,1,1,1,1,0,0,0,0));Assert(!panes.Glass(0,0,4,4,3,1,1,1,0,0,0,0));AssertEq(panes.Count(),8);Assert(panes.PacketV3().Ok);
+}
