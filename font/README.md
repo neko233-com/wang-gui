@@ -1,0 +1,68 @@
+# Wang-owned pinned TrueType glyphs
+
+Independent pure Wang typed subpackage:
+    font = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "font" } }
+Provision exact reviewed named commit. Caller explicitly supplies an authorized
+path to the existing publicly bundled OFL NotoSansSC-Regular.ttf, not a
+system font family or arbitrary download. Preserve the existing
+[font and license notice](../fonts/README.md) and
+[OFL text](../fonts/OFL-NotoSansSC.txt) in distribution. No new font files
+or derivative binary published here.
+
+OpenNotoSansSC requires exact original static TrueType font, size 10,559,284
+bytes, full SHA-256 d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16
+independently verified against existing notice. The embedded 41 SHA-256
+block digests were derived by streaming that exact licensed file.
+Runtime reads via one checked held no-follow binary reader, blocks ≤256 KiB
+(one cached independently owned verified block), verifies each block digest
+on open and on cache eviction/re-read; requested windows ≤256 KiB and
+copied from verified blocks. No whole-font allocation, unbounded read,
+path reopen, system rasterizer or external font API. A held descriptor is not
+an arbitrary mutable-file snapshot; cached verified bytes and revalidation
+ensure admitted logical bytes match the original pin. Call Close to release
+the exact owned reader; failure/closed face cannot measure/raster new glyphs.
+
+## Scope
+
+- Exact TrueType sfnt directory/required table bounds and nonoverlap, head/
+  maxp/hhea, hmtx advance/bearing, loca short/long, cmap4 and cmap12 Unicode
+  table validation and lookup. Prefer format12, else4, no guessing unknown
+  glyphs. Metrics expose glyph ID, advance and left bearing in font units,
+  units/em, ascender/descender/line gap.
+- MeasureScalars sums simple explicit scalar advances, limited to ≤256
+  scalars/1024 UTF-8 bytes and ASCII graphic/space plus basic CJK
+  Unified and CJK punctuation. Not full shaping, kerning, ligatures,
+  bidi, emoji, combining marks, variation selectors or script fallback.
+- Simple glyph outlines parse endpoints, repeat flags, signed delta
+  coordinates/short values and bounded instructions (unhinted), reject
+  invalid/truncated data, composite outlines/over-limit geometry, unknown
+  reserved flags. Deterministic own raster: quadratic implied midpoints
+  and 8 subdivisions in fixed 1/64 font units, nonzero winding, 4×4
+  integer supersample, coverage alpha; ppem 8..64, masks ≤128×128,
+  max128 contours/4096 points/8192 edges and explicit 20M edge-sample
+  work bound. Whitespace is successful empty mask; baseline offsets are
+  signed screen pixels. No hinting or exact system-raster pixel match.
+- Actual typed GPU texture atlas/cache/placement and richer shaping are
+  subsequent work. This independent module only yields metrics, outline
+  and owned coverage bytes.
+
+## Actual acceptance
+
+Focused simple parser/raster tests VM/native3/3 (stock Apple arm64,
+compiler f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18);
+actual licensed pinned font VM and Apple stock0 native executable SHA
+04f3f997d137f05fbe898f4b4634826c92eb7adfb4cd00c2b9998c4c93a0e4a8
+match exact metrics and alpha digests:
+
+| Scalar | glyph | advance | bearing | ppem20 mask | alpha SHA-256 |
+|---|---:|---:|---:|---|---|
+| A | 34 | 608 | 4 | 13×15 | f0b70b2bcca0541f667a9c7771faa1682f83a6355bb4ede159a797dfc5e3e9fe |
+| 中 | 8742 | 1000 | 96 | 18×19 | 03c4bd06d3bef5146c955861e91d475c680a66e80f7fb7dc294d18d659abcb26 |
+| space | 1 | 224 | 0 | empty | empty bytes |
+
+Both cmap4/12 A and 中 agree, scalar string A 中 advance 1832 units,
+1000 units/em, 30,898 glyph count. Actual probe closes held reader and
+rejects unsupported scalar layout. Run examples/ActualNoto.wang from
+repository root with explicit CWANG=0 and existing font path. This is
+actual native deterministic coverage/method evidence, not rendered
+GPU/physical UI, full shaping or system-raster parity.

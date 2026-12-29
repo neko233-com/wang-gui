@@ -1,0 +1,46 @@
+// Immutable 256 KiB block pins derived from existing OFL NotoSansSC-Regular.ttf exact whole SHA.
+pub fn Hashes()->List<string>{
+    const hashes:List<string> = List.New();
+    hashes.Push("4a1aeb1661141998cfeaad44dee7be445f3d9a7ca531006f966ff39369c2ad22");
+    hashes.Push("9c896928a6230ecd3e1952b5f07338bf1c1d2dd299ae32d37b31ce7c2912ebf1");
+    hashes.Push("9fc2f20d70db412760192db3a33f5782836955d323155b51934c5d7288e226e3");
+    hashes.Push("e032673298e1a629cba9b1a9b0568a7845e6f7e0c9c49a06c2f860ed6565bbd5");
+    hashes.Push("9cb18600eb8c3d50bdd97d40228fc9908e9a7dd50e0d49a980cccaccfc4a2cd0");
+    hashes.Push("f1663a88dcb0c6e8b015edae52d1dd6a38556d362ac7f5b3718ee8b675f673a4");
+    hashes.Push("386bbd5ea41311d230a99fdc80bc70073fb9305c89a0378a984f99e6e866103c");
+    hashes.Push("a953e3efe87489d281648181e23e6a8ddb1546e7609c53da6e43809395e5fec7");
+    hashes.Push("b93a877a0057e018073642953aa87d1d8d4e9b34569fbbaa32af9d484348ae77");
+    hashes.Push("85a20beeddfce87d7246f5c24fbef2179dff40cda5605d45c2af243f56886b7a");
+    hashes.Push("8fd390ea942347609ac00544bf1c431128d01187822f0e6db61d7c019a31a1b9");
+    hashes.Push("762057bcc0e4adde8106ece0fab9d6c1dac1437ee1306b0309929ed4f0ad1501");
+    hashes.Push("a88b8eb90d56ec2bb4e2af40d33d7f327e5d2924068ef3122ddd89ca2aee8686");
+    hashes.Push("31a9a376755bb5d4fc1a096d06342338da8f93d007d3310afc954a68df2bc128");
+    hashes.Push("dd65b74b2650bbd731ce19822c7d75e25c1a5c552f46515e1524bf494d3a1372");
+    hashes.Push("0648ff12b8d393438c2acc7dddc03b609a0daf006b6ec356dde74fc1548e205d");
+    hashes.Push("e3e58fb4cc94093bbb483024c5b3c753c40091e202fdba120d233151b424638e");
+    hashes.Push("9c1aee4fd10b45890a2041cb86397617d7909e09f2888181a88b219ac75c7365");
+    hashes.Push("a9ff929025555d24925a1caeb2ea81e8d57772432e0de763441b60394d5156b7");
+    hashes.Push("01738d834291f331870df229eb189818e9c1772a1722ff56a20b2dd185e3e827");
+    hashes.Push("ce596f4e3713974f6a3f44721b0b072cdff01f34c4813b8789389257764c2c0f");
+    hashes.Push("1eabf54e57aa778e5d476cbfd3ee822b86de571051b4eceedbf69ed9aac8644c");
+    hashes.Push("65cba520f6730c6cdb03a80bdd8022a179962c66d258528b744d870eb6a25de4");
+    hashes.Push("3318ee786f6f3d11a867dc613063fac16a2505548c83a1e1c71a8f03942b35fa");
+    hashes.Push("d6ea9fcd5de4f2363081e45298cc78915e6b977096b0f4c3326e416578c98593");
+    hashes.Push("cbdb9916a4c2d49d128fee3dd176d1d8e6ee96c2b01a31ab9ee7a9286410c8d7");
+    hashes.Push("e4b7d50889372b53c8e83b126bbbb9e28d40f2b4f3bc9e28fd99317bc9a5eaa0");
+    hashes.Push("29c27dd25da118e73fd6cdff5fd64f25b52e1419508c04539eacbe95f58ae2fa");
+    hashes.Push("ef6f33d38006417ca75aa8189926a0085f5c44c3a5afa4aa2e72bf4ef8c1cb47");
+    hashes.Push("35c3052457c0814c726e33a46e86c9b492e25d1cb5c9b9826746666496ed53ea");
+    hashes.Push("87a36234a976efd5a23d2809fbf575dd9369597c8c34870791fbddedb40ddb08");
+    hashes.Push("8bdb9d6ad0d9f25f029532916614e2f4356664deeed383c4481081a3091c3d3d");
+    hashes.Push("e18f654d496c8976d8375192e6b6aa4781031e197df52ffd0b66a36e5cf5f5a8");
+    hashes.Push("a4321ac822acd95e4020c8407b096c4d8aede502f5af0db9a997c0b40bda85c0");
+    hashes.Push("e9af5afb82b285fa01ea47b615d6580f17429e0537c349e5433fd73fe5fdef3b");
+    hashes.Push("21186d676c37b7e66e14624158e75a113f3ccd5a24dfadfa7693e693598f3cd8");
+    hashes.Push("4630d8cef38c74c386ffe95f4131a9a8b4a5e27b46e255ac89bd4104ff84d27a");
+    hashes.Push("8c1043abfd90922762525106db5604d3d29830bf4c932d84baa8edca07dcfab5");
+    hashes.Push("13170b7f8a0b5932735f9395add52e23fc11850a6583d3fc037bf5a0abf34413");
+    hashes.Push("ae6562c07d0066d5628ad7c0d13d6d2acb9d8d85e75a0aadddd51ac718909d9f");
+    hashes.Push("f3dffd9ddd39ffd9351436219a9221b8eaebafd41b655c8c9d6a39a69456ac38");
+    return hashes;
+}

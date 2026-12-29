@@ -1,0 +1,98 @@
+// Pure simple TrueType outline parser and unhinted deterministic alpha mask.
+// No platform font, native widget, floating-point outline or shader code.
+import binary;
+@Version("1")
+pub class Point { X:int64;Y:int64;On:bool; }
+pub class Outline {
+    Ok:bool;Code:string;MinX:int64;MinY:int64;MaxX:int64;MaxY:int64;
+    Points:[Point];Ends:[int32];
+}
+pub class Mask {
+    Ok:bool;Code:string;Width:int32;Height:int32;OffsetX:int64;OffsetY:int64;Alpha:bytes;
+}
+class Edge { X0:int64;Y0:int64;X1:int64;Y1:int64; }
+fn BadOutline(code:string)->Outline{return new Outline{Ok:false,Code:code,MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+fn EmptyOutline()->Outline{return new Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+fn BadMask(code:string)->Mask{return new Mask{Ok:false,Code:code,Width:0,Height:0,OffsetX:0,OffsetY:0,Alpha:Bytes.New(0)};}
+fn Bit(flag:int32,bit:int32)->bool{return (flag/bit)%2==1;}
+pub fn ParseSimple(data:bytes)->Outline{
+    if(data.Len()==0){return EmptyOutline();}if(data.Len()<10||data.Len()>262144){return BadOutline("invalid_glyph_length");}
+    const count=binary.read_signed_be(data,0,2);if(count<0){return BadOutline("unsupported_composite");}if(count>128){return BadOutline("contour_limit");}
+    const minX=binary.read_signed_be(data,2,2);const minY=binary.read_signed_be(data,4,2);const maxX=binary.read_signed_be(data,6,2);const maxY=binary.read_signed_be(data,8,2);
+    if(minX>maxX||minY>maxY){return BadOutline("invalid_bounds");}if(count==0){return EmptyOutline();}
+    const n=count as int32;var ends:[int32]=[];var at:int32=10;var previous:int32=-1;
+    if(at+n*2+2>data.Len()){return BadOutline("truncated_endpoints");}
+    for i in 0..n{const end=binary.read_be(data,at,2) as int32;at+=2;if(end<=previous||end>=4096){return BadOutline("point_limit_or_order");}ends.Push(end);previous=end;}
+    const size=previous+1;const hints=binary.read_be(data,at,2) as int32;at+=2;
+    if(hints>16384||hints>data.Len()-at){return BadOutline("instruction_limit");}at+=hints;
+    var flags:[int32]=[];
+    while(flags.Len()<size){if(at>=data.Len()){return BadOutline("truncated_flags");}
+        const flag=data[at];at+=1;if(flag>=128){return BadOutline("reserved_glyph_flag");}var copies:int32=1;if(Bit(flag,8)){if(at>=data.Len()){return BadOutline("truncated_repeat");}copies+=data[at];at+=1;}
+        if(copies>size-flags.Len()){return BadOutline("flag_repeat_overflow");}for i in 0..copies{flags.Push(flag);}
+    }
+    var xs:[int64]=[];var ys:[int64]=[];var x:int64=0;var y:int64=0;
+    for i in 0..size{const f=flags[i];var delta:int64=0;if(Bit(f,2)){if(at>=data.Len()){return BadOutline("truncated_x_short");}delta=data[at] as int64;at+=1;if(!Bit(f,16)){delta=-delta;}}
+        else if(!Bit(f,16)){if(at>data.Len()-2){return BadOutline("truncated_x_long");}delta=binary.read_signed_be(data,at,2);at+=2;}
+        x+=delta;if(x<minX||x>maxX){return BadOutline("x_outside_bounds");}xs.Push(x);
+    }
+    for i in 0..size{const f=flags[i];var delta:int64=0;if(Bit(f,4)){if(at>=data.Len()){return BadOutline("truncated_y_short");}delta=data[at] as int64;at+=1;if(!Bit(f,32)){delta=-delta;}}
+        else if(!Bit(f,32)){if(at>data.Len()-2){return BadOutline("truncated_y_long");}delta=binary.read_signed_be(data,at,2);at+=2;}
+        y+=delta;if(y<minY||y>maxY){return BadOutline("y_outside_bounds");}ys.Push(y);
+    }
+    // TTF glyph alignment may leave up to 3 zero padding bytes.
+    if(data.Len()-at>3){return BadOutline("unexpected_trailing_glyph_bytes");}
+    while(at<data.Len()){if(data[at]!=0){return BadOutline("nonzero_glyph_padding");}at+=1;}
+    var points:[Point]=[];for i in 0..size{points.Push(new Point{X:xs[i],Y:ys[i],On:Bit(flags[i],1)});}
+    return new Outline{Ok:true,Code:"",MinX:minX,MinY:minY,MaxX:maxX,MaxY:maxY,Points:points,Ends:ends};
+}
+fn ValidOutline(o:Outline)->bool{
+    if(!o.Ok||o.Ends.Len()>128||o.Points.Len()>4096||o.MinX< -32768||o.MinY< -32768||o.MaxX>32767||o.MaxY>32767||o.MinX>o.MaxX||o.MinY>o.MaxY){return false;}
+    var last:int32=-1;for i in 0..o.Ends.Len(){if(o.Ends[i]<=last||o.Ends[i]>=o.Points.Len()){return false;}last=o.Ends[i];}
+    if(last+1!=o.Points.Len()){return false;}for i in 0..o.Points.Len(){const p=o.Points[i];if(p.X<o.MinX||p.X>o.MaxX||p.Y<o.MinY||p.Y>o.MaxY){return false;}}return true;
+}
+fn Fixed(p:Point)->Point{return new Point{X:p.X*64,Y:p.Y*64,On:p.On};}
+fn Mid(a:Point,b:Point)->Point{return new Point{X:(a.X+b.X)/2,Y:(a.Y+b.Y)/2,On:true};}
+class Edges { Ok:bool;Items:[Edge];
+    fn Add(a:Point,b:Point)->bool{
+        if(a.X==b.X&&a.Y==b.Y){return true;}if(self.Items.Len()>=8192){self.Ok=false;return false;}
+        self.Items.Push(new Edge{X0:a.X,Y0:a.Y,X1:b.X,Y1:b.Y});return true;
+    }
+    fn Quadratic(a:Point,b:Point,c:Point)->bool{
+        var previous=new Point{X:a.X,Y:a.Y,On:true};
+        // Eight equal subdivisions in 1/64-font-unit integer coordinates.
+        for k in 1..9{const t=k as int64;const q=8-t;const p=new Point{X:(a.X*q*q+2*b.X*q*t+c.X*t*t)/64,Y:(a.Y*q*q+2*b.Y*q*t+c.Y*t*t)/64,On:true};if(!self.Add(previous,p)){return false;}previous=p;}return true;
+    }
+    fn Contour(o:Outline,first:int32,last:int32)->bool{
+        var expanded:[Point]=[];for i in first..last+1{const p=Fixed(o.Points[i]);expanded.Push(p);
+            var next=i+1;if(next>last){next=first;}const q=Fixed(o.Points[next]);if(!p.On&&!q.On){expanded.Push(Mid(p,q));}}
+        var start:int32=-1;for i in 0..expanded.Len(){if(expanded[i].On){start=i;break;}}if(start<0){self.Ok=false;return false;}
+        const total=expanded.Len();var cursor=start;var used:int32=0;
+        while(used<total){const a=expanded[cursor];const next=(cursor+1)%total;const b=expanded[next];
+            if(b.On){if(!self.Add(a,b)){return false;}cursor=next;used+=1;}
+            else{const end=(next+1)%total;const c=expanded[end];if(!c.On||!self.Quadratic(a,b,c)){self.Ok=false;return false;}cursor=end;used+=2;}
+        }return used==total;
+    }
+}
+fn FloorDiv(n:int64,d:int64)->int64{var q=n/d;if(n<0&&n%d!=0){q-=1;}return q;}
+fn CeilDiv(n:int64,d:int64)->int64{return -FloorDiv(-n,d);}
+fn Inside(edges:Edges,sx:int64,sy:int64,den:int64)->bool{
+    var winding:int32=0;for i in 0..edges.Items.Len(){const e=edges.Items[i];const y0=e.Y0*den;const y1=e.Y1*den;
+        if((y0<=sy&&sy<y1)||(y1<=sy&&sy<y0)){
+            const cross=(e.X1-e.X0)*(sy-y0)-(e.Y1-e.Y0)*(sx-e.X0*den);
+            if(y0<y1&&cross>0){winding+=1;}if(y1<y0&&cross<0){winding-=1;}
+        }
+    }return winding!=0;
+}
+pub fn Raster(o:Outline,units:int64,ppem:int64)->Mask{
+    if(!o.Ok){return BadMask(o.Code);}if(!ValidOutline(o)||units<16||units>16384||ppem<8||ppem>64){return BadMask("invalid_outline_or_size");}
+    const left=FloorDiv(o.MinX*ppem,units);const right=CeilDiv(o.MaxX*ppem,units);const bottom=FloorDiv(o.MinY*ppem,units);const top=CeilDiv(o.MaxY*ppem,units);
+    const w=right-left;const h=top-bottom;if(w<0||h<0||w>128||h>128){return BadMask("mask_dimension_limit");}
+    if(o.Points.Len()==0||w==0||h==0){return new Mask{Ok:true,Code:"",Width:0,Height:0,OffsetX:left,OffsetY:-top,Alpha:Bytes.New(0)};}
+    var edges=new Edges{Ok:true,Items:[]};var first:int32=0;for i in 0..o.Ends.Len(){const last=o.Ends[i];if(!edges.Contour(o,first,last)){return BadMask("outline_edge_limit");}first=last+1;}
+    if(edges.Items.Len() as int64*w*h*16>20000000){return BadMask("raster_work_limit");}
+    const alpha=Bytes.New((w*h) as int32);const den=ppem*8;
+    for row in 0..h{for col in 0..w{var cover:int32=0;for sy in 0..4{for sx in 0..4{
+        const nx=((left+col)*8+2*sx+1)*units*64;const ny=((top-row)*8-2*sy-1)*units*64;if(Inside(edges,nx,ny,den)){cover+=1;}
+    }}alpha[(row*w+col) as int32]=(cover*255+8)/16;}}
+    return new Mask{Ok:true,Code:"",Width:w as int32,Height:h as int32,OffsetX:left,OffsetY:-top,Alpha:alpha};
+}

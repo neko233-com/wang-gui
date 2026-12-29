@@ -1,0 +1,140 @@
+// Held bounded pinned OFL TrueType reader, own sfnt/cmap and hmtx metrics.
+import fs;
+import binary;
+import utf8;
+import "Glyph.wang" as glyph;
+import "NotoPin.wang" as pin;
+@Version("1")
+const FontSize:int64=10559284;
+const ChunkSize:int64=262144;
+const WholeSha:string="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+class Table { Tag:string;Offset:int64;Length:int64; }
+pub class Metrics { Ok:bool;Code:string;Glyph:int32;Advance:int64;LeftBearing:int64;Units:int64;Ascender:int64;Descender:int64;LineGap:int64; }
+pub class Measure { Ok:bool;Code:string;Scalars:int32;AdvanceUnits:int64;Units:int64; }
+fn BadMetrics(code:string)->Metrics{return new Metrics{Ok:false,Code:code,Glyph:0,Advance:0,LeftBearing:0,Units:0,Ascender:0,Descender:0,LineGap:0};}
+fn BadMeasure(code:string)->Measure{return new Measure{Ok:false,Code:code,Scalars:0,AdvanceUnits:0,Units:0};}
+fn U16(b:bytes,at:int32)->int64{return binary.read_be(b,at,2);}
+fn U32(b:bytes,at:int32)->int64{return binary.read_be(b,at,4);}
+fn I16(b:bytes,at:int32)->int64{return binary.read_signed_be(b,at,2);}
+fn ValidScalar(cp:int32)->bool{return cp>=0&&cp<=1114111&&(cp<55296||cp>57343);}
+fn LayoutScalar(cp:int32)->bool{return (cp>=32&&cp<=126)||(cp>=0x3000&&cp<=0x303f)||(cp>=0x4e00&&cp<=0x9fff);}
+fn TableTag(s:string)->bool{
+    const b=s.AsBytes();if(b.Len()!=4){return false;}for i in 0..4{if(b[i]<32||b[i]>126){return false;}}return true;
+}
+fn Validate4(b:bytes,offset:int32,glyphs:int32)->bool{
+    if(offset<0||offset>b.Len()-16||U16(b,offset)!=4){return false;}const length=U16(b,offset+2) as int32;const seg2=U16(b,offset+6) as int32;
+    if(length<16||length>b.Len()-offset||seg2<2||seg2%2!=0||seg2>8192){return false;}
+    const n=seg2/2;const ends=offset+14;const starts=ends+seg2+2;const deltas=starts+seg2;const ranges=deltas+seg2;
+    if(ranges+seg2>offset+length||U16(b,ends+seg2)!=0){return false;}
+    var previous:int64=-1;for i in 0..n{const end=U16(b,ends+2*i);const start=U16(b,starts+2*i);const r=U16(b,ranges+2*i);
+        if(start>end||start<=previous||r%2!=0){return false;}if(r!=0){const address=(ranges+2*i) as int64+r;if(address<ranges+seg2||address+2*(end-start)+2>offset+length){return false;}}previous=end;}
+    return previous==65535&&glyphs>0;
+}
+fn Validate12(b:bytes,offset:int32,glyphs:int32)->bool{
+    if(offset<0||offset>b.Len()-16||U16(b,offset)!=12||U16(b,offset+2)!=0){return false;}const length=U32(b,offset+4);const n=U32(b,offset+12);
+    if(length<16||length>b.Len()-offset||n<1||n>16384||length!=16+n*12){return false;}
+    var previous:int64=-1;for i in 0..n{const at=offset+16+(i as int32)*12;const start=U32(b,at);const end=U32(b,at+4);const g=U32(b,at+8);
+        if(start>end||start<=previous||end>1114111||(start<=57343&&end>=55296)||g>=glyphs||end-start>=glyphs-g){return false;}previous=end;}
+    return true;
+}
+fn Lookup4(data:bytes,offset:int32,cp:int32,glyphs:int32)->int32{
+    if(cp>65535||offset<0){return 0;}const n=(U16(data,offset+6)/2) as int32;const ends=offset+14;const starts=ends+n*2+2;const deltas=starts+n*2;const ranges=deltas+n*2;
+    var lo:int32=0;var hi=n;while(lo<hi){const mid=(lo+hi)/2;if(U16(data,ends+mid*2)<cp){lo=mid+1;}else{hi=mid;}}
+    if(lo>=n||U16(data,starts+lo*2)>cp){return 0;}const delta=I16(data,deltas+lo*2);const r=U16(data,ranges+lo*2);var raw:int64=cp;
+    if(r!=0){const address=ranges+lo*2+(r as int32)+(cp-U16(data,starts+lo*2) as int32)*2;raw=U16(data,address);if(raw==0){return 0;}}
+    const g=(raw+delta+65536)%65536;if(g<=0||g>=glyphs){return 0;}return g as int32;
+}
+fn Lookup12(data:bytes,offset:int32,cp:int32,glyphs:int32)->int32{
+    if(offset<0){return 0;}const n=U32(data,offset+12) as int32;var lo:int32=0;var hi=n;
+    while(lo<hi){const mid=(lo+hi)/2;const at=offset+16+mid*12;if(U32(data,at+4)<cp){lo=mid+1;}else{hi=mid;}}
+    if(lo>=n){return 0;}const at=offset+16+lo*12;const start=U32(data,at);if(cp<start){return 0;}const g=U32(data,at+8)+cp-start;if(g<=0||g>=glyphs){return 0;}return g as int32;
+}
+pub class Face{
+    Ok:bool;Code:string;Handle:int64;ChunkIndex:int32;ChunkData:bytes;Hashes:List<string>;Tables:List<Table>;Cmap:bytes;Cmap4:int32;Cmap12:int32;
+    Units:int64;Ascender:int64;Descender:int64;LineGap:int64;Glyphs:int32;HMetrics:int32;LongLoca:bool;
+    pub fn FontSha256()->string{if(!self.Ok){return "";}return WholeSha;}
+    pub fn Close()->bool{
+        if(self.Handle<=0){return false;}const old=self.Handle;self.Handle=0;self.Ok=false;self.ChunkIndex=-1;self.ChunkData=Bytes.New(0);self.Cmap=Bytes.New(0);return Result.IsOk(fs.close_byte_reader(old));
+    }
+    fn Fail(code:string)->bool{self.Code=code.AsBytes().AsString();self.Ok=false;return false;}
+    fn Chunk(index:int32)->bool{
+        if(!self.Ok||index<0||index>=self.Hashes.Len()){return false;}if(self.ChunkIndex==index){return true;}
+        const offset=(index as int64)*ChunkSize;const count=Math.Imin(ChunkSize,FontSize-offset);const read=fs.read_byte_reader_range(self.Handle,offset,count);
+        if(!Result.IsOk(read)){return self.Fail("font_read_failed");}const raw=Result.UnwrapOr(read,Bytes.New(0));if(raw.Len() as int64!=count||Crypto.Sha256Hex(Crypto.HexEncode(raw))!=self.Hashes[index]){return self.Fail("font_chunk_pin_mismatch");}
+        self.ChunkData=raw.Slice(0,raw.Len());self.ChunkIndex=index;return true;
+    }
+    fn ReadWindow(offset:int64,length:int32)->bytes{
+        if(!self.Ok||offset<0||length<0||length>262144||offset>FontSize-length){return Bytes.New(0);}
+        const output=Bytes.New(length);var done:int32=0;
+        while(done<length){const absolute=offset+done;const index=(absolute/ChunkSize) as int32;const pos=(absolute%ChunkSize) as int32;
+            if(!self.Chunk(index)){return Bytes.New(0);}const n=Math.Imin(length-done,self.ChunkData.Len()-pos) as int32;if(n<=0){self.Fail("font_short_window");return Bytes.New(0);}
+            binary.copy(output,done,self.ChunkData,pos,n);done+=n;
+        }return output;
+    }
+    fn TableIndex(tag:string)->int32{for i in 0..self.Tables.Len(){if(self.Tables[i].Tag==tag){return i;}}return -1;}
+    fn ReadTable(tag:string,offset:int64,length:int32)->bytes{
+        const i=self.TableIndex(tag);if(i<0){return Bytes.New(0);}const t=self.Tables[i];if(offset<0||length<0||offset>t.Length-length){return Bytes.New(0);}return self.ReadWindow(t.Offset+offset,length);
+    }
+    fn TableLength(tag:string)->int64{const i=self.TableIndex(tag);if(i<0){return -1;}return self.Tables[i].Length;}
+    fn Init()->bool{
+        // Verify every known block independently with one bounded held buffer;
+        // future reads re-check evicted block pins before exposure.
+        for i in 0..self.Hashes.Len(){if(!self.Chunk(i)){return false;}}
+        const size=fs.byte_reader_size(self.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){return self.Fail("font_size_mismatch");}
+        const header=self.ReadWindow(0,12);if(header.Len()!=12||U32(header,0)!=65536){return self.Fail("unsupported_sfnt");}
+        const n=U16(header,4) as int32;if(n<1||n>64){return self.Fail("table_count_limit");}
+        const directory=self.ReadWindow(12,n*16);if(directory.Len()!=n*16){return self.Fail("table_directory_read");}
+        for i in 0..n{const at=i*16;const tag=directory.Slice(at,at+4).AsString();const offset=U32(directory,at+8);const length=U32(directory,at+12);
+            if(!TableTag(tag)||self.TableIndex(tag)>=0||offset<12+n*16||length<=0||offset>FontSize-length){return self.Fail("invalid_table_window");}
+            for j in 0..self.Tables.Len(){const t=self.Tables[j];if(offset<t.Offset+t.Length&&t.Offset<offset+length){return self.Fail("overlapping_tables");}}
+            self.Tables.Push(new Table{Tag:tag,Offset:offset,Length:length});
+        }
+        const head=self.ReadTable("head",0,54);const maxp=self.ReadTable("maxp",0,6);const hhea=self.ReadTable("hhea",0,36);
+        if(head.Len()!=54||maxp.Len()!=6||hhea.Len()!=36||U32(head,12)!=0x5f0f3cf5||U32(maxp,0)!=65536||U32(hhea,0)!=65536||I16(head,52)!=0){return self.Fail("invalid_required_table");}
+        self.Units=U16(head,18);self.Glyphs=U16(maxp,4) as int32;self.HMetrics=U16(hhea,34) as int32;const loca=I16(head,50);
+        self.Ascender=I16(hhea,4);self.Descender=I16(hhea,6);self.LineGap=I16(hhea,8);
+        if(self.Units<16||self.Units>16384||self.Glyphs<1||self.HMetrics<1||self.HMetrics>self.Glyphs||(loca!=0&&loca!=1)){return self.Fail("invalid_metrics");}
+        self.LongLoca=loca==1;var step:int64=2;if(self.LongLoca){step=4;}
+        if(self.TableLength("loca")<(self.Glyphs+1)*step||self.TableLength("hmtx")<self.HMetrics*4+(self.Glyphs-self.HMetrics)*2||self.TableLength("glyf")<=0){return self.Fail("missing_glyph_tables");}
+        const length=self.TableLength("cmap");if(length<4||length>262144){return self.Fail("cmap_limit");}
+        self.Cmap=self.ReadTable("cmap",0,length as int32);if(self.Cmap.Len()!=length||U16(self.Cmap,0)!=0){return self.Fail("invalid_cmap");}
+        const count=U16(self.Cmap,2) as int32;if(count<1||count>32||4+count*8>self.Cmap.Len()){return self.Fail("cmap_encoding_limit");}
+        var prefer4:int32=-1;var prefer12:int32=-1;
+        for i in 0..count{const at=4+i*8;const platform=U16(self.Cmap,at);const encoding=U16(self.Cmap,at+2);const sub=U32(self.Cmap,at+4);
+            const unicode=platform==0||(platform==3&&(encoding==1||encoding==10));
+            if(!unicode){continue;}if(sub<4+count*8||sub>self.Cmap.Len()-2){return self.Fail("invalid_cmap_offset");}
+            const format=U16(self.Cmap,sub as int32);var priority:int32=1;if(platform==3){priority=2;}
+            if(format==4){if(!Validate4(self.Cmap,sub as int32,self.Glyphs)){return self.Fail("invalid_cmap4");}if(priority>prefer4){self.Cmap4=sub as int32;prefer4=priority;}}
+            if(format==12){if(!Validate12(self.Cmap,sub as int32,self.Glyphs)){return self.Fail("invalid_cmap12");}if(priority>prefer12){self.Cmap12=sub as int32;prefer12=priority;}}
+        }
+        if(self.Cmap4<0&&self.Cmap12<0){return self.Fail("unsupported_cmap");}return true;
+    }
+    pub fn GlyphIndex(cp:int32)->int32{if(!self.Ok||!ValidScalar(cp)){return 0;}if(self.Cmap12>=0){return Lookup12(self.Cmap,self.Cmap12,cp,self.Glyphs);}return Lookup4(self.Cmap,self.Cmap4,cp,self.Glyphs);}
+    pub fn GlyphIndexInFormat(cp:int32,format:int32)->int32{if(!self.Ok||!ValidScalar(cp)){return 0;}if(format==4){return Lookup4(self.Cmap,self.Cmap4,cp,self.Glyphs);}if(format==12){return Lookup12(self.Cmap,self.Cmap12,cp,self.Glyphs);}return 0;}
+    pub fn Metrics(cp:int32)->Metrics{
+        const g=self.GlyphIndex(cp);if(g<=0){return BadMetrics("missing_glyph");}
+        var at=g;if(at>=self.HMetrics){at=self.HMetrics-1;}const h=self.ReadTable("hmtx",at*4,4);if(h.Len()!=4){return BadMetrics("metric_read");}
+        const advance=U16(h,0);var left=I16(h,2);if(g>=self.HMetrics){const value=self.ReadTable("hmtx",self.HMetrics*4+(g-self.HMetrics)*2,2);if(value.Len()!=2){return BadMetrics("bearing_read");}left=I16(value,0);}
+        return new Metrics{Ok:true,Code:"",Glyph:g,Advance:advance,LeftBearing:left,Units:self.Units,Ascender:self.Ascender,Descender:self.Descender,LineGap:self.LineGap};
+    }
+    pub fn MeasureScalars(text:string)->Measure{
+        if(!self.Ok){return BadMeasure("closed_font");}const raw=text.AsBytes();if(raw.Len()>1024||utf8.first_error(raw)>=0){return BadMeasure("invalid_text");}
+        var at:int32=0;var count:int32=0;var sum:int64=0;while(at<raw.Len()){const scalar=utf8.read(raw,at);if(!LayoutScalar(scalar.point)||scalar.size<=0||count>=256){return BadMeasure("unsupported_scalar_layout");}
+            const m=self.Metrics(scalar.point);if(!m.Ok){return BadMeasure(m.Code);}sum+=m.Advance;count+=1;at+=scalar.size;}
+        return new Measure{Ok:true,Code:"",Scalars:count,AdvanceUnits:sum,Units:self.Units};
+    }
+    pub fn Outline(cp:int32)->glyph.Outline{
+        const g=self.GlyphIndex(cp);if(g<=0){return new glyph.Outline{Ok:false,Code:"missing_glyph",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+        var step:int32=2;if(self.LongLoca){step=4;}const range=self.ReadTable("loca",g*step,step*2);if(range.Len()!=step*2){return new glyph.Outline{Ok:false,Code:"loca_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+        var start=U16(range,0)*2;var end=U16(range,2)*2;if(self.LongLoca){start=U32(range,0);end=U32(range,4);}
+        if(start>end||end>self.TableLength("glyf")||end-start>262144){return new glyph.Outline{Ok:false,Code:"invalid_glyph_window",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+        const raw=self.ReadTable("glyf",start,(end-start) as int32);if(raw.Len()!=end-start){return new glyph.Outline{Ok:false,Code:"glyph_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}return glyph.ParseSimple(raw);
+    }
+    pub fn RasterScalar(cp:int32,ppem:int64)->glyph.Mask{return glyph.Raster(self.Outline(cp),self.Units,ppem);}
+}
+pub fn OpenNotoSansSC(path:string)->Face{
+    var face=new Face{Ok:false,Code:"font_open_failed",Handle:0,ChunkIndex:-1,ChunkData:Bytes.New(0),Hashes:pin.Hashes(),Tables:List.New(),Cmap:Bytes.New(0),Cmap4:-1,Cmap12:-1,Units:0,Ascender:0,Descender:0,LineGap:0,Glyphs:0,HMetrics:0,LongLoca:false};
+    const opened=fs.open_byte_reader(path);if(!Result.IsOk(opened)){return face;}face.Handle=Result.UnwrapOr(opened,0 as int64);
+    const size=fs.byte_reader_size(face.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){face.Code="font_size_mismatch";face.Close();return face;}
+    face.Ok=true;face.Code="";if(!face.Init()){face.Close();}return face;
+}

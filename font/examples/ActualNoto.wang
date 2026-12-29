@@ -1,0 +1,15 @@
+import "../src/Font.wang" as font;
+@Version("1")
+fn main(){
+    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);AssertEq(face.Units,1000);AssertEq(face.Glyphs,30898);
+    AssertEq(face.FontSha256(),"d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16");
+    const a=face.Metrics(65);const z=face.Metrics(20013);const space=face.Metrics(32);
+    Assert(a.Ok&&z.Ok&&space.Ok);AssertEq(a.Glyph,34);AssertEq(a.Advance,608);AssertEq(a.LeftBearing,4);AssertEq(z.Glyph,8742);AssertEq(z.Advance,1000);AssertEq(z.LeftBearing,96);AssertEq(space.Advance,224);
+    AssertEq(face.GlyphIndexInFormat(65,4),a.Glyph);AssertEq(face.GlyphIndexInFormat(65,12),a.Glyph);AssertEq(face.GlyphIndexInFormat(20013,4),z.Glyph);AssertEq(face.GlyphIndexInFormat(20013,12),z.Glyph);
+    const ma=face.RasterScalar(65,20);const mz=face.RasterScalar(20013,20);const blank=face.RasterScalar(32,20);Assert(ma.Ok&&mz.Ok&&blank.Ok);
+    const hashA=Crypto.Sha256Hex(Crypto.HexEncode(ma.Alpha));const hashZ=Crypto.Sha256Hex(Crypto.HexEncode(mz.Alpha));
+    AssertEq(ma.Width,13);AssertEq(ma.Height,15);AssertEq(mz.Width,18);AssertEq(mz.Height,19);AssertEq(blank.Alpha.Len(),0);
+    AssertEq(hashA,"f0b70b2bcca0541f667a9c7771faa1682f83a6355bb4ede159a797dfc5e3e9fe");AssertEq(hashZ,"03c4bd06d3bef5146c955861e91d475c680a66e80f7fb7dc294d18d659abcb26");
+    const measured=face.MeasureScalars("A 中");Assert(measured.Ok);AssertEq(measured.AdvanceUnits,1832);AssertEq(measured.Scalars,3);Assert(!face.MeasureScalars("Á").Ok);Assert(!face.MeasureScalars("🙂").Ok);Assert(!face.MeasureScalars("العربية").Ok);
+    Assert(face.Close());Assert(!face.Metrics(65).Ok);Io.Println("Noto pinned own masks "+hashA+" "+hashZ+" advance="+ToString(measured.AdvanceUnits));
+}

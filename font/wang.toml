@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-font"
+version = "0.1.0"
+entry = "src/Font.wang"
+description = "Pinned bounded TrueType metrics and deterministic unhinted simple-glyph masks"

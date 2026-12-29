@@ -151,3 +151,26 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   user data, AOT replacement-on-restart or independently verified compatible
   WBC activation. Real app GUI/Agent action acceptance and no silent
   mode1. Mac managed .app DMG receipt, App Store/notarization separate.
+
+## Own pinned font metrics and simple glyph masks
+- [x] Independent font package, existing OFL original NotoSansSC exact
+  size/whole SHA d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16,
+  41 independently pinned ≤256KiB held verified blocks, no whole-font
+  allocation/path reopen/system font; verify all pins initially and evicted
+  chunk reads. Bounded own TrueType sfnt/cmap4/12/units/hmtx/loca/glyf
+  simple contours, repeat flags/signed delta/unhinted quadratic implied
+  midpoints and deterministic integer nonzero winding 4×4 mask, ppem8..64,
+  ≤128² mask/128 contours/4096 points/8192 edges/20M edge-sample steps.
+  Explicit composite/complex scalar layout unsupported. VM/native3/3
+  synthetic outline tests. Actual existing pinned Noto VM + Apple stock0
+  native compiler f53016 exact Mach-O
+  04f3f997d137f05fbe898f4b4634826c92eb7adfb4cd00c2b9998c4c93a0e4a8,
+  A glyph34 advance608 bearing4, 13×15 SHA
+  f0b70b2bcca0541f667a9c7771faa1682f83a6355bb4ede159a797dfc5e3e9fe,
+  中 glyph8742 advance1000 bearing96, 18×19 SHA
+  03c4bd06d3bef5146c955861e91d475c680a66e80f7fb7dc294d18d659abcb26,
+  cmap4/12 agree, A 中 advance1832, whitespace blank, closed reader refused.
+  No native GPU, system-raster or full shaping claim.
+- [ ] Efficient own glyph atlas typed texture provider, broader composite/
+  shaping and CJK/Unicode coverage, deterministic actual renderer pixel
+  tolerance across platforms. Existing system font raster is a transition.

@@ -1,0 +1,32 @@
+import "../src/Glyph.wang" as glyph;
+import binary;
+@Version("1")
+fn SquareBytes()->bytes{
+    const data=Bytes.New(36);binary.write_signed_be(data,0,2,1);binary.write_signed_be(data,6,2,1000);binary.write_signed_be(data,8,2,1000);
+    binary.write_be(data,10,2,3);for i in 0..4{data[14+i]=1;}binary.write_signed_be(data,20,2,1000);binary.write_signed_be(data,24,2,-1000);binary.write_signed_be(data,30,2,1000);return data;
+}
+fn P(x:int64,y:int64,on:bool)->glyph.Point{return new glyph.Point{X:x,Y:y,On:on};}
+@Test
+fn ExactSimpleGlyfSquareAndMalformedData(){
+    const bytes=SquareBytes();const outline=glyph.ParseSimple(bytes);Assert(outline.Ok);AssertEq(outline.Points.Len(),4);AssertEq(outline.Ends[0],3);
+    AssertEq(outline.Points[0].X,0);AssertEq(outline.Points[1].X,1000);AssertEq(outline.Points[2].Y,1000);AssertEq(outline.Points[3].X,0);
+    const mask=glyph.Raster(outline,1000,8);Assert(mask.Ok);AssertEq(mask.Width,8);AssertEq(mask.Height,8);AssertEq(mask.OffsetX,0);AssertEq(mask.OffsetY,-8);for i in 0..mask.Alpha.Len(){AssertEq(mask.Alpha[i],255);}
+    Assert(!glyph.ParseSimple(bytes.Slice(0,17)).Ok);
+    var bad=bytes.Slice(0,bytes.Len());binary.write_signed_be(bad,0,2,-1);const composite=glyph.ParseSimple(bad);Assert(!composite.Ok);AssertEq(glyph.Raster(composite,1000,8).Code,"unsupported_composite");
+    bad=bytes.Slice(0,bytes.Len());bad[14]=128;AssertEq(glyph.ParseSimple(bad).Code,"reserved_glyph_flag");
+    bad=bytes.Slice(0,bytes.Len());bad[14]=9;bad[15]=255;AssertEq(glyph.ParseSimple(bad).Code,"flag_repeat_overflow");
+}
+@Test
+fn NonzeroWindingHoleAndBaseline(){
+    const o=new glyph.Outline{Ok:true,Code:"",MinX:-500,MinY:-500,MaxX:500,MaxY:500,Points:[P(-500,-500,true),P(500,-500,true),P(500,500,true),P(-500,500,true),P(-250,-250,true),P(-250,250,true),P(250,250,true),P(250,-250,true)],Ends:[3,7]};
+    const m=glyph.Raster(o,1000,8);Assert(m.Ok);AssertEq(m.Width,8);AssertEq(m.Height,8);AssertEq(m.OffsetX,-4);AssertEq(m.OffsetY,-4);
+    for y in 0..8{for x in 0..8{var expected:int32=255;if(x>=2&&x<6&&y>=2&&y<6){expected=0;}AssertEq(m.Alpha[y*8+x],expected);}}
+}
+@Test
+fn QuadraticImpliedPointsDeterministicAndBounded(){
+    const o=new glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true),P(0,1000,false),P(1000,1000,false),P(1000,0,true)],Ends:[3]};
+    const a=glyph.Raster(o,1000,16);const b=glyph.Raster(o,1000,16);Assert(a.Ok&&b.Ok);AssertEq(a.Width,16);AssertEq(a.Height,16);AssertEq(Crypto.HexEncode(a.Alpha),Crypto.HexEncode(b.Alpha));
+    var partial:int32=0;var full:int32=0;for i in 0..a.Alpha.Len(){if(a.Alpha[i]>0&&a.Alpha[i]<255){partial+=1;}if(a.Alpha[i]==255){full+=1;}}Assert(partial>0&&full>0);
+    Assert(!glyph.Raster(o,1000,65).Ok);Assert(!glyph.Raster(o,16,64).Ok);
+    const malformed=new glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true)],Ends:[3]};Assert(!glyph.Raster(malformed,1000,16).Ok);
+}
