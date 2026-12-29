@@ -45,3 +45,13 @@ fn WindowInfoExactAndFailClosed(){
     const pending=raw.Slice(0,80);binary.write_le(pending,12,4,5);binary.write_signed_le(pending,72,8,0);Assert(input.DecodeWindowInfo(pending,77).Ok&&!input.DecodeWindowInfo(pending,77).FrameReady);binary.write_signed_le(pending,72,8,1);Assert(!input.DecodeWindowInfo(pending,77).Ok);
     const invalid=raw.Slice(0,80);binary.write_le(invalid,12,4,1);binary.write_signed_le(invalid,72,8,0);Assert(!input.DecodeWindowInfo(invalid,77).Ok);for at in 48..64{invalid[at]=0;}Assert(input.DecodeWindowInfo(invalid,77).Ok&&!input.DecodeWindowInfo(invalid,77).MetricsValid);
 }
+@Test
+fn TextInputCaretOwnerFocusEpochAndBounds(){
+    const raw=WindowWire();const unfocused=input.DecodeWindowInfo(raw,77);AssertEq(input.PrepareTextInput(unfocused,2,true,0,0,1,1).Code,"not_focused");
+    binary.write_le(raw,12,4,15);const focused=input.DecodeWindowInfo(raw,77);const caret=input.PrepareTextInput(focused,2,true,33*256+64,10*256+128,256,4096);
+    Assert(caret.Ok&&caret.Enabled&&caret.Handle==77&&caret.Epoch==2);AssertEq(caret.XQ8,8512);AssertEq(caret.YQ8,2688);AssertEq(caret.WidthQ8,256);AssertEq(caret.HeightQ8,4096);
+    AssertEq(input.PrepareTextInput(focused,1,true,0,0,1,1).Code,"stale_resize");AssertEq(input.PrepareTextInput(focused,2,true,0,0,9223372036854775807,1).Code,"invalid_caret_bounds");
+    Assert(input.PrepareTextInput(focused,2,true,2560*256-1,1440*256-1,1,1).Ok);Assert(!input.PrepareTextInput(focused,2,true,2560*256-1,1440*256-1,2,1).Ok);
+    Assert(input.PrepareTextInput(unfocused,2,false,0,0,0,0).Ok);AssertEq(input.PrepareTextInput(unfocused,2,false,1,0,0,0).Code,"invalid_disabled_caret");
+    binary.write_le(raw,12,4,1);binary.write_signed_le(raw,72,8,0);for i in 48..64{raw[i]=0;}const invalid=input.DecodeWindowInfo(raw,77);Assert(invalid.Ok&&!invalid.MetricsValid);Assert(input.PrepareTextInput(invalid,2,false,0,0,0,0).Ok);Assert(!input.PrepareTextInput(invalid,3,false,0,0,0,0).Ok);
+}

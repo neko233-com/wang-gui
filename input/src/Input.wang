@@ -111,3 +111,20 @@ pub fn DecodeWindowInfo(raw:bytes,expectedHandle:int64)->WindowInfo{
     if((ready&&active==0)||(!ready&&painted!=0)){return BadWindowInfo("invalid_window_cursor");}
     return new WindowInfo{Ok:true,Code:"",Handle:handle,Backend:5,Visible:flags%2==1,Focused:(flags/2)%2==1,MetricsValid:valid,FrameReady:ready,Epoch:epoch,ActiveRevision:active,LastIssued:issued,Width:w as int32,Height:h as int32,LogicalWidthQ8:lw as int32,LogicalHeightQ8:lh as int32,TileExtent:extent as int32,PaintedRevision:painted};
 }
+
+// Pure app-side preflight; native host independently validates actual
+// native owner, focus and live resize epoch. This is not OS permission.
+pub class TextInputCaret {
+    Ok:bool;Code:string;Handle:int64;Epoch:int64;Enabled:bool;XQ8:int32;YQ8:int32;WidthQ8:int32;HeightQ8:int32;
+}
+fn BadTextInput(code:string)->TextInputCaret{return new TextInputCaret{Ok:false,Code:code,Handle:0,Epoch:0,Enabled:false,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
+pub fn PrepareTextInput(info:WindowInfo,expectedEpoch:int64,enabled:bool,x:int64,y:int64,w:int64,h:int64)->TextInputCaret{
+    if(!info.Ok||info.Handle<=0){return BadTextInput("invalid_window_info");}
+    if(info.Epoch<=0||expectedEpoch!=info.Epoch){return BadTextInput("stale_resize");}
+    if(!enabled){if(x!=0||y!=0||w!=0||h!=0){return BadTextInput("invalid_disabled_caret");}return new TextInputCaret{Ok:true,Code:"",Handle:info.Handle,Epoch:expectedEpoch,Enabled:false,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
+    if(!info.Focused){return BadTextInput("not_focused");}
+    if(!info.MetricsValid||info.Width<1||info.Height<1||info.Width>4096||info.Height>4096||(info.Width as int64)*(info.Height as int64)>8388608){return BadTextInput("invalid_window_extent");}
+    const width=(info.Width as int64)*256;const height=(info.Height as int64)*256;
+    if(x<0||y<0||w<=0||h<=0||x>=width||y>=height||w>width-x||h>height-y){return BadTextInput("invalid_caret_bounds");}
+    return new TextInputCaret{Ok:true,Code:"",Handle:info.Handle,Epoch:expectedEpoch,Enabled:true,XQ8:x as int32,YQ8:y as int32,WidthQ8:w as int32,HeightQ8:h as int32};
+}

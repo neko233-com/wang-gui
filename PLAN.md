@@ -469,3 +469,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   test PE9b2fd8a7 (no actual Win execution/transfer), native DPI scope,
   immutable pages, bounded one tile scratch and no StretchBlt/GPU.
   [Receipt](input/WindowProvider.md#shared-portable-native-wgie-queue-and-windows-adapter-cross-link).
+
+- [x] Explicit local text-edit focus/physical Q8 IME caret preflight
+  exact owner metrics/epoch and focused enabled, canonical disabled0,
+  no hidden clamping or system-wide IME status. Pure stock0 focused
+  VM/native1/1, portable C sanitizer, actual Mac nonkey enable refused
+  and direct synthetic caret/resize composition cancel nativea5214b4c;
+  Windows matching x64 test9af9210f cross-link only. No physical IME/
+  Pinyin, interactive or bundled native provider claim.
+  [Receipt](input/WindowProvider.md#explicit-editable-focus-and-native-ime-caret-boundary).

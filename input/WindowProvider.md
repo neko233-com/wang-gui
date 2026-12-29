@@ -256,3 +256,53 @@ execution/transfer or actual typed Wang PE claim in this stage. Earlier
 actual Windows own DIB proof [separate](CpuWindowPresentation.md);
 compiler-owned bundled profile and physical execution of this exact
 adapter remain future gates. Maintainer SDK is not a user dependency.
+
+## Explicit editable focus and native IME caret boundary
+
+Pure `PrepareTextInput(info,expectedEpoch,enabled,xQ8,yQ8,widthQ8,heightQ8)`
+preflights an explicit local editable focus session. The native host
+independently checks actual owner window, focus, interactive policy and
+current resize epoch; caller-created info is not permission. Enabled
+requires fully contained positive physical backing Q8 caret (no clamp/
+stretch), current valid metrics and actual focus. Disabled request is
+canonical all-zero rect and same live epoch even when metrics invalid.
+Physical keyboard edges remain distinct, while text commit/preedit only
+route for the explicitly enabled local editable session. Focus loss,
+resize and close cancel/invalidate composition, requiring app to
+re-establish appropriate semantic local focus and caret.
+
+Isolated internal `wg_window_text_input` draft reports placement0 for
+local route only/no native registration, placement1 when current own-text
+context geometry registration is accepted (not candidate physically
+displayed). Mac uses actual backing scale to obtain logical NSTextInput
+caret rect and its own window screen conversion; Windows own HWND IMM
+context receives physical integer client floor of caret-left and
+caret-bottom, `ImmSetCompositionWindow/ImmSetCandidateWindow`. Missing
+OS registration returns explicit placement0 but local text route remains
+available; no system-wide IME status changes or external events.
+
+Actual portable C sanitizer validation: focus/epoch/bounds/overflow/
+disabled zero, fractional physical origin33.25/10.5 and height16 gives
+Win native client anchor33/26. Source SHA256
+`1695b4f9b483fc48ac6ef3f984961a75818c52c0e870d245cef09d61b430e522`,
+header `264d9c315af55f8539fe774c25e52d29bcfbc70a88fa49707ad6fb1fe0f78410`,
+test `5cf88c76e4cb431554ef64da8ab84f78e3dc88033ba56a8f6e1efea9c0242e4c`.
+Actual Wang focused stock0 VM/native1/1.
+
+Actual isolated Mac own nonkey window refused text enable and invalid/
+stale disable. Direct **private synthetic geometry fixture**, not the
+actual public enable or OS keyboard: validated physical Q8 caret33.25/
+10.5 maps to exact own screen rect through actual view scale/window
+conversion, set synthetic marked state, actual resize cancels it and
+invalidates local route. Own window remained nonkey/closed. No pointer/
+keyboard/IME event injection, Pinyin candidate interaction or physical
+text input proof. Native provider source SHA256
+`6ad31bab8613fdcd2579870f0b6d07321c098441b2dc8a33d4a91c3ab5a7fc96`,
+test executable
+`a5214b4cdd2864b296448eb6824e99ab7c1d629b3dee99988206256fee6f2426`.
+Matching Windows adapter source
+`1351a2c94e9f1ea779c8abaf56dd8c609251e47b82f3e564e6f5a242bb322d0c`,
+x64 linked test PE
+`9af9210f02dd56f67f688f9259c8b742d7794243512838d5a8a687e8ef251ba7`
+cross-link only, no transfer/execution. Bundled typed provider and actual
+interactive user-authorized physical IME remain open.
