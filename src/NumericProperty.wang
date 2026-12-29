@@ -1,0 +1,101 @@
+// Exact fixed-point multi-selection numeric property editing. Application
+// chooses units and owns the actual mutation/undo; no floating approximation.
+@Version("1")
+const Capacity:int32=128;
+const UnitLimit:int64=1000000000000;
+const PixelLimit:int64=1000000;
+pub class Snapshot {
+    readonly Ok:bool; readonly Code:string; readonly Context:string; readonly PropertyId:string; readonly Revision:int64;
+    readonly Minimum:int64; readonly Maximum:int64; readonly Step:int64; readonly Ids:ReadOnlyList<string>; readonly Values:ReadOnlyList<int64>;
+}
+pub class Summary { readonly Ok:bool; readonly Mixed:bool; readonly Count:int32; readonly Value:int64; readonly Lowest:int64; readonly Highest:int64; }
+pub class Receipt {
+    readonly Ok:bool; readonly Code:string; readonly Session:int64; readonly Context:string; readonly PropertyId:string; readonly Revision:int64; readonly Mode:string;
+    readonly Ids:ReadOnlyList<string>; readonly Before:ReadOnlyList<int64>; readonly After:ReadOnlyList<int64>;
+}
+pub class Editor {
+    Phase:string; LastSession:int64; Mode:string; Base:Snapshot; Draft:ReadOnlyList<int64>; PreviewReady:bool; AnchorPixel:int64; PixelsPerStep:int64;
+    fn Reset(){self.Phase="idle";self.Mode="";self.Base=Invalid("idle");const empty:List<int64> = List.New();self.Draft=empty;self.PreviewReady=false;self.AnchorPixel=0;self.PixelsPerStep=0;}
+    fn Cancel(session:int64)->bool{if(session!=self.LastSession||self.Phase=="idle"){return false;}self.Reset();return true;}
+    fn ClearDraft(){const empty:List<int64> = List.New();self.Draft=empty;self.PreviewReady=false;}
+    fn Begin(s:Snapshot,session:int64,mode:string,anchorPixel:int64,pixelsPerStep:int64,admitted:bool)->bool{
+        if(self.Phase!="idle"||session<=self.LastSession||session<=0||!admitted||!s.Ok||(mode!="absolute"&&mode!="relative"&&mode!="scrub")){return false;}
+        if(mode=="scrub"){if(!Pixel(anchorPixel)||pixelsPerStep<1||pixelsPerStep>64){return false;}}
+        else if(anchorPixel!=0||pixelsPerStep!=0){return false;}
+        const saved=snapshot(s.Context,s.PropertyId,s.Revision,s.Minimum,s.Maximum,s.Step,s.Ids,s.Values);if(!saved.Ok){return false;}
+        self.LastSession=session;self.Phase="preview";self.Mode=mode;self.Base=saved;self.AnchorPixel=anchorPixel;self.PixelsPerStep=pixelsPerStep;self.ClearDraft();return true;
+    }
+    fn Current(s:Snapshot,session:int64,mode:string)->bool{
+        if(session!=self.LastSession||self.Phase!="preview"||self.Mode!=mode){return false;}
+        if(!Same(self.Base,s)){self.Reset();return false;}return true;
+    }
+    fn SetValue(s:Snapshot,session:int64,value:int64)->bool{
+        if(!self.Current(s,session,"absolute")){return false;}self.ClearDraft();if(!OnGrid(s.Minimum,s.Maximum,s.Step,value)){return false;}
+        const out:List<int64> = List.New();for i in 0..self.Base.Values.Len(){out.Push(value);}self.Draft=out;self.PreviewReady=true;return true;
+    }
+    fn SetDelta(s:Snapshot,session:int64,delta:int64)->bool{
+        if(!self.Current(s,session,"relative")){return false;}self.ClearDraft();const range=DeltaRange(self.Base);
+        if(delta<range.Low||delta>range.High||delta%self.Base.Step!=0){return false;}self.BuildDelta(delta);return true;
+    }
+    fn BuildDelta(delta:int64){const out:List<int64> = List.New();for i in 0..self.Base.Values.Len(){out.Push(self.Base.Values.Get(i)+delta);}self.Draft=out;self.PreviewReady=true;}
+    fn Scrub(s:Snapshot,session:int64,pixel:int64,focused:bool,captured:bool)->bool{
+        if(!self.Current(s,session,"scrub")){return false;}
+        if(!focused||!captured||!Pixel(pixel)){self.Reset();return false;}
+        // |pixel-anchor| <= 2e6 and step <= 2e12, product <= 4e18.
+        // Truncate toward zero symmetrically, then clamp one common delta.
+        const raw=((pixel-self.AnchorPixel)/self.PixelsPerStep)*self.Base.Step;const range=DeltaRange(self.Base);
+        self.BuildDelta(Math.Imax(range.Low,Math.Imin(range.High,raw)));return true;
+    }
+    fn Stage(s:Snapshot,session:int64,admitted:bool,focused:bool,captured:bool)->bool{
+        if(session!=self.LastSession||self.Phase!="preview"){return false;}
+        if(!admitted||!Same(self.Base,s)||!self.PreviewReady||(self.Mode=="scrub"&&(!focused||!captured))){self.Reset();return false;}
+        var changed=false;for i in 0..self.Base.Values.Len(){if(self.Base.Values.Get(i)!=self.Draft.Get(i)){changed=true;}}
+        if(!changed){self.Reset();return false;}self.Phase="pending";return true;
+    }
+    fn Consume(s:Snapshot,session:int64,admitted:bool)->Receipt{
+        if(session!=self.LastSession||self.Phase!="pending"){return Denied("no_pending_session");}
+        if(!admitted||!Same(self.Base,s)||!self.PreviewReady||self.Draft.Len()!=self.Base.Values.Len()){self.Reset();return Denied("stale_or_denied_edit");}
+        const ids:List<string> = List.New();const before:List<int64> = List.New();const after:List<int64> = List.New();
+        for i in 0..self.Base.Ids.Len(){ids.Push(self.Base.Ids.Get(i));before.Push(self.Base.Values.Get(i));after.Push(self.Draft.Get(i));}
+        const result=new Receipt{Ok:true,Code:"",Session:self.LastSession,Context:self.Base.Context,PropertyId:self.Base.PropertyId,Revision:self.Base.Revision,Mode:self.Mode,Ids:ids,Before:before,After:after};self.Reset();return result;
+    }
+}
+class Delta { Low:int64; High:int64; }
+fn ValidId(id:string)->bool{if(id.Len()<1||id.Len()>128){return false;}const raw=id.AsBytes();if(raw.Len()>128){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;}
+fn Pixel(x:int64)->bool{return x>= -PixelLimit&&x<=PixelLimit;}
+fn ValidRange(minimum:int64,maximum:int64,step:int64)->bool{return minimum>= -UnitLimit&&maximum<=UnitLimit&&minimum<maximum&&step>=1&&step<=maximum-minimum&&(maximum-minimum)%step==0;}
+fn OnGrid(minimum:int64,maximum:int64,step:int64,value:int64)->bool{return value>=minimum&&value<=maximum&&(value-minimum)%step==0;}
+fn Invalid(code:string)->Snapshot{const ids:List<string> = List.New();const values:List<int64> = List.New();return new Snapshot{Ok:false,Code:code,Context:"",PropertyId:"",Revision:-1,Minimum:0,Maximum:0,Step:0,Ids:ids,Values:values};}
+fn Denied(code:string)->Receipt{const ids:List<string> = List.New();const before:List<int64> = List.New();const after:List<int64> = List.New();return new Receipt{Ok:false,Code:code,Session:0,Context:"",PropertyId:"",Revision:-1,Mode:"",Ids:ids,Before:before,After:after};}
+fn InvalidSummary()->Summary{return new Summary{Ok:false,Mixed:false,Count:0,Value:0,Lowest:0,Highest:0};}
+pub fn snapshot(context:string,propertyId:string,revision:int64,minimum:int64,maximum:int64,step:int64,ids:ReadOnlyList<string>,values:ReadOnlyList<int64>)->Snapshot{
+    if(!ValidId(context)||!ValidId(propertyId)||revision<0||!ValidRange(minimum,maximum,step)||ids.Len()<1||ids.Len()>Capacity||ids.Len()!=values.Len()){return Invalid("invalid_snapshot");}
+    const ownedIds:List<string> = List.New();const ownedValues:List<int64> = List.New();const seen:Map<string,bool> = Map.New();
+    for i in 0..ids.Len(){const id=ids.Get(i);const value=values.Get(i);if(!ValidId(id)||seen.Has(id)||!OnGrid(minimum,maximum,step,value)){return Invalid("invalid_selection_value");}seen.Set(id,true);ownedIds.Push(id);ownedValues.Push(value);}
+    return new Snapshot{Ok:true,Code:"",Context:context,PropertyId:propertyId,Revision:revision,Minimum:minimum,Maximum:maximum,Step:step,Ids:ownedIds,Values:ownedValues};
+}
+fn Same(a:Snapshot,b:Snapshot)->bool{
+    if(!a.Ok||!b.Ok||a.Context!=b.Context||a.PropertyId!=b.PropertyId||a.Revision!=b.Revision||a.Minimum!=b.Minimum||a.Maximum!=b.Maximum||a.Step!=b.Step||a.Ids.Len()!=b.Ids.Len()||a.Values.Len()!=b.Values.Len()||a.Ids.Len()!=a.Values.Len()||a.Ids.Len()<1||a.Ids.Len()>Capacity){return false;}
+    for i in 0..a.Ids.Len(){if(a.Ids.Get(i)!=b.Ids.Get(i)||a.Values.Get(i)!=b.Values.Get(i)){return false;}}return true;
+}
+fn DeltaRange(s:Snapshot)->Delta{
+    var low=s.Minimum-s.Values.Get(0);var high=s.Maximum-s.Values.Get(0);
+    for i in 1..s.Values.Len(){const value=s.Values.Get(i);low=Math.Imax(low,s.Minimum-value);high=Math.Imin(high,s.Maximum-value);}return new Delta{Low:low,High:high};
+}
+fn Summarize(values:ReadOnlyList<int64>)->Summary{
+    if(values.Len()<1||values.Len()>Capacity){return InvalidSummary();}const first=values.Get(0);var low=first;var high=first;for i in 1..values.Len(){const n=values.Get(i);low=Math.Imin(low,n);high=Math.Imax(high,n);}
+    var uniform:int64=0;if(low==high){uniform=first;}return new Summary{Ok:true,Mixed:low!=high,Count:values.Len(),Value:uniform,Lowest:low,Highest:high};
+}
+pub fn summary(s:Snapshot)->Summary{if(!s.Ok){return InvalidSummary();}return Summarize(s.Values);}
+pub fn preview(d:Editor,s:Snapshot)->Summary{
+    if(d.Phase=="idle"){return summary(s);}if(!Same(d.Base,s)){return InvalidSummary();}
+    if(!d.PreviewReady){return summary(s);}return Summarize(d.Draft);
+}
+pub fn create()->Editor{const empty:List<int64> = List.New();return new Editor{Phase:"idle",LastSession:0,Mode:"",Base:Invalid("idle"),Draft:empty,PreviewReady:false,AnchorPixel:0,PixelsPerStep:0};}
+pub fn begin(d:Editor,s:Snapshot,session:int64,mode:string,anchorPixel:int64,pixelsPerStep:int64,admitted:bool)->bool{return d.Begin(s,session,mode,anchorPixel,pixelsPerStep,admitted);}
+pub fn set_value(d:Editor,s:Snapshot,session:int64,value:int64)->bool{return d.SetValue(s,session,value);}
+pub fn set_delta(d:Editor,s:Snapshot,session:int64,delta:int64)->bool{return d.SetDelta(s,session,delta);}
+pub fn scrub(d:Editor,s:Snapshot,session:int64,pixel:int64,focused:bool,captured:bool)->bool{return d.Scrub(s,session,pixel,focused,captured);}
+pub fn stage(d:Editor,s:Snapshot,session:int64,admitted:bool,focused:bool,captured:bool)->bool{return d.Stage(s,session,admitted,focused,captured);}
+pub fn consume(d:Editor,s:Snapshot,session:int64,admitted:bool)->Receipt{return d.Consume(s,session,admitted);}
+pub fn cancel(d:Editor,session:int64)->bool{return d.Cancel(session);}

@@ -11,6 +11,7 @@ import "VirtualGrid.wang" as grid;
 import "AssetSelection.wang" as selection;
 import "AssetBrowser.wang" as assets;
 import "AssetDrag.wang" as assetDrag;
+import "NumericProperty.wang" as property;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -1094,3 +1095,27 @@ pub fn asset_drag_hover(d:AssetDragControl,r:ev.Router,session:int64,route:int64
 pub fn asset_drag_release(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return assetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
 pub fn asset_drag_consume(d:AssetDragControl,b:AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->assetDrag.Proposal{return assetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
 pub fn asset_drag_cancel(d:AssetDragControl,r:ev.Router,session:int64)->bool{return assetDrag.cancel(d.Model,r,session);}
+
+// Numeric property transaction. Fixed-point units, caller-owned selection,
+// preview/pending/one-shot receipt; stable property ID independent of row.
+pub class NumericPropertyControl { Model:property.Editor; }
+pub class NumericPropertySnapshot { readonly Model:property.Snapshot; }
+pub fn numeric_property_control()->NumericPropertyControl{return new NumericPropertyControl{Model:property.create()};}
+pub fn numeric_property_snapshot(context:string,propertyId:string,revision:int64,minimum:int64,maximum:int64,step:int64,ids:ReadOnlyList<string>,values:ReadOnlyList<int64>)->NumericPropertySnapshot{return new NumericPropertySnapshot{Model:property.snapshot(context,propertyId,revision,minimum,maximum,step,ids,values)};}
+pub fn numeric_property_summary(s:NumericPropertySnapshot)->property.Summary{return property.summary(s.Model);}
+pub fn numeric_property_preview(d:NumericPropertyControl,s:NumericPropertySnapshot)->property.Summary{return property.preview(d.Model,s.Model);}
+pub fn numeric_property_begin(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,mode:string,anchorPixel:int64,pixelsPerStep:int64,admitted:bool)->bool{return property.begin(d.Model,s.Model,session,mode,anchorPixel,pixelsPerStep,admitted);}
+pub fn numeric_property_set_value(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,value:int64)->bool{return property.set_value(d.Model,s.Model,session,value);}
+pub fn numeric_property_set_delta(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,delta:int64)->bool{return property.set_delta(d.Model,s.Model,session,delta);}
+pub fn numeric_property_scrub(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,pixel:int64,focused:bool,captured:bool)->bool{return property.scrub(d.Model,s.Model,session,pixel,focused,captured);}
+pub fn numeric_property_stage(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool,focused:bool,captured:bool)->bool{return property.stage(d.Model,s.Model,session,admitted,focused,captured);}
+pub fn numeric_property_consume(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool)->property.Receipt{return property.consume(d.Model,s.Model,session,admitted);}
+pub fn numeric_property_cancel(d:NumericPropertyControl,session:int64)->bool{return property.cancel(d.Model,session);}
+// Theme-neutral compact integer display; a mixed value is never a fake scalar.
+// Caller may draw custom fixed-point formatting using the same semantic ID.
+pub fn numeric_property_row(v:Ui,d:NumericPropertyControl,s:NumericPropertySnapshot,x:int64,y:int64,w:int64,h:int64,fg:int64,bg:int64,mixedBg:int64,previewBg:int64)->bool{
+    if(x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||v.origin_x< -1000000000||v.origin_x>1000000000||v.origin_y< -1000000000||v.origin_y>1000000000||fg<0||fg>0xffffff||bg<0||bg>0xffffff||mixedBg<0||mixedBg>0xffffff||previewBg<0||previewBg>0xffffff){return false;}
+    const info=property.preview(d.Model,s.Model);if(!info.Ok){return false;}var caption=ToString(info.Value);var fill=bg;
+    if(info.Mixed){caption="Mixed";fill=mixedBg;}if(d.Model.Phase!="idle"&&d.Model.PreviewReady){fill=previewBg;}
+    return button_sized(v,s.Model.PropertyId,x,y,w,h,caption,fg,fill);
+}
