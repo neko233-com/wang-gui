@@ -329,6 +329,14 @@ pub class MaterialFrame {
         if(!self.Ok||layer.Count()>self.Budget||layer.HitCount()>self.Semantic.HitBudget){return false;}
         var textured=CreateTextureFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget);if(!textured.AppendPaint(layer)){return false;}return self.AppendTextureLayer(textured);
     }
+    // Explicit reduced-transparency preference: only ordinary rounded
+    // geometry in current clip. It is not a sampled material or fallback.
+    pub fn SolidRoundedRect(x:int64,y:int64,w:int64,h:int64,radius:int64,rgb:int64,opacity:int64)->bool{
+        if(!self.Ok||self.Records.Len()>=self.Budget){return false;}
+        const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];var layer=Create(self.Width,self.Height,self.ClearRGB,self.Budget-self.Records.Len(),0);
+        if(!layer.PushClip(clip.X,clip.Y,clip.Width,clip.Height)||!layer.RoundedRect(x,y,w,h,radius,rgb,opacity)||!layer.PopClip()){return false;}
+        const checked=layer.Packet();if(!checked.Ok){return false;}for i in 0..layer.Count(){const raw=Bytes.New(96);WriteTextureRecord(raw,0,PureTextureRecord(layer.CommandAt(i)));self.Records.Push(raw);}return true;
+    }
     pub fn Glass(x:int64,y:int64,w:int64,h:int64,radius:int64,blur:int64,refractionQ8:int64,rimWidthQ8:int64,tintRGB:int64,tintOpacity:int64,rimRGB:int64,rimOpacity:int64)->bool{
         if(!self.Ok||!ValidRect(x,y,w,h)||w<=0||h<=0||!ValidColor(tintRGB,tintOpacity)||!MaterialParams(radius,blur,refractionQ8,rimWidthQ8,rimRGB,rimOpacity,w,h)){return false;}
         const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];const actual=Intersect(clip,Rect(x,y,w,h));if(actual.Width==0||actual.Height==0){return true;}

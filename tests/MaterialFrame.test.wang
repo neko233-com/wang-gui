@@ -16,3 +16,10 @@ fn PaneWorkLimitsAndFailureAtomicity(){
     const bad=Bytes.New(32+3*96);binary.copy(bad,0,before.Data,0,before.Data.Len());binary.copy(bad,32+2*96,before.Data,32,96);binary.write_le(bad,16,4,3);Assert(!paint.InspectPacketV3(bad).Ok);
     var panes=paint.CreateMaterialFrame(32,16,0,12,0);for i in 0..8{Assert(panes.Glass(i*2,0,2,2,1,1,1,1,0,0,0,0));}AssertEq(panes.Panes,8);Assert(!panes.Glass(16,0,2,2,1,1,1,1,0,0,0,0));Assert(!panes.Glass(0,0,4,4,3,1,1,1,0,0,0,0));AssertEq(panes.Count(),8);Assert(panes.PacketV3().Ok);
 }
+
+@Test
+fn ExplicitReducedTransparencySolidOnlyAndClip(){
+    var frame=paint.CreateMaterialFrame(32,16,0,32,0);Assert(frame.PushClip(4,2,8,8));Assert(frame.SolidRoundedRect(0,0,16,12,4,0x303030,255));Assert(frame.PopClip());const packet=frame.PacketV3();Assert(packet.Ok);Assert(packet.Commands>0);AssertEq(frame.Panes,0);AssertEq(frame.PanePixels,0);
+    for i in 0..packet.Commands{const at=32+i*96;AssertEq(packet.Data[at],1);AssertEq(binary.read_le(packet.Data,at+32,4),4);AssertEq(binary.read_le(packet.Data,at+36,4),2);AssertEq(binary.read_le(packet.Data,at+40,4),8);AssertEq(binary.read_le(packet.Data,at+44,4),8);}
+    var tiny=paint.CreateMaterialFrame(32,16,0,1,0);Assert(!tiny.SolidRoundedRect(0,0,16,12,4,0x303030,255));AssertEq(tiny.Count(),0);
+}
