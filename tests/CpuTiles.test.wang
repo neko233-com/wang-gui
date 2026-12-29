@@ -21,7 +21,7 @@ fn TiledImmutableTextureAndSeam(){
 @Test
 fn TileWorkBoundsAndFormatRefusal(){
     Assert(!paint.CreateCpuTiledSurface(4096,4096,128,4194304,33554432,9).Ok);Assert(!paint.CreateCpuTiledSurface(2560,1440,256,4194304,100,9).Ok);
-    var surface=paint.CreateCpuTiledSurface(130,4,128,512,8192,9);Assert(surface.Ok);const packet=Frame(0xff0000,false);AssertEq(surface.Prepare(packet.Data,0).Code,"TileWorkLimit");AssertEq(surface.ActiveRevision,0);var clear=paint.Create(130,4,0,1,0);const admitted=surface.Prepare(clear.Packet().Data,0);Assert(admitted.Ok);Assert(surface.CancelPrepared(1));var material=paint.CreateMaterialFrame(130,4,0,1,0);AssertEq(surface.Prepare(material.PacketV3().Data,0).Code,"InvalidPacket");Assert(surface.Close());
+    var surface=paint.CreateCpuTiledSurface(130,4,128,512,8192,9);Assert(surface.Ok);const packet=Frame(0xff0000,false);AssertEq(surface.Prepare(packet.Data,0).Code,"TileWorkLimit");AssertEq(surface.ActiveRevision,0);var clear=paint.Create(130,4,0,1,0);const admitted=surface.Prepare(clear.Packet().Data,0);Assert(admitted.Ok);Assert(surface.CancelPrepared(1));var material=paint.CreateMaterialFrame(130,4,0,1,0);const solid=surface.Prepare(material.PacketV3().Data,0);Assert(solid.Ok&&!surface.Tile(0,solid.Revision).HasMaterial);Assert(surface.CancelPrepared(solid.Revision));Assert(surface.Close());
 }
 @Test
 fn BoundedTileCacheAndScratchReuse(){

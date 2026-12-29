@@ -324,10 +324,15 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   only libSystem; identity/blur/refract/overlap and prior preservation,
   actual explicit solid reduced transparency, VM/native3/3. No GPU v3
   parity claim.
-- [ ] CPU v3 tiled immutable backdrop halo, exact seam and dependency/dirty
-  rendering across tiles, bounded extra scratch or explicit app-chosen
-  solid reduced-transparency. Windows/Linux actual CPU and visible host
-  separate; no renderer switching or throughput assumption.
+- [x] Actual CPU v3 high-DPI tiled 17px immutable pre-first-pane halo,
+  exact dirty dependencies and seam, work/ref cap; outside-own-tile change
+  actually dirties affected neighbor and changes sampled pixels. Native
+  2560×1440 all60 tiles, four material tiles, all320 pane RGBA exact vs
+  independent translated80×80 CPU, halo336,400B/output262,144B, work4,045,428,
+  native84fd5de9 only libSystem, aggregate8a910357…, one sparse pass15.358ms
+  incl comparison/hash, no sustained/complex scene FPS claim. VM/native2/2,
+  adjacent tile4/4 + material native3/3, reduced solid zero halo. Windows/
+  Linux actual CPU and visible host, GPU v3 comparison separate.
 - [ ] Crisp performant self-drawn text: high-DPI fractional positioning,
   deterministic hinted tiny glyph grayscale, bounded font/glyph/scale cache
   and incremental texture atlas/batched glyph quads; correct fallback,

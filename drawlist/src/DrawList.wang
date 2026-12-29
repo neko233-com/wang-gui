@@ -409,18 +409,17 @@ fn CpuNearest(n:float64,extent:int32)->int32{const scaled=CpuClamp(n,0.0,65536.0
 fn CpuPremultChannel(tex:CpuTextureEntry,a:int32,b:int32,c:int32,d:int32,channel:int32,w0:float64,w1:float64,w2:float64,w3:float64)->float64{return (tex.Data[a+channel] as float64)*(tex.Data[a+3] as float64)*w0+(tex.Data[b+channel] as float64)*(tex.Data[b+3] as float64)*w1+(tex.Data[c+channel] as float64)*(tex.Data[c+3] as float64)*w2+(tex.Data[d+channel] as float64)*(tex.Data[d+3] as float64)*w3;}
 // Opaque immutable base at the first material boundary, globally anchored so
 // the same kernel can later consume a bounded tile/halo snapshot.
-class CpuBackdropView { Data:bytes;Width:int64;Height:int64;OriginX:int64;OriginY:int64;FullWidth:int64;FullHeight:int64; }
 fn CpuMaterialBounds(c:PaintCommand)->PaintRect{return Intersect(Rect(c.AX,c.AY,c.BX-c.AX,c.BY-c.AY),Rect(c.ClipX,c.ClipY,c.ClipW,c.ClipH));}
 fn CpuMax(a:float64,b:float64)->float64{if(a>b){return a;}return b;}
 fn CpuMin(a:float64,b:float64)->float64{if(a<b){return a;}return b;}
-fn SnapshotSample(view:CpuBackdropView,x:float64,y:float64,channel:int32)->float64{
-    const fx=CpuClamp(x-0.5,0.0,(view.FullWidth-1) as float64);const fy=CpuClamp(y-0.5,0.0,(view.FullHeight-1) as float64);const lx=Math.Floor(fx);const ly=Math.Floor(fy);const dx=fx-lx;const dy=fy-ly;
-    const x0=(lx as int64)-view.OriginX;const y0=(ly as int64)-view.OriginY;const x1=Math.Imin(view.FullWidth-1,(lx as int64)+1)-view.OriginX;const y1=Math.Imin(view.FullHeight-1,(ly as int64)+1)-view.OriginY;
-    const p0=((y0*view.Width+x0)*4) as int32;const p1=((y0*view.Width+x1)*4) as int32;const p2=((y1*view.Width+x0)*4) as int32;const p3=((y1*view.Width+x1)*4) as int32;
-    return (view.Data[p0+channel] as float64)*(1.0-dx)*(1.0-dy)+(view.Data[p1+channel] as float64)*dx*(1.0-dy)+(view.Data[p2+channel] as float64)*(1.0-dx)*dy+(view.Data[p3+channel] as float64)*dx*dy;
+fn SnapshotSample(data:bytes,width:int64,originX:int64,originY:int64,fullWidth:int64,fullHeight:int64,x:float64,y:float64,channel:int32)->float64{
+    const fx=CpuClamp(x-0.5,0.0,(fullWidth-1) as float64);const fy=CpuClamp(y-0.5,0.0,(fullHeight-1) as float64);const lx=Math.Floor(fx);const ly=Math.Floor(fy);const dx=fx-lx;const dy=fy-ly;
+    const x0=(lx as int64)-originX;const y0=(ly as int64)-originY;const x1=Math.Imin(fullWidth-1,(lx as int64)+1)-originX;const y1=Math.Imin(fullHeight-1,(ly as int64)+1)-originY;
+    const p0=((y0*width+x0)*4) as int32;const p1=((y0*width+x1)*4) as int32;const p2=((y1*width+x0)*4) as int32;const p3=((y1*width+x1)*4) as int32;
+    return (data[p0+channel] as float64)*(1.0-dx)*(1.0-dy)+(data[p1+channel] as float64)*dx*(1.0-dy)+(data[p2+channel] as float64)*(1.0-dx)*dy+(data[p3+channel] as float64)*dx*dy;
 }
-fn MaterialChannel(view:CpuBackdropView,x:float64,y:float64,spacing:float64,channel:int32)->float64{
-    if(spacing==0.0){return SnapshotSample(view,x,y,channel);}var sum:float64=0.0;for j in 0..3{for i in 0..3{var weight:float64=1.0;if(i==1){weight*=2.0;}if(j==1){weight*=2.0;}sum+=SnapshotSample(view,x+((i as float64)-1.0)*spacing,y+((j as float64)-1.0)*spacing,channel)*weight;}}return sum/16.0;
+fn MaterialChannel(data:bytes,width:int64,originX:int64,originY:int64,fullWidth:int64,fullHeight:int64,x:float64,y:float64,spacing:float64,channel:int32)->float64{
+    if(spacing==0.0){return SnapshotSample(data,width,originX,originY,fullWidth,fullHeight,x,y,channel);}var sum:float64=0.0;for j in 0..3{for i in 0..3{var weight:float64=1.0;if(i==1){weight*=2.0;}if(j==1){weight*=2.0;}sum+=SnapshotSample(data,width,originX,originY,fullWidth,fullHeight,x+((i as float64)-1.0)*spacing,y+((j as float64)-1.0)*spacing,channel)*weight;}}return sum/16.0;
 }
 class CpuRasterBuffer {
     Data:bytes;Width:int64;OriginX:int64;OriginY:int64;
@@ -465,7 +464,7 @@ class CpuRasterBuffer {
             if(record.Sampler==0){self.NearestTexture(at,tex,u,v,r,g,b,c.Opacity);}else{self.LinearTexture(at,tex,u,v,r,g,b,c.Opacity);}
         }e0+=dx0;e1+=dx1;e2+=dx2;at+=4;}row0+=dy0;row1+=dy1;row2+=dy2;}
     }
-    fn PaintMaterial(raw:bytes,recordAt:int32,c:PaintCommand,bounds:PaintRect,view:CpuBackdropView){
+    fn PaintMaterial(raw:bytes,recordAt:int32,c:PaintCommand,bounds:PaintRect,snapshot:bytes,snapshotWidth:int64,snapshotX:int64,snapshotY:int64,fullWidth:int64,fullHeight:int64){
         const radius=binary.read_le(raw,recordAt+48,4) as float64;const blur=binary.read_le(raw,recordAt+52,4) as float64;const refraction=(binary.read_le(raw,recordAt+56,4) as float64)/256.0;const rimWidth=(binary.read_le(raw,recordAt+60,4) as float64)/256.0;const rimRGB=binary.read_le(raw,recordAt+64,4);const rimOpacity=(raw[recordAt+68] as float64)/255.0;
         const tint=(c.Opacity as float64)/255.0;const tr=((c.RGB/65536)%256) as float64;const tg=((c.RGB/256)%256) as float64;const tb=(c.RGB%256) as float64;const rr=((rimRGB/65536)%256) as float64;const rg=((rimRGB/256)%256) as float64;const rb=(rimRGB%256) as float64;
         const halfW=((c.BX-c.AX) as float64)*0.5;const halfH=((c.BY-c.AY) as float64)*0.5;const centerX=(c.AX as float64)+halfW;const centerY=(c.AY as float64)+halfH;
@@ -473,7 +472,7 @@ class CpuRasterBuffer {
             const px=(x as float64)+0.5;const py=(y as float64)+0.5;const localX=px-centerX;const localY=py-centerY;const qx=Math.Abs(localX)-halfW+radius;const qy=Math.Abs(localY)-halfH+radius;const mx=CpuMax(qx,0.0);const my=CpuMax(qy,0.0);const distance=Math.Sqrt(mx*mx+my*my)+CpuMin(CpuMax(qx,qy),0.0)-radius;
             if(distance<=0.0){const edge=CpuClamp(1.0+distance/6.0,0.0,1.0);var sx=px;var sy=py;const length=Math.Sqrt(localX*localX+localY*localY);if(refraction>0.0&&length>0.0){sx+=localX/length*refraction*edge;sy+=localY/length*refraction*edge;}
                 var rim:float64=0.0;if(rimWidth>0.0){const t=CpuClamp(-distance/rimWidth,0.0,1.0);const top=CpuClamp(0.6+0.4*(1.0-(localY+halfH)/(halfH*2.0)),0.0,1.0);rim=(1.0-t*t*(3.0-2.0*t))*top*rimOpacity;}
-                const r=MaterialChannel(view,sx,sy,blur,0)*(1.0-tint)+tr*tint;const g=MaterialChannel(view,sx,sy,blur,1)*(1.0-tint)+tg*tint;const b=MaterialChannel(view,sx,sy,blur,2)*(1.0-tint)+tb*tint;
+                const r=MaterialChannel(snapshot,snapshotWidth,snapshotX,snapshotY,fullWidth,fullHeight,sx,sy,blur,0)*(1.0-tint)+tr*tint;const g=MaterialChannel(snapshot,snapshotWidth,snapshotX,snapshotY,fullWidth,fullHeight,sx,sy,blur,1)*(1.0-tint)+tg*tint;const b=MaterialChannel(snapshot,snapshotWidth,snapshotX,snapshotY,fullWidth,fullHeight,sx,sy,blur,2)*(1.0-tint)+tb*tint;
                 self.Data[at]=Math.Floor(CpuClamp(r*(1.0-rim)+rr*rim,0.0,255.0)+0.5) as int32;self.Data[at+1]=Math.Floor(CpuClamp(g*(1.0-rim)+rg*rim,0.0,255.0)+0.5) as int32;self.Data[at+2]=Math.Floor(CpuClamp(b*(1.0-rim)+rb*rim,0.0,255.0)+0.5) as int32;
             }at+=4;
         }}
@@ -513,7 +512,7 @@ fn RenderCpuTextureMaterial(raw:bytes,width:int64,height:int64,maxWorkPixels:int
         if(record.Base.Kind==4){index=-2;bounds=CpuMaterialBounds(record.Base);factor=36;if(!needsSnapshot){if(width*height>maxWorkPixels-work){return CpuError("WorkLimit");}work+=width*height;needsSnapshot=true;}}
         const area=bounds.Width*bounds.Height*factor;if(area>maxWorkPixels-work){return CpuError("WorkLimit");}work+=area;records.Push(record);boxes.Push(bounds);indices.Push(index);
     }
-    const raster=new CpuRasterBuffer{Data:Bytes.New(0),Width:width,OriginX:0,OriginY:0};raster.ResetTile(width,height,0,0,info.ClearRGB);const backdrop=new CpuBackdropView{Data:Bytes.New(0),Width:width,Height:height,OriginX:0,OriginY:0,FullWidth:width,FullHeight:height};for i in 0..records.Len(){const record=records[i];if(indices[i]==-2){if(backdrop.Data.Len()==0){backdrop.Data=raster.Data.Slice(0,raster.Data.Len());}raster.PaintMaterial(raw,32+i*96,record.Base,boxes[i],backdrop);}else if(indices[i]<0){raster.Paint(record.Base,boxes[i]);}else{raster.PaintTexture(record,boxes[i],textures[indices[i]]);}}
+    const raster=new CpuRasterBuffer{Data:Bytes.New(0),Width:width,OriginX:0,OriginY:0};raster.ResetTile(width,height,0,0,info.ClearRGB);var backdrop=Bytes.New(0);for i in 0..records.Len(){const record=records[i];if(indices[i]==-2){if(backdrop.Len()==0){backdrop=raster.Data.Slice(0,raster.Data.Len());}raster.PaintMaterial(raw,32+i*96,record.Base,boxes[i],backdrop,width,0,0,width,height);}else if(indices[i]<0){raster.Paint(record.Base,boxes[i]);}else{raster.PaintTexture(record,boxes[i],textures[indices[i]]);}}
     return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
 }
 pub class CpuSurface {
@@ -563,30 +562,30 @@ pub fn CreateCpuTextureSurface(width:int64,height:int64,maxWorkPixels:int64,owne
 
 // Bounded high-DPI tiled CPU target. Whole logical backing extent may exceed
 // v1/v2 single-readback cap; no whole-window pixel buffer is allocated.
-class CpuTileWork { Index:int32;Rect:PaintRect;Records:List<int32>;Work:int64;Digest:string;Dirty:bool;Rendered:bool; }
-class CpuTilePlan { Ok:bool;Code:string;Revision:int64;Version:int32;Stride:int32;ClearRGB:int64;Raw:bytes;Records:List<TextureRecord>;Bounds:List<PaintRect>;Tiles:List<CpuTileWork>;TotalWork:int64;DirtyCount:int32; }
+class CpuTileWork { Index:int32;Rect:PaintRect;Records:List<int32>;Work:int64;Digest:string;Dirty:bool;Rendered:bool;HasMaterial:bool;Halo:PaintRect;HaloRecords:List<int32>;HaloWork:int64; }
+class CpuTilePlan { Ok:bool;Code:string;Revision:int64;Version:int32;Stride:int32;ClearRGB:int64;Raw:bytes;Records:List<TextureRecord>;Bounds:List<PaintRect>;Tiles:List<CpuTileWork>;TotalWork:int64;DirtyCount:int32;FullWidth:int64;FullHeight:int64;FirstMaterial:int32; }
 pub class CpuTilePlanReceipt { Ok:bool;Code:string;Revision:int64;Tiles:int32;Dirty:int32;TotalWork:int64; }
-pub class CpuTileReceipt { Ok:bool;Code:string;Revision:int64;Index:int32;X:int64;Y:int64;Width:int64;Height:int64;Digest:string;Dirty:bool;Work:int64; }
+pub class CpuTileReceipt { Ok:bool;Code:string;Revision:int64;Index:int32;X:int64;Y:int64;Width:int64;Height:int64;Digest:string;Dirty:bool;Work:int64;HasMaterial:bool;HaloWidth:int64;HaloHeight:int64;HaloWork:int64; }
 pub class CpuTilePixels { Ok:bool;Code:string;Revision:int64;Index:int32;Digest:string;Data:bytes;Work:int64;CacheHit:bool; }
 class CpuTileCacheEntry { Revision:int64;Index:int32;Digest:string;Data:bytes;LastUse:int64;Work:int64; }
-pub class CpuTileCacheStats { Entries:int32;Bytes:int64;Hits:int64;Misses:int64;Evictions:int64;ScratchBytes:int32; }
+pub class CpuTileCacheStats { Entries:int32;Bytes:int64;Hits:int64;Misses:int64;Evictions:int64;ScratchBytes:int32;BackdropScratchBytes:int32; }
 fn EmptyTileCacheEntry()->CpuTileCacheEntry{return new CpuTileCacheEntry{Revision:0,Index:-1,Digest:"",Data:Bytes.New(0),LastUse:0,Work:0};}
-fn BadTilePlan(code:string)->CpuTilePlan{return new CpuTilePlan{Ok:false,Code:code,Revision:0,Version:0,Stride:0,ClearRGB:0,Raw:Bytes.New(0),Records:List.New(),Bounds:List.New(),Tiles:List.New(),TotalWork:0,DirtyCount:0};}
-fn BadTileReceipt(code:string)->CpuTileReceipt{return new CpuTileReceipt{Ok:false,Code:code,Revision:0,Index:-1,X:0,Y:0,Width:0,Height:0,Digest:"",Dirty:false,Work:0};}
+fn BadTilePlan(code:string)->CpuTilePlan{return new CpuTilePlan{Ok:false,Code:code,Revision:0,Version:0,Stride:0,ClearRGB:0,Raw:Bytes.New(0),Records:List.New(),Bounds:List.New(),Tiles:List.New(),TotalWork:0,DirtyCount:0,FullWidth:0,FullHeight:0,FirstMaterial:-1};}
+fn BadTileReceipt(code:string)->CpuTileReceipt{return new CpuTileReceipt{Ok:false,Code:code,Revision:0,Index:-1,X:0,Y:0,Width:0,Height:0,Digest:"",Dirty:false,Work:0,HasMaterial:false,HaloWidth:0,HaloHeight:0,HaloWork:0};}
 fn BadTilePixels(code:string)->CpuTilePixels{return new CpuTilePixels{Ok:false,Code:code,Revision:0,Index:-1,Digest:"",Data:Bytes.New(0),Work:0,CacheHit:false};}
 fn TilePlanReceipt(plan:CpuTilePlan)->CpuTilePlanReceipt{return new CpuTilePlanReceipt{Ok:plan.Ok,Code:plan.Code,Revision:plan.Revision,Tiles:plan.Tiles.Len(),Dirty:plan.DirtyCount,TotalWork:plan.TotalWork};}
 fn SameTile(old:CpuTilePlan,tile:CpuTileWork,raw:bytes,version:int32,clear:int64,stride:int32)->bool{
     if(!old.Ok||old.Version!=version||old.ClearRGB!=clear||old.Stride!=stride||tile.Index>=old.Tiles.Len()){return false;}const before=old.Tiles[tile.Index];
-    if(before.Digest!=tile.Digest||before.Records.Len()!=tile.Records.Len()||before.Rect.X!=tile.Rect.X||before.Rect.Y!=tile.Rect.Y||before.Rect.Width!=tile.Rect.Width||before.Rect.Height!=tile.Rect.Height){return false;}
+    if(before.Digest!=tile.Digest||before.Records.Len()!=tile.Records.Len()||before.Rect.X!=tile.Rect.X||before.Rect.Y!=tile.Rect.Y||before.Rect.Width!=tile.Rect.Width||before.Rect.Height!=tile.Rect.Height||before.HasMaterial!=tile.HasMaterial||before.Halo.X!=tile.Halo.X||before.Halo.Y!=tile.Halo.Y||before.Halo.Width!=tile.Halo.Width||before.Halo.Height!=tile.Halo.Height||before.HaloRecords.Len()!=tile.HaloRecords.Len()){return false;}
     // Hash is a fast filter, not an authority: exact ordered relevant bytes.
-    for i in 0..tile.Records.Len(){const at=32+tile.Records[i]*stride;const prior=32+before.Records[i]*stride;for j in 0..stride{if(raw[at+j]!=old.Raw[prior+j]){return false;}}}return true;
+    for i in 0..tile.Records.Len(){const at=32+tile.Records[i]*stride;const prior=32+before.Records[i]*stride;for j in 0..stride{if(raw[at+j]!=old.Raw[prior+j]){return false;}}}for i in 0..tile.HaloRecords.Len(){const at=32+tile.HaloRecords[i]*stride;const prior=32+before.HaloRecords[i]*stride;for j in 0..stride{if(raw[at+j]!=old.Raw[prior+j]){return false;}}}return true;
 }
 fn PrepareTilePlan(raw:bytes,width:int64,height:int64,tileExtent:int64,tileWorkLimit:int64,frameWorkLimit:int64,revision:int64,textures:ReadOnlyList<CpuTextureEntry>,previous:CpuTilePlan)->CpuTilePlan{
-    if(raw.Len()<32||raw.Len()>393248){return BadTilePlan("InvalidPacket");}const version=binary.read_le(raw,4,2) as int32;var stride:int32=48;var info=InspectPacket(raw);if(version==2){stride=96;info=InspectPacketV2(raw);}if(!info.Ok){return BadTilePlan("InvalidPacket");}
+    if(raw.Len()<32||raw.Len()>393248){return BadTilePlan("InvalidPacket");}const version=binary.read_le(raw,4,2) as int32;var stride:int32=48;var info=InspectPacket(raw);if(version==2){stride=96;info=InspectPacketV2(raw);}if(version==3){stride=96;info=InspectPacketV3(raw);}if(!info.Ok){return BadTilePlan("InvalidPacket");}
     if(info.Width!=width||info.Height!=height){return BadTilePlan("DimensionMismatch");}if(width<1||height<1||width>4096||height>4096||(tileExtent!=128&&tileExtent!=256)||tileWorkLimit<1||tileWorkLimit>4194304||frameWorkLimit<1||frameWorkLimit>33554432){return BadTilePlan("InvalidTileBudget");}
     const columns=(width+tileExtent-1)/tileExtent;const rows=(height+tileExtent-1)/tileExtent;if(columns*rows>256){return BadTilePlan("TileCountLimit");}
-    const records:List<TextureRecord> = List.New();const bounds:List<PaintRect> = List.New();const hashes:List<string> = List.New();
-    for i in 0..info.Count{const at=32+i*stride;var record=PureTextureRecord(CpuCommand(raw,at));if(version==2){record=CpuTextureRecord(raw,at);}var box=CpuBounds(record.Base);
+    const records:List<TextureRecord> = List.New();const bounds:List<PaintRect> = List.New();const hashes:List<string> = List.New();var firstMaterial:int32=-1;
+    for i in 0..info.Count{const at=32+i*stride;var record=PureTextureRecord(CpuCommand(raw,at));if(version>=2){record=CpuTextureRecord(raw,at);}var box=CpuBounds(record.Base);if(record.Base.Kind==4){box=CpuMaterialBounds(record.Base);if(firstMaterial<0){firstMaterial=i;}}
         if(record.Base.Kind==3){const found=CpuTextureIndex(textures,record.Handle);if(found<0){return BadTilePlan("InvalidTextureHandle");}const tex=textures[found];if(tex.Width<1||tex.Height<1||tex.Width>4096||tex.Height>4096||(tex.Width as int64)*(tex.Height as int64)>2097152||tex.Data.Len() as int64!=(tex.Width as int64)*(tex.Height as int64)*4){return BadTilePlan("InvalidTexturePayload");}box=CpuTextureBounds(record.Base);}
         records.Push(record);bounds.Push(box);hashes.Push(Crypto.Sha256Hex(Crypto.HexEncode(raw.Slice(at,at+stride))));
     }
@@ -594,21 +593,33 @@ fn PrepareTilePlan(raw:bytes,width:int64,height:int64,tileExtent:int64,tileWorkL
     // Build bounded tile bins once, then visit only each clipped command's
     // actual intersecting tile range in record order. No records×all-tiles scan.
     for y in 0..rows{for x in 0..columns{const rx=x*tileExtent;const ry=y*tileExtent;const rect=Rect(rx,ry,Math.Imin(tileExtent,width-rx),Math.Imin(tileExtent,height-ry));const work=rect.Width*rect.Height;if(work>tileWorkLimit){return BadTilePlan("TileWorkLimit");}if(work>frameWorkLimit-total){return BadTilePlan("FrameWorkLimit");}total+=work;
-        tiles.Push(new CpuTileWork{Index:tiles.Len(),Rect:rect,Records:List.New(),Work:work,Digest:"",Dirty:true,Rendered:false});
+        tiles.Push(new CpuTileWork{Index:tiles.Len(),Rect:rect,Records:List.New(),Work:work,Digest:"",Dirty:true,Rendered:false,HasMaterial:false,Halo:Rect(0,0,0,0),HaloRecords:List.New(),HaloWork:0});
     }}
-    for j in 0..records.Len(){const box=bounds[j];if(box.Width==0||box.Height==0){continue;}const left=box.X/tileExtent;const top=box.Y/tileExtent;const right=(box.X+box.Width-1)/tileExtent;const bottom=(box.Y+box.Height-1)/tileExtent;var factor:int64=1;if(records[j].Base.Kind==3&&records[j].Sampler==1){factor=4;}
-        for y in top..bottom+1{for x in left..right+1{const index=(y*columns+x) as int32;const tile=tiles[index];const clip=Intersect(tile.Rect,box);if(clip.Width==0||clip.Height==0){continue;}references+=1;if(references>65536){return BadTilePlan("TileReferenceLimit");}const work=clip.Width*clip.Height*factor;if(work>tileWorkLimit-tile.Work){return BadTilePlan("TileWorkLimit");}if(work>frameWorkLimit-total){return BadTilePlan("FrameWorkLimit");}total+=work;tile.Work+=work;tile.Records.Push(j);}}
+    for j in 0..records.Len(){const box=bounds[j];if(box.Width==0||box.Height==0){continue;}const left=box.X/tileExtent;const top=box.Y/tileExtent;const right=(box.X+box.Width-1)/tileExtent;const bottom=(box.Y+box.Height-1)/tileExtent;var factor:int64=1;if(records[j].Base.Kind==3&&records[j].Sampler==1){factor=4;}if(records[j].Base.Kind==4){factor=36;}
+        for y in top..bottom+1{for x in left..right+1{const index=(y*columns+x) as int32;const tile=tiles[index];const clip=Intersect(tile.Rect,box);if(clip.Width==0||clip.Height==0){continue;}references+=1;if(references>65536){return BadTilePlan("TileReferenceLimit");}const work=clip.Width*clip.Height*factor;if(work>tileWorkLimit-tile.Work){return BadTilePlan("TileWorkLimit");}if(work>frameWorkLimit-total){return BadTilePlan("FrameWorkLimit");}total+=work;tile.Work+=work;tile.Records.Push(j);if(records[j].Base.Kind==4){tile.HasMaterial=true;}}}
     }
-    for i in 0..tiles.Len(){const tile=tiles[i];const rect=tile.Rect;const content:List<string> = List.New();content.Push("cpu-tile/1:"+ToString(version)+":"+ToString(width)+":"+ToString(height)+":"+ToString(rect.X)+":"+ToString(rect.Y)+":"+ToString(rect.Width)+":"+ToString(rect.Height)+":"+ToString(info.ClearRGB)+":");for j in 0..tile.Records.Len(){content.Push(hashes[tile.Records[j]]);}tile.Digest=Crypto.Sha256(content.Join(""));if(SameTile(previous,tile,raw,version,info.ClearRGB,stride)){tile.Dirty=false;}else{dirty+=1;}}
-    return new CpuTilePlan{Ok:true,Code:"",Revision:revision,Version:version,Stride:stride,ClearRGB:info.ClearRGB,Raw:raw.Slice(0,raw.Len()),Records:records,Bounds:bounds,Tiles:tiles,TotalWork:total,DirtyCount:dirty};
+    // Material tiles reconstruct the same pre-first-pane backdrop using
+    // global 17px halo: 12 blur + 4 radial offset + 1 bilinear neighbor.
+    // No full-window image. Charge halo clear and every intersecting base
+    // record before allocation, and include exact halo records in dirty proof.
+    if(firstMaterial>=0){
+        for i in 0..tiles.Len(){const tile=tiles[i];if(tile.HasMaterial){const rect=tile.Rect;const halo=Intersect(Rect(rect.X-17,rect.Y-17,rect.Width+34,rect.Height+34),Rect(0,0,width,height));const work=halo.Width*halo.Height;if(work>tileWorkLimit-tile.Work){return BadTilePlan("TileWorkLimit");}if(work>frameWorkLimit-total){return BadTilePlan("FrameWorkLimit");}tile.Halo=halo;tile.HaloWork=work;tile.Work+=work;total+=work;}}
+        for j in 0..firstMaterial{const box=bounds[j];if(box.Width==0||box.Height==0){continue;}const left=Math.Imax(0,box.X-17)/tileExtent;const top=Math.Imax(0,box.Y-17)/tileExtent;const right=Math.Imin(width-1,box.X+box.Width-1+17)/tileExtent;const bottom=Math.Imin(height-1,box.Y+box.Height-1+17)/tileExtent;var factor:int64=1;if(records[j].Base.Kind==3&&records[j].Sampler==1){factor=4;}
+            for y in top..bottom+1{for x in left..right+1{const tile=tiles[(y*columns+x) as int32];if(!tile.HasMaterial){continue;}const clipped=Intersect(tile.Halo,box);if(clipped.Width==0||clipped.Height==0){continue;}references+=1;if(references>65536){return BadTilePlan("TileReferenceLimit");}const work=clipped.Width*clipped.Height*factor;if(work>tileWorkLimit-tile.Work){return BadTilePlan("TileWorkLimit");}if(work>frameWorkLimit-total){return BadTilePlan("FrameWorkLimit");}tile.Work+=work;tile.HaloWork+=work;total+=work;tile.HaloRecords.Push(j);}}
+        }
+    }
+    for i in 0..tiles.Len(){const tile=tiles[i];const rect=tile.Rect;const content:List<string> = List.New();content.Push("cpu-tile/1:"+ToString(version)+":"+ToString(width)+":"+ToString(height)+":"+ToString(rect.X)+":"+ToString(rect.Y)+":"+ToString(rect.Width)+":"+ToString(rect.Height)+":"+ToString(info.ClearRGB)+":");for j in 0..tile.Records.Len(){content.Push(hashes[tile.Records[j]]);}if(tile.HasMaterial){content.Push(":halo:"+ToString(tile.Halo.X)+":"+ToString(tile.Halo.Y)+":"+ToString(tile.Halo.Width)+":"+ToString(tile.Halo.Height)+":");for j in 0..tile.HaloRecords.Len(){content.Push(hashes[tile.HaloRecords[j]]);}}tile.Digest=Crypto.Sha256(content.Join(""));if(SameTile(previous,tile,raw,version,info.ClearRGB,stride)){tile.Dirty=false;}else{dirty+=1;}}
+    return new CpuTilePlan{Ok:true,Code:"",Revision:revision,Version:version,Stride:stride,ClearRGB:info.ClearRGB,Raw:raw.Slice(0,raw.Len()),Records:records,Bounds:bounds,Tiles:tiles,TotalWork:total,DirtyCount:dirty,FullWidth:width,FullHeight:height,FirstMaterial:firstMaterial};
 }
 class CpuTileScratch {
-    Buffer:CpuRasterBuffer;
+    Buffer:CpuRasterBuffer;Backdrop:CpuRasterBuffer;
     fn Render(plan:CpuTilePlan,index:int32,textures:ReadOnlyList<CpuTextureEntry>)->CpuTilePixels{
     if(!plan.Ok||index<0||index>=plan.Tiles.Len()){return BadTilePixels("InvalidTile");}const tile=plan.Tiles[index];const rect=tile.Rect;if(rect.Width<1||rect.Height<1||rect.Width>256||rect.Height>256||tile.Work<rect.Width*rect.Height||tile.Work>4194304){return BadTilePixels("InvalidTile");}
     const textureIndices:List<int32> = List.New();for i in 0..tile.Records.Len(){const j=tile.Records[i];if(j<0||j>=plan.Records.Len()){return BadTilePixels("InvalidTile");}const record=plan.Records[j];var found:int32=-1;if(record.Base.Kind==3){found=CpuTextureIndex(textures,record.Handle);if(found<0){return BadTilePixels("InvalidTextureHandle");}}textureIndices.Push(found);}
+    const haloIndices:List<int32> = List.New();if(tile.HasMaterial){const halo=tile.Halo;if(halo.Width<1||halo.Height<1||halo.Width>290||halo.Height>290){return BadTilePixels("InvalidHalo");}for i in 0..tile.HaloRecords.Len(){const j=tile.HaloRecords[i];if(j<0||j>=plan.FirstMaterial){return BadTilePixels("InvalidHalo");}const r=plan.Records[j];var found:int32=-1;if(r.Base.Kind==3){found=CpuTextureIndex(textures,r.Handle);if(found<0){return BadTilePixels("InvalidTextureHandle");}}haloIndices.Push(found);}}
+    if(tile.HasMaterial){const halo=tile.Halo;self.Backdrop.ResetTile(halo.Width,halo.Height,halo.X,halo.Y,plan.ClearRGB);for i in 0..tile.HaloRecords.Len(){const j=tile.HaloRecords[i];const r=plan.Records[j];const clipped=Intersect(halo,plan.Bounds[j]);if(haloIndices[i]<0){self.Backdrop.Paint(r.Base,clipped);}else{self.Backdrop.PaintTexture(r,clipped,textures[haloIndices[i]]);}}}
     self.Buffer.ResetTile(rect.Width,rect.Height,rect.X,rect.Y,plan.ClearRGB);
-    for i in 0..tile.Records.Len(){const j=tile.Records[i];const record=plan.Records[j];const clipped=Intersect(rect,plan.Bounds[j]);if(textureIndices[i]<0){self.Buffer.Paint(record.Base,clipped);}else{self.Buffer.PaintTexture(record,clipped,textures[textureIndices[i]]);}}
+    for i in 0..tile.Records.Len(){const j=tile.Records[i];const record=plan.Records[j];const clipped=Intersect(rect,plan.Bounds[j]);if(record.Base.Kind==4){self.Buffer.PaintMaterial(plan.Raw,32+j*plan.Stride,record.Base,clipped,self.Backdrop.Data,tile.Halo.Width,tile.Halo.X,tile.Halo.Y,plan.FullWidth,plan.FullHeight);}else if(textureIndices[i]<0){self.Buffer.Paint(record.Base,clipped);}else{self.Buffer.PaintTexture(record,clipped,textures[textureIndices[i]]);}}
     return new CpuTilePixels{Ok:true,Code:"",Revision:plan.Revision,Index:index,Digest:tile.Digest,Data:self.Buffer.Data.Slice(0,(rect.Width*rect.Height*4) as int32),Work:tile.Work,CacheHit:false};
 }
 }
@@ -622,7 +633,7 @@ pub class CpuTiledSurface {
         if(!self.Ok||self.PendingIndex>=0||maxEntries<0||maxEntries>32||maxBytes<0||maxBytes>8388608||(maxEntries==0&&maxBytes!=0)||(maxEntries>0&&maxBytes<4)){return false;}
         self.Cache.Clear();self.CacheLimit=maxBytes;self.CacheEntryLimit=maxEntries;self.CacheBytes=0;self.CacheEntries=0;self.CacheClock=0;self.CacheHits=0;self.CacheMisses=0;self.CacheEvictions=0;return true;
     }
-    pub fn CacheStats()->CpuTileCacheStats{return new CpuTileCacheStats{Entries:self.CacheEntries,Bytes:self.CacheBytes,Hits:self.CacheHits,Misses:self.CacheMisses,Evictions:self.CacheEvictions,ScratchBytes:self.Scratch.Buffer.Data.Len()};}
+    pub fn CacheStats()->CpuTileCacheStats{return new CpuTileCacheStats{Entries:self.CacheEntries,Bytes:self.CacheBytes,Hits:self.CacheHits,Misses:self.CacheMisses,Evictions:self.CacheEvictions,ScratchBytes:self.Scratch.Buffer.Data.Len(),BackdropScratchBytes:self.Scratch.Backdrop.Data.Len()};}
     fn TouchCache(index:int32){const max:int64=9223372036854775807;if(self.CacheClock==max){for i in 0..self.Cache.Len(){self.Cache[i].LastUse=0;}self.CacheClock=0;}self.CacheClock+=1;self.Cache[index].LastUse=self.CacheClock;}
     fn FindCache(index:int32,revision:int64,digest:string)->int32{for i in 0..self.Cache.Len(){const entry=self.Cache[i];if(entry.Revision==revision&&entry.Index==index&&entry.Digest==digest&&entry.Data.Len()>0){return i;}}return -1;}
     fn DropCache(index:int32,evicted:bool){const bytes=self.Cache[index].Data.Len();if(bytes>0){self.CacheBytes-=bytes;self.CacheEntries-=1;self.Cache.Set(index,EmptyTileCacheEntry());if(evicted){const max:int64=9223372036854775807;if(self.CacheEvictions<max){self.CacheEvictions+=1;}}}}
@@ -639,7 +650,7 @@ pub class CpuTiledSurface {
         const plan=PrepareTilePlan(raw,self.Width,self.Height,self.TileExtent,self.TileWorkLimit,self.FrameWorkLimit,self.NextRevision,self.Resources.Textures,self.Plans[self.ActiveIndex]);const receipt=TilePlanReceipt(plan);if(plan.Ok){self.PendingIndex=1-self.ActiveIndex;self.Plans.Set(self.PendingIndex,plan);if(self.NextRevision==max){self.NextRevision=0;}else{self.NextRevision+=1;}}return receipt;
     }
     pub fn Tile(index:int32,revision:int64)->CpuTileReceipt{
-        if(!self.Ok||self.PendingIndex<0){return BadTileReceipt("InvalidTileOrRevision");}const plan=self.Plans[self.PendingIndex];if(plan.Revision!=revision||index<0||index>=plan.Tiles.Len()){return BadTileReceipt("InvalidTileOrRevision");}const tile=plan.Tiles[index];return new CpuTileReceipt{Ok:true,Code:"",Revision:revision,Index:index,X:tile.Rect.X,Y:tile.Rect.Y,Width:tile.Rect.Width,Height:tile.Rect.Height,Digest:tile.Digest,Dirty:tile.Dirty,Work:tile.Work};
+        if(!self.Ok||self.PendingIndex<0){return BadTileReceipt("InvalidTileOrRevision");}const plan=self.Plans[self.PendingIndex];if(plan.Revision!=revision||index<0||index>=plan.Tiles.Len()){return BadTileReceipt("InvalidTileOrRevision");}const tile=plan.Tiles[index];return new CpuTileReceipt{Ok:true,Code:"",Revision:revision,Index:index,X:tile.Rect.X,Y:tile.Rect.Y,Width:tile.Rect.Width,Height:tile.Rect.Height,Digest:tile.Digest,Dirty:tile.Dirty,Work:tile.Work,HasMaterial:tile.HasMaterial,HaloWidth:tile.Halo.Width,HaloHeight:tile.Halo.Height,HaloWork:tile.HaloWork};
     }
     pub fn Render(index:int32,revision:int64,expectedDigest:string)->CpuTilePixels{
         if(!self.Ok||self.PendingIndex<0){return BadTilePixels("InvalidTileOrRevision");}const plan=self.Plans[self.PendingIndex];if(plan.Revision!=revision||index<0||index>=plan.Tiles.Len()){return BadTilePixels("InvalidTileOrRevision");}const tile=plan.Tiles[index];if(tile.Digest!=expectedDigest){return BadTilePixels("StaleTile");}
@@ -655,10 +666,10 @@ pub class CpuTiledSurface {
         const old=self.ActiveIndex;self.ActiveIndex=self.PendingIndex;self.ActiveRevision=revision;self.PendingIndex=-1;self.Plans.Set(old,BadTilePlan("NoPendingFrame"));return true;
     }
     pub fn CancelPrepared(revision:int64)->bool{if(!self.Ok||self.PendingIndex<0||self.Plans[self.PendingIndex].Revision!=revision){return false;}for i in 0..self.Cache.Len(){if(self.Cache[i].Revision==revision){self.DropCache(i,false);}}self.Plans.Set(self.PendingIndex,BadTilePlan("NoPendingFrame"));self.PendingIndex=-1;return true;}
-    pub fn Close()->bool{if(!self.Ok){return false;}self.Resources.Close();self.Plans.Clear();self.Cache.Clear();self.CacheEntries=0;self.CacheBytes=0;self.Scratch.Buffer.Data=Bytes.New(0);self.PendingIndex=-1;self.Ok=false;self.Code="Closed";return true;}
+    pub fn Close()->bool{if(!self.Ok){return false;}self.Resources.Close();self.Plans.Clear();self.Cache.Clear();self.CacheEntries=0;self.CacheBytes=0;self.Scratch.Buffer.Data=Bytes.New(0);self.Scratch.Backdrop.Data=Bytes.New(0);self.PendingIndex=-1;self.Ok=false;self.Code="Closed";return true;}
 }
 pub fn CreateCpuTiledSurface(width:int64,height:int64,tileExtent:int64,tileWorkLimit:int64,frameWorkLimit:int64,ownerId:int64)->CpuTiledSurface{
     var valid=width>=1&&height>=1&&width<=4096&&height<=4096&&(tileExtent==128||tileExtent==256)&&tileWorkLimit>=1&&tileWorkLimit<=4194304&&frameWorkLimit>=width*height&&frameWorkLimit<=33554432&&ownerId>=1&&ownerId<=2147483647;
     if(valid){valid=((width+tileExtent-1)/tileExtent)*((height+tileExtent-1)/tileExtent)<=256;}var code="";if(!valid){code="InvalidTileBudget";}
-    return new CpuTiledSurface{Ok:valid,Code:code,Width:width,Height:height,TileExtent:tileExtent,TileWorkLimit:tileWorkLimit,FrameWorkLimit:frameWorkLimit,ActiveRevision:0,NextRevision:1,Resources:CreateCpuTextureSurface(1,1,1,ownerId),Plans:[BadTilePlan("NoActiveFrame"),BadTilePlan("NoPendingFrame")],ActiveIndex:0,PendingIndex:-1,Scratch:new CpuTileScratch{Buffer:new CpuRasterBuffer{Data:Bytes.New(0),Width:0,OriginX:0,OriginY:0}},Cache:List.New(),CacheLimit:0,CacheEntryLimit:0,CacheBytes:0,CacheEntries:0,CacheClock:0,CacheHits:0,CacheMisses:0,CacheEvictions:0};
+    return new CpuTiledSurface{Ok:valid,Code:code,Width:width,Height:height,TileExtent:tileExtent,TileWorkLimit:tileWorkLimit,FrameWorkLimit:frameWorkLimit,ActiveRevision:0,NextRevision:1,Resources:CreateCpuTextureSurface(1,1,1,ownerId),Plans:[BadTilePlan("NoActiveFrame"),BadTilePlan("NoPendingFrame")],ActiveIndex:0,PendingIndex:-1,Scratch:new CpuTileScratch{Buffer:new CpuRasterBuffer{Data:Bytes.New(0),Width:0,OriginX:0,OriginY:0},Backdrop:new CpuRasterBuffer{Data:Bytes.New(0),Width:0,OriginX:0,OriginY:0}},Cache:List.New(),CacheLimit:0,CacheEntryLimit:0,CacheBytes:0,CacheEntries:0,CacheClock:0,CacheHits:0,CacheMisses:0,CacheEvictions:0};
 }

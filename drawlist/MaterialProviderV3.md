@@ -93,3 +93,11 @@ rounded pixels, all opaque, actual identity and overlapping immutable base
 proof; no GPU dylib. This is distinct from earlier isolated Metal prototype
 and does not certify native typed GPU v3. Tiled halo and visible material
 performance separate; explicit reduced solid only when app chooses.
+
+
+Actual CPU tiled v3 now reconstructs each material tile's same immutable
+pre-first-pane base in 17px bounded halo, no full framebuffer. Exact dirty
+halo dependency and seam evidence in [CPU backend](CpuBackend.md#actual-high-dpi-tiled-wgdlv3-material-halo):
+2560×1440 60 native tiles, four material tiles, all320 pane pixels exact
+against translated independent small CPU frame; actual 336,400B halo
+scratch bound. This does not certify official typed GPU v3.

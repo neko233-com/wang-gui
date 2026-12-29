@@ -1,0 +1,4 @@
+import "../src/DrawList.wang" as paint;
+import "../../tests/CpuMaterialTiles.test.wang" as tests;
+@Version("1")
+fn main(){var tiled=paint.CreateCpuTiledSurface(140,8,128,262144,524288,51);const packet=tests.Frame(false);const plan=tiled.Prepare(packet.Data,0);Assert(plan.Ok&&plan.Tiles==2);const hashes:List<string> = List.New();for i in 0..2{const tile=tiled.Tile(i,plan.Revision);const px=tiled.Render(i,plan.Revision,tile.Digest);Assert(px.Ok);hashes.Push(Crypto.Sha256Hex(Crypto.HexEncode(px.Data)));}Assert(tiled.CommitPrepared(plan.Revision));const stats=tiled.CacheStats();Io.Println("CPU v3 tiled "+Crypto.Sha256(hashes.Join(""))+" work="+ToString(plan.TotalWork)+" scratch="+ToString(stats.ScratchBytes)+" halo="+ToString(stats.BackdropScratchBytes));Assert(tiled.Close());}

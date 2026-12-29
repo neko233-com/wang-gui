@@ -39,7 +39,7 @@ returns empty code only on complete success, otherwise old frame untouched;
 storage. Do not mutate backing fields directly or mix CPU frame storage with
 opaque native GPU handles. No frame on start, failed/stale close rejected.
 The exact v1 API remains unchanged; `SubmitV2` below accepts v2 separately.
-V3 single-buffer material below, tiled v3 pending; never silently flatten to solids.
+V3 single-buffer and tiled immutable material below; never silently flatten to solids.
 
 ## Actual proof
 
@@ -146,9 +146,8 @@ texture lifetime scoped VM/native3/3, existing v1/v2 VM4/4+3/3. Final
 nonreused canceled revision strengthening affected VM/native1/1; prior
 full native receipt is before that internal cursor guard, same pixel path.
 
-Next command-bin/cached tile optimization, render-only measurement, v3
-sampled immutable backdrop/halo or explicit reduced material, own text
-atlas/cache/custom font switching and high-DPI performance. Actual Windows/
+Command-bin/cache optimization and v3 immutable halo are now documented
+below. Own text atlas/custom font switching remain separate. Actual Windows/
 Linux native CPU and visible presentation remain unchecked, WARP is not
 this CPU renderer.
 
@@ -238,3 +237,45 @@ reduced solid exact v1; material/v2 adjacent VM3+3. CPU v3 now actual,
 official GPU v3 integration and CPU/GPU exact sample comparison remain open
 (the earlier isolated prototype uses a different gradient). No iOS fidelity
 or broad high-DPI material FPS claim. Next tiled immutable per-tile halo.
+
+
+## Actual high-DPI tiled WGDL/v3 material halo
+
+Tiled v3 uses the same exact kernel and global coordinates as single CPU.
+At first pane in canonical global record order, every material-affected tile
+reconstructs the already rendered base in its own bounded immutable halo,
+17px each edge (12px blur taps + ≤4px refraction + one bilinear neighbor),
+clipped to global backing extent. Maximum halo290×290×4 = 336,400B plus
+normal output scratch≤262,144B; no whole-window copy or glass-on-glass.
+The pre-first-pane base records are binned into halo intersections in exact
+record order. Work preflight charges local material36 conservative texel taps
+per clipped pixel, halo clear and all halo base draws; reference/tile/frame
+limits unchanged. After reconstructing halo, normal tile records replay with
+material sampling only immutable halo; clip retains original pane geometry.
+Dirty fingerprint includes exact ordered halo dependencies (hash filter +
+exact bytes), so source change outside neighboring tile but inside sampled
+halo triggers repaint. Existing cache/texture lifetime/revision constraints
+unchanged. `Tile` reports HasMaterial, HaloWidth/Height and HaloWork;
+`CacheStats.BackdropScratchBytes` actual reusable storage, released on close.
+Explicit solid reduced transparency has no halo or sampled record; oversized
+material work rejects, no automatic quality switch.
+
+Actual stock0 focused seam/halo VM/native2/2; adjacent pure tile VM/native4/4
+and single material native3/3. Standalone small tile digest
+`9c3644bd05d5e4d396feb3ab0d14b9686006436b89749c5de4ce405c3c37c9b9`
+(work10782), single v3 exact e70d96b7… reconfirmed after shared helper.
+Small 140×8 v3 across tile seam exact full
+CPU frame bytes; change at x136 (outside tile0 x0..127) dirties tile0 and
+actually changes its sampled pixels; exact unchanged next dirty0, reduced
+solid zero halo and invalid work leaves active plan. Actual Mac 2560×1440
+all60 sequential native tiles, 3,686,400 pixels, one sparse pane crosses four
+interior tiles with max refraction/blur/rim. All320 pane pixel RGBA values
+exact to independent translated 80×80 single CPU reference across seams.
+Actual maximum halo336,400B/output262,144B, work4,045,428, aggregate four
+material tile RGBA digest `8a910357384781ef0b42a6d15af98ddbc7ccc80b395f03e003c04ec11b0ac09b`,
+native `84fd5de98234b02b0853e282a179965c904d110879201e413ba863466ad9afea`,
+strict4 modules/230 funcs/36 structs ownership0, only libSystem. One sparse
+native pass 15.358ms incl four validation hashes/reference comparison; not
+complex/full-window multi-pane or visible FPS claim. No full backing image
+or GPU dependency, no iOS fidelity claim. Official GPU v3 sample comparison
+and actual native CPU window presentation still separate.
