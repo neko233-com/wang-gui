@@ -1,0 +1,8 @@
+import "../src/SurfaceV1.wang" as s;
+@Version("1")
+@Test
+fn CheckedV1HandleAndWireAvailability(){
+    const packet=Bytes.New(32);packet[0]=87;packet[1]=71;packet[2]=68;packet[3]=76;packet[4]=1;packet[6]=32;packet[8]=4;packet[12]=4;packet[20]=3;packet[21]=2;packet[22]=1;AssertEq(s.WireVersion(packet),1);const result=s.OpenOffscreen(4,4,1);
+    if(Result.IsOk(result)){const handle=Result.UnwrapOr(result,0 as int64);Assert(handle>0);Assert(Result.UnwrapOr(s.Submit(handle,packet),false));const raw=Result.UnwrapOr(s.Readback(handle,64),Bytes.New(0));AssertEq(raw.Len(),64);AssertEq(raw[0],1);AssertEq(raw[1],2);AssertEq(raw[2],3);AssertEq(raw[3],255);Assert(Result.UnwrapOr(s.Close(handle),false));Assert(!Result.IsOk(s.Close(handle)));}else{AssertEq(Result.ErrorOr(result,""),"Unsupported");}
+    packet[4]=2;AssertEq(s.WireVersion(packet),2);packet[0]=0;AssertEq(s.WireVersion(packet),0);
+}

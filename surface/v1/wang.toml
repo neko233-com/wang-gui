@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-surface-v1"
+version = "0.1.0"
+entry = "src/SurfaceV1.wang"
+description = "Checked stock0 Metal/D3D12/WARP v1-only typed surface facade"

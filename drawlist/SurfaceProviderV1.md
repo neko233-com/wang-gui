@@ -1,10 +1,11 @@
 # Typed stock0 GPU surface provider contract (initial offscreen profile)
 
-The following is an accepted **protocol and independent pure admission**,
-not an available GPU provider. No raw Ptr allowlisting or implicit CWANG=1.
+The following is the accepted **protocol and independent pure admission**.
+Actual typed Apple v1/v2 and scoped Windows v1 now have separate receipts. No raw Ptr allowlisting or implicit CWANG=1.
 Compiler-owned bundled provider uses only native GPU/OS surface services;
 Wang owns layout, widgets, semantics, text, paint commands. No native
-widgets/system theme, software renderer, browser or external installed toolkit.
+widgets/system theme, silent software renderer, browser or external installed toolkit.
+Explicit Windows WARP and separate pure stock0 CPU fallback are independent choices.
 
 ## ABI intent (reserved IDs are not assigned here)
 
@@ -16,7 +17,7 @@ widgets/system theme, software renderer, browser or external installed toolkit.
   `Result<bytes,string>`: exact top-left row-major, tightly packed RGBA8.
 - `Sys.GuiSurfaceClose(handle:int64)` returns `Result<bool,string>`.
 
-Explicit mode 0=offscreen only. Backend 1=Metal, 2=DX12, 3=OpenGL;
+Explicit mode 0=offscreen only. Backend 1=Metal, 2=D3D12 hardware, 3=reserved OpenGL, 4=explicit D3D12 WARP;
 unsupported backend/OS/mode is recoverable error (never auto switch). No
 visible window/event loop, resize or physical input in this first profile.
 Dimensions 1…4096 each, pixel product ≤2,097,152, exact RGBA bytes ≤8 MiB;
@@ -81,4 +82,17 @@ independent acceptance requirements.
 Pure admission actual verification: VM and Apple stock0 native 2/2 each
 (`f53016a392856729590194a02263f88c58ca3fbe30e0b8d2163335134beb3e18`),
 existing affected canonical DrawList VM5/5. Synthetic readback bytes prove
-shape/bounds only; no actual provider/render gate yet.
+shape/bounds only. Later actual native provider/consumer receipts below.
+
+
+Current pure `BackendSupportsFrame` + `ChooseBackendForFrame` maps stock0
+implemented frame versions (Metal1 v1/v2; hardware2/WARP4 v1; CPU5 v1/v2/v3;
+OpenGL3 reserved) independently of actual app-observed availability. Fixed
+unsupported version refuses even when CPU allowed, Auto may explicitly route
+compatible backend and observable reason `AutoCpuFrameCompatibility` etc;
+never reinterpret v2/v3 as v1 or fake GPU. Explicit reduced material is a
+separate app policy, not fallback. Windows current scoped v1 uses independent
+[surface/v1](../surface/v1/README.md) canonical four checked calls, actual
+HW/WARP combined probe crosslink (not physical execution), Apple parent
+composes child for actual v2. Current class/helper export closure pending on
+scoped Windows native provider. CPU renderer independent.

@@ -1,0 +1,20 @@
+// Canonical four native surface operations. Texture-capable parent facade
+// imports exactly this source; Windows v1 consumers import this subpackage
+// alone, never compile an unsupported texture capability.
+pub fn OpenHandle(width:int32,height:int32,backend:int32)->Result<int64,string>{return Sys.GuiSurfaceOpen(width,height,backend,0);}
+pub fn SubmitHandle(handle:int64,packet:bytes)->Result<bool,string>{return Sys.GuiSubmitFrame(handle,packet);}
+pub fn ReadbackHandle(handle:int64,maxBytes:int64)->Result<bytes,string>{return Sys.GuiReadback(handle,maxBytes);}
+pub fn CloseHandle(handle:int64)->Result<bool,string>{return Sys.GuiSurfaceClose(handle);}
+pub fn WireVersion(packet:bytes)->int32{
+    if(packet.Len()<32||packet[0]!=87||packet[1]!=71||packet[2]!=68||packet[3]!=76){return 0;}return packet[4]+packet[5]*256;
+}
+// Scoped Windows stock v1 runtime exports typed handle/Result, not general
+// class allocation/access. Keep v1 facade scalar and parent Apple class
+// convenience composed above it. The provider owns generation and lifetime.
+pub fn OpenOffscreen(width:int32,height:int32,backend:int32)->Result<int64,string>{return OpenHandle(width,height,backend);}
+// Native v1 provider independently rejects malformed/version-mismatched
+// packets before mutation (no fallback). Capability chooser is pure caller
+// policy; avoid constructing a second Result in this scoped Windows asset.
+pub fn Submit(handle:int64,packet:bytes)->Result<bool,string>{return SubmitHandle(handle,packet);}
+pub fn Readback(handle:int64,maxBytes:int64)->Result<bytes,string>{return ReadbackHandle(handle,maxBytes);}
+pub fn Close(handle:int64)->Result<bool,string>{return CloseHandle(handle);}

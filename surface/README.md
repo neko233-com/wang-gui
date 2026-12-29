@@ -9,7 +9,10 @@ surface = { git_package = { origin = "https://github.com/neko233-com/wang-gui", 
 
 `OpenOffscreen(width:int32,height:int32,backend:int32)` returns
 `SurfaceSession` with `Ok`, `Code` and explicit owned handle. Backend1
-Metal; other modes/backends explicit unsupported in current compiler.
+Metal on Apple. For scoped stock Windows v1 hardware2 or explicit WARP4,
+use independently typed nested [surface/v1](v1/README.md), because current
+Windows provider does not admit the root texture capability. The parent
+composes the exact four checked child calls; texture v2 only Apple.
 `Submit(session,packet:bytes)->Result<bool,string>`,
 `Readback(session,maxBytes:int64)->Result<bytes,string>`,
 `Close(session)->Result<bool,string>` use only checked compiler
@@ -18,7 +21,7 @@ or substitute renderer. Close retires local session handle only after
 provider success. Always explicitly close on all application exits; don't
 copy/forge handles or treat the pure drawlist shape as GPU trust. Current
 first provider Mac arm64 Metal AOT stock0, VM/WBC explicit Unsupported;
-other target builds fail closed. See actual compiler-owned [provider
+other target builds of this texture-capable parent fail closed. See actual compiler-owned [provider
 receipt](https://github.com/neko233-com/wang-mig/blob/cee7e757488e254e74eba83eadd17db6b3847001/docs/gui-stock-surface.md).
 
 `drawlist` and `font` remain separate pure same-repo modules (hostless

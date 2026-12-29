@@ -287,10 +287,18 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   optional system picker lease. No native widgets, global event injection
   or implicit focus; Agent logical control separate. Visible legacy raw Ptr
   editor remains migration evidence only. Integrate WGIE and typed textures.
-- [ ] Actual stock0 Windows D3D12 hardware native provider, then explicit
-  WARP OS software adapter proof on a real or controlled nonhardware path;
-  actual canonical RGBA readback and retained texture/resource lifecycle.
-  Historical hosted D3D12 is not stock0 or WARP evidence.
+- [x] Scoped stock0 Windows D3D12 hardware2/WARP4 v1 provider crosslink
+  Wang500e4b59. Canonical nested `surface/v1` four checked calls, texture-
+  capable Apple parent composes same source. Actual 57034B combined HW/WARP
+  v1 facade PE5a98e92a (crosslink only), source strict2mod/11fn/0struct,
+  current class/cancel/Result helpers refused not bypassed; texture-capable
+  root unsupported Win. Explicit `ChooseBackendForFrame` version policy
+  no silent downgrade, fixed reject, allowed AutoCPU/WARP and reason.
+  Apple actual Metal v2 regression f1e7ce8b, v1 VM/native1/1, pure3/3.
+- [ ] Actual typed Wang Windows D3D12 hardware2 and WARP4 physical runtime
+  (separate current core maintainer OS pixels verified), complete class/
+  loop/Result helper closure and texture v2/native window/presentation.
+  No physical typed/runtime claim from crosslinked PE.
 - [x] Independent portable CPU-only WGDL/v1 paint and explicit backend
   policy: stock0 actual Mac pure native links only libSystem (no GPU),
   VM/native4/4, existing v1 VM5/5, 8×8 CPU and real Metal all256 bytes match
