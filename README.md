@@ -405,7 +405,7 @@ The independent pure [drawlist subpackage](drawlist/README.md) provides WGDL/v1,
 
 [Own pinned font](font/README.md): independently installable stock0 Wang sfnt/cmap/hmtx/loca/glyf simple outline reader, bounded scalar-line layout/optional pinned GPOS xAdvance kerning and deterministic integer alpha masks from existing OFL NotoSansSC, verified held ≤256KiB windows, exact Latin/CJK VM/native tests without system font. Full shaping/composites and actual GPU atlas/render remain separate.
 
-[Official custom font engine](font-engine/README.md): independent stock0 typed Apple arm64 font-only package, authorized held TTF custom faces, shaped-run/glyph masks, bounded exact device phase/hint caches and explicit fallback. Actual original Sans/Serif and invalid-candidate old-face proof; renderer atlas/frame switch and mixed/other platform remain separate.
+[Official custom font engine](font-engine/README.md): independent stock0 typed Apple arm64 font package (font-only and exact offscreen Metal+Font), authorized held TTF custom faces, shaped-run/glyph masks, bounded exact device phase/hint caches and explicit fallback. Actual original Sans/Serif and invalid-candidate old-face proof; actual both licensed faces -> hinted masks -> pixel-exact offscreen Metal frame switch; full onscreen GUI, VM font provider, other platforms and context-aware fallback remain separate.
 
 Small owned font alpha masks can record deterministic shared WGDL nonoverlap alpha spans via AlphaMask/paint_own_glyph. Actual pinned Latin/CJK stock0 VM/native same byte packet; small/debug only, typed atlas/GPU provider separate.
 

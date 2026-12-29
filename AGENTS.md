@@ -87,4 +87,4 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
   no caller hash authority or global capture. Pure reference cursor is not
   actual OS copy/present; native independently validates and owns backing.
 
-- `font-engine/` 是独立纯 Wang typed optional stock0 字体 wrapper，Apple arm64 font-only 实际已证实；授权 held bytes + 独立 SHA/face、自有 shaped-run/glyph cache 和显式 whole-run fallback。详见 font-engine/AGENTS.md；Metal+font、Windows/Linux、frame/atlas 真正切换仍独立验收。
+- `font-engine/` 是独立纯 Wang typed optional stock0 字体 wrapper，Apple arm64 font-only 和精确 offscreen Metal+Font typed AOT 实际已证实；授权 held bytes + 独立 SHA/face、自有 shaped-run/glyph cache 和显式 whole-run fallback。两款真实自定义字体 hint mask 逐像素渲染、旧帧保护/切换已验证；完整 onscreen GUI、真实 VM/WBC 字体、Windows/Linux、自动上下文 fallback 仍独立验收。详见 font-engine/AGENTS.md 和 README。

@@ -11,8 +11,9 @@ Pin the exact reviewed child commit. Requires the actual [Wang core stock0
 font-only provider](https://github.com/neko233-com/wang-mig/blob/39880b125e12553bc15225dfc279e18118bbf984/docs/font-stock-provider.md)
 (physical Apple arm64 native verified, compiler66f643d9). No raw pointer,
 user C archive/tool, SDK, font discovery/download or silent system fallback.
-VM/WBC font provider Unsupported; mixed Metal+font/secure, Windows/Linux
-font provider and full renderer not admitted yet. The separate pure `font/`
+VM/WBC font provider Unsupported; exact Apple Metal+Font has subsequent
+actual typed AOT offscreen acceptance (below). Mixed font+secure, Windows/Linux
+font provider and full onscreen renderer not admitted yet. The separate pure `font/`
 package remains usable on its existing scope without this provider.
 
 - `OpenFont(path, expectedRawSha256, faceIndex)` uses checked authorized
@@ -97,3 +98,34 @@ Latin+combining run150µs; 50 warm copied shaped-run hits43µs aggregate
 (checksum64,800). Timer resolution/small workload, no extrapolation to
 frame FPS, atlas uploads/batch or process-wide RSS. For actual small glyph
 reference comparisons and engine provenance see [provider design](../font/ProviderDesign.md).
+
+## Exact explicit fallback and combining receipt
+
+`examples/ActualFallbackClusters.wang` strict ownership0 and actual stock0
+exit0, consolidated compiler `b0b70e536c15cfb93a9718e68f0fd65470ee0edc696f9b744ae5f0246e9d0c5e`,
+signed artifact `f4ad9f0c7cef4ceaf37b85c7fa303e7121c05b9ad8151b7f7eb44bc16cf663bc`,
+fresh HOME/empty PATH, original Serif/Sans pins above, 12px native-normal.
+
+| UTF-8 byte cluster | Serif primary glyph | Whole-run Sans fallback glyph | Advance Q6 |
+|---:|---:|---:|---:|
+| 0 | 28253 | 28243 | 768 |
+| 3 | 28273 | 28263 | 768 |
+| 6 | 0 (missing) | 30105 | 768 |
+| 10 | 21287 | 21264 | 768 |
+| 13 | 15403 | 15377 | 768 |
+
+For `骨骼𥫗网格`, explicit second font re-shapes the **whole** certified run
+(FaceChoice1, exact Sans digest); even nonmissing glyph IDs change. No
+automatic per-grapheme segmentation, system substitution or universal
+fallback claim. Caller-declared segmented layout is separate. Combining
+`Áö` actual Sans gives glyph126/cluster0/advance448Q6 and
+glyph179/cluster3/advance512Q6, zero offsets and missing glyphs.
+
+[Core’s consolidated provider](https://github.com/neko233-com/wang-mig/blob/3f3aa8251f4b3e7d12450ec7fe82bc0de60fe297/docs/font-stock-provider.md) passed actual `GuiFontProbe.wang` both
+licensed faces -> hinted grayscale 中 -> Metal texture -> exact all 32x32
+RGBA pixels, old face closed/source cleared, invalid frame preserved old
+image, new frame exact, stale old texture rejected preserving latest image.
+Signed artifact `5c9a52a0a228c7d9b315838d6b4b4e1502b528d4bece650b00340b4aecb4c8fd`,
+GUI+Font template `902799f970ef9851662ab5e663a931009a3f98d32d5043906808dfd931db041d`.
+Scoped Apple offscreen typed AOT, not full VM GUI, onscreen renderer, other
+targets, all Unicode shaping or general FPS throughput.
