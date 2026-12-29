@@ -46,3 +46,13 @@ native Mach-O `6b027916968f459c38183737562512ad703854e7e26caf14b175bad482cf0224`
 Strict source10 modules/281 funcs/40 types, ownership0; availability close
 VM/native1/1, source guard7/7. This is actual GPU own text coverage, not
 full text shaping, system raster, native visible GUI or OS parity.
+
+Independent installed same-origin consumer (not relative source imports):
+`examples/InstalledGlyphConsumer.{wang,toml,lock}` exact pinned public GUI
+`7d359bf275413b0fa60e0ee995401f4c50408db3` all three typed subdirs, lock v3 SHA
+`aa0273deba48c8b12b03ceb49331fc0a3fe5359397d9effd0993e73237654256`,
+ordinary `wang get --install ... --commit ...` Git installation and strict
+10 modules/281 funcs/40 types ownership0. Native Mach-O
+`67bd61ec07a0994f1fa8a19249c5cc95bb18a2d6a9335472dc2840932742aac1` actual same
+RGBA/WGDL/hit/coverage values as direct-source gate. Run consumer from repo
+root for existing licensed font path; no native system font/fallback.

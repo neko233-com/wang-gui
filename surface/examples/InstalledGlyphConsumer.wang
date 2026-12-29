@@ -1,0 +1,20 @@
+import surface;
+import paint;
+import font;
+@Version("1")
+fn expected(fg:int32,bg:int32,a:int32)->int32{return (fg*a+bg*(255-a)+127)/255;}
+fn compare(raw:bytes,w:int32,x:int32,y:int32,gw:int32,gh:int32,alpha:bytes,opacity:int32)->int32{
+    var changed:int32=0;for row in 0..gh{for col in 0..gw{const a=(alpha[row*gw+col]*opacity+127)/255;const at=((y+row)*w+x+col)*4;
+        Assert(Math.Iabs(raw[at]-expected(242,32,a))<=1);Assert(Math.Iabs(raw[at+1]-expected(244,33,a))<=1);Assert(Math.Iabs(raw[at+2]-expected(247,38,a))<=1);AssertEq(raw[at+3],255);if(a>0){changed+=1;}
+    }}return changed;
+}
+fn main(){
+    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);const a=face.RasterScalar(65,20);const z=face.RasterScalar(20013,20);Assert(a.Ok&&z.Ok);Assert(face.Close());
+    var draw=paint.Create(64,40,0x202126,4096,1);const ax:int32=4;const ay:int32=4;const zx:int32=30;const zy:int32=6;
+    Assert(draw.AlphaMask(ax as int64,ay as int64,a.Width,a.Height,a.Alpha,0xf2f4f7,255));Assert(draw.AlphaMask(zx as int64,zy as int64,z.Width,z.Height,z.Alpha,0xf2f4f7,160));Assert(draw.Hit("glyph-preview",0,0,64,40));const packet=draw.Packet();Assert(packet.Ok);
+    const plan=paint.PlanOffscreenSurface(64,40,1,0);const prepared=paint.PrepareSurfaceFrame(plan,packet.Data);Assert(prepared.Ok);AssertEq(prepared.Sha256,packet.Sha256);
+    var session=surface.OpenOffscreen(64,40,1);Assert(session.Ok);Assert(Result.UnwrapOr(surface.Submit(session,prepared.Data),false));const result=surface.Readback(session,10240);Assert(Result.IsOk(result));const rgba=Result.UnwrapOr(result,Bytes.New(0));Assert(paint.InspectOpaqueReadback(plan,10240,rgba));
+    const ca=compare(rgba,64,ax,ay,a.Width,a.Height,a.Alpha,255);const cz=compare(rgba,64,zx,zy,z.Width,z.Height,z.Alpha,160);Assert(ca>0&&cz>0);AssertEq(rgba[0],32);AssertEq(rgba[1],33);AssertEq(rgba[2],38);AssertEq(rgba[3],255);
+    Assert(Result.UnwrapOr(surface.Close(session),false));Assert(!session.Ok&&session.Handle==0);Assert(!Result.IsOk(surface.Readback(session,10240)));Assert(!Result.IsOk(surface.Submit(session,prepared.Data)));Assert(!Result.IsOk(surface.Close(session)));
+    Io.Println("own glyph native Metal "+Crypto.Sha256Hex(Crypto.HexEncode(rgba))+" WGDL="+packet.Sha256+" hits="+packet.HitSha256+" coverage="+ToString(ca)+"/"+ToString(cz));
+}
