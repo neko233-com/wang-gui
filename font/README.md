@@ -101,3 +101,33 @@ pinned GPOS pair values confirm −18 and −76. Native executable SHA
 93d5f9d25aa66f99bd9d5eb166b0f997df82cd85510d4de549cc6bf4daf2bd4e.
 Focused synthetic pair formats1/2 and truncated/out-of-range guards VM/native
 2/2 each; source guard6/6. No GPU, full Unicode or shaping claim.
+
+## Exact winding sweep (native raster efficiency)
+
+`Raster` retains the same 4×4 coverage, offsets, integer quadratic
+subdivision and admission caps. Each active edge contributes signed winding
+until its first excluded horizontal sample, calculated from the exact strict
+cross-product inequality; a bounded 513-entry delta row accumulates crossing
+changes. No fractional sorting/division approximation, float or GPU dependency.
+The old 20M edge-sample admission cap remains unchanged.
+
+Focused VM/native 6/6 on exact stock0 compiler
+`7d2766141bcb6353d5dfadce1af2f548d116951f08c81c26c629f91aa5345831`,
+physical Apple arm64, including separate brute polygon oracle (negative
+bounds, crossing ties, overlap, opposite contours, ppem8..12). On the
+pinned Noto, `examples/NotoRasterSweep.wang` compares old vs new with the
+same parsed outlines: A/I/l/中/国/田/鬱 at ppem8,12,20,32,48, all 34 admitted
+mask digests, dimensions and offsets identical; 鬱48 retains
+`raster_work_limit`. Same native compiler, alternating three runs per variant:
+
+| exact outline-only workload | previous µs | sweep µs |
+|---|---|---|
+| first 中20 raster, before other raster calls | 682 / 659 / 636 | 62 / 58 / 56 |
+| 105 requests (102 masks, 3 cap refusals) after warmup | 466675 / 467702 / 467939 | 13535 / 13396 / 13925 |
+| warm median | 467702 | 13535 |
+
+Warm median 34.55× in this bounded native outline-raster workload only.
+Font I/O, initial parsing, layout, text cache, composition and display costs
+excluded. No general app FPS, GPU throughput or other-platform claim.
+Exact old/new Mach-O hashes `4cdc66646ca01dedd51fdc030da956e814977651506089049b65e5be0a805caf`
+/ `b7364274093c494e9685db2a9de229822d24b04c3c866081b568543446a04b11`.
