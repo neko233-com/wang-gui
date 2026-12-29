@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-input"
+version = "0.1.0"
+entry = "src/Input.wang"
+description = "Pure bounded typed window event wire and ordered consumer"

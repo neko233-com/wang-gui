@@ -231,7 +231,7 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   strict independent 96B record parser and version boundary. Actual stock0
   VM/native3/3, v1 unchanged existing VM5/5; exact tiny packet and future
   GPU/ownership gate [TextureProviderV2](drawlist/TextureProviderV2.md).
-  Native texture lifetime/actual GPU provider still open (no fake v2 output).
+  Native texture lifetime now verified separately below.
 
 - [x] Pure independent atlas packing canonical sort/shelf, stable ID and plan
   fingerprint, ≤8 pages/8MiB page/32MiB aggregate, only selected owned page,
@@ -255,3 +255,43 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   stock0 pure VM/native2/2, affected v2 VM3/3 and exact v2 hash unchanged.
   Actual pure 64×32 gradient packet7cee9870… 65 records/1 hit. Native
   material integration remains unchecked (separate actual isolated proof).
+
+
+## Owner GUI backend, text and window acceptance (new scope)
+
+- [x] Actual typed stock0 Apple Metal WGDL/v2 immutable texture resource
+  integration in Wang `2687a4bb978ebe3caae5696e5c030978fbe8f467`, exact
+  compiler454d33da. Surface facade `895e368c9f1e9e218163203263b24f0bdf07d585`
+  actual 8×4 copied resource/alpha/foreign-close/stale preserved, native
+  standalone31136091; focused2/2 VM/native and guard1/1. Real OpenSpine
+  `9a0e901686790f4a689ad7aae09ed0014b927bee` verifies 368 independent rotated
+  trim-crop pixels, foreign resource whole-frame refusal unchanged, GUID
+  alpha overlap, distinct actual Flap frames. Mac arm64 offscreen only.
+- [x] Pure independent [WGIE/1 input](input/README.md) canonical 48B header,
+  64B records, ≤64 records/16KiB UTF8, exact monotonic sequence and explicit
+  reset ack, backing Q8 pointer/scroll, key usage separate commit/preedit,
+  actual VM/native4/4, canonical 1015B output identical119ec001…, binary
+  3e792ec8. Native window/input/IME not yet implemented by this package.
+- [ ] Typed visible window host (AppKit then Windows + appropriate Linux OS
+  service), explicit open/poll/present/close, actual owner-thread native
+  lifecycle, resize/backing scale, physical pointer/capture/focus/IME and
+  optional system picker lease. No native widgets, global event injection
+  or implicit focus; Agent logical control separate. Visible legacy raw Ptr
+  editor remains migration evidence only. Integrate WGIE and typed textures.
+- [ ] Actual stock0 Windows D3D12 hardware native provider, then explicit
+  WARP OS software adapter proof on a real or controlled nonhardware path;
+  actual canonical RGBA readback and retained texture/resource lifecycle.
+  Historical hosted D3D12 is not stock0 or WARP evidence.
+- [ ] Independent portable stock0 CPU raster fallback with no D3D12/GPU or
+  third-party runtime; bounded WGDL v1 primitives first, v2 textures/clip/
+  alpha, v3 sampled material from immutable snapshot. Exact deterministic
+  RGBA and fixed/Auto visible backend status; no silent renderer selection.
+  Actual CPU-only offscreen and later native window presentation. CPU/GPU
+  tolerances stated, hardware render throughput not assumed.
+- [ ] Crisp performant self-drawn text: high-DPI fractional positioning,
+  deterministic hinted tiny glyph grayscale, bounded font/glyph/scale cache
+  and incremental texture atlas/batched glyph quads; correct fallback,
+  shaping, kerning/combining marks/UTF8 CJK; transparent/rotated composition
+  safe. Tiny licensed own font pixel and repeat-layout throughput receipts.
+  Existing own unhinted simple Noto glyph/GPOS pair metrics and alpha-mask
+  actual GPU proof are partial, not full acceptance.

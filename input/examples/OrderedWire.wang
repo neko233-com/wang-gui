@@ -1,0 +1,3 @@
+import "../tests/Input.test.wang" as tests;
+@Version("1")
+fn main(){const packet=tests.Fixture();Assert(packet.Ok);Io.Println("WGIE/1 "+packet.Sha256+" bytes="+ToString(packet.Data.Len()));}

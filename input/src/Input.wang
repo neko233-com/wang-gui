@@ -1,0 +1,91 @@
+// WGIE/1 is an observation protocol, never synthetic OS input authority.
+import binary;
+import utf8;
+@Version("1")
+pub class InputEvent {
+    Kind:int32;Flags:int32;Modifiers:int32;Sequence:int64;TimeMicros:int64;
+    XQ8:int32;YQ8:int32;A:int32;B:int32;C:int32;D:int32;Text:string;
+}
+pub class EventBatch {
+    Ok:bool;Code:string;SurfaceHandle:int64;LastSequence:int64;LastTimeMicros:int64;
+    ResetRequired:bool;Events:List<InputEvent>;
+}
+pub class EventPacket { Ok:bool;Code:string;Data:bytes;Sha256:string; }
+fn BadBatch(code:string)->EventBatch{return new EventBatch{Ok:false,Code:code,SurfaceHandle:0,LastSequence:0,LastTimeMicros:0,ResetRequired:false,Events:List.New()};}
+fn BadPacket(code:string)->EventPacket{return new EventPacket{Ok:false,Code:code,Data:Bytes.New(0),Sha256:""};}
+fn Coordinate(v:int32)->bool{return v>=-256000000&&v<=256000000;}
+fn Boundary(raw:bytes,at:int32)->bool{return at>=0&&at<=raw.Len()&&(at==raw.Len()||raw[at]<128||raw[at]>=192);}
+fn ValidText(raw:bytes)->bool{
+    if(raw.Len()>1024||utf8.first_error(raw)>=0){return false;}
+    for i in 0..raw.Len(){if((raw[i]<32&&raw[i]!=9&&raw[i]!=10&&raw[i]!=13)||raw[i]==127){return false;}}return true;
+}
+fn ValidEvent(e:InputEvent)->bool{
+    if(e.Kind<1||e.Kind>14||e.Modifiers<0||e.Modifiers>31||e.TimeMicros<0||e.Sequence<=0||!Coordinate(e.XQ8)||!Coordinate(e.YQ8)){return false;}
+    if(e.Kind!=5&&e.Flags!=0){return false;}if(e.Kind==5&&(e.Flags<0||e.Flags>1)){return false;}
+    if(e.Kind!=7&&e.Kind!=8&&e.Text!=""){return false;}
+    if(e.Kind==1){return e.A==0&&e.B==0&&e.C==0&&e.D==0;} // pointer move
+    if(e.Kind==2||e.Kind==3){return e.A>=1&&e.A<=5&&e.B==0&&e.C==0&&e.D==0;} // button down/up
+    if(e.Kind==4){return (e.A!=0||e.B!=0)&&e.A>=-16777216&&e.A<=16777216&&e.B>=-16777216&&e.B<=16777216&&e.C==0&&e.D==0;} // pixel scroll
+    if(e.XQ8!=0||e.YQ8!=0){return false;}
+    if(e.Kind==5||e.Kind==6){return (e.A==0||(e.A>=4&&e.A<=231))&&e.B>=0&&e.B<=65535&&e.C==0&&e.D==0;} // HID usage, native diagnostic code
+    if(e.Kind==7||e.Kind==8){const text=e.Text.AsBytes();if(!ValidText(text)||e.C!=0||e.D!=0){return false;}
+        if(e.Kind==7){return text.Len()>0&&e.A==0&&e.B==0;}
+        if(e.A<0||e.B<0||e.A>text.Len()||e.B>text.Len()-e.A){return false;}return Boundary(text,e.A)&&Boundary(text,e.A+e.B);}
+    if(e.Modifiers!=0){return false;}
+    if(e.Kind==10||e.Kind==13){return (e.A==0||e.A==1)&&e.B==0&&e.C==0&&e.D==0;} // focus or visibility
+    if(e.Kind==11){return e.A>=1&&e.A<=4096&&e.B>=1&&e.B<=4096&&(e.A as int64)*(e.B as int64)<=2097152&&e.C>=1&&e.C<=1048576&&e.D>=1&&e.D<=1048576;} // backing extent + logical Q8
+    return e.A==0&&e.B==0&&e.C==0&&e.D==0; // composition cancel, close requested, pointer cancel
+}
+// Decoder rejects every malformed record before returning any observations.
+// No arbitrary OS event injection, no wall-clock assumption and no partial batch.
+pub fn Decode(raw:bytes,expectedSurface:int64,expectedSequence:int64,previousTimeMicros:int64)->EventBatch{
+    if(expectedSurface<=0||expectedSequence<0||previousTimeMicros<0){return BadBatch("invalid_cursor");}
+    if(raw.Len()<48||raw.Len()>20528||raw[0]!=87||raw[1]!=71||raw[2]!=73||raw[3]!=69||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=48||binary.read_le(raw,12,4)!=64){return BadBatch("invalid_header");}
+    const count=binary.read_le(raw,8,4);const payload=binary.read_le(raw,16,4);const flags=binary.read_le(raw,20,4);const surface=binary.read_signed_le(raw,24,8);const base=binary.read_signed_le(raw,32,8);const last=binary.read_signed_le(raw,40,8);
+    if(count>64||payload>16384||raw.Len() as int64!=48+count*64+payload||flags>1){return BadBatch("invalid_length");}
+    if(surface!=expectedSurface){return BadBatch("foreign_surface");}if(base!=expectedSequence){return BadBatch("stale_sequence");}
+    if(flags==1){if(count!=0||payload!=0||last<=base){return BadBatch("invalid_reset");}return new EventBatch{Ok:true,Code:"",SurfaceHandle:surface,LastSequence:last,LastTimeMicros:previousTimeMicros,ResetRequired:true,Events:List.New()};}
+    if(last<base||last-base!=count){return BadBatch("invalid_sequence");}
+    var time=previousTimeMicros;var used:int32=0;const events:List<InputEvent> = List.New();const payloadStart=48+(count as int32)*64;
+    for i in 0..count{const at=48+(i as int32)*64;
+        if(binary.read_le(raw,at+4,4)!=0||binary.read_le(raw,at+56,8)!=0){return BadBatch("reserved_record");}
+        const sequence=binary.read_signed_le(raw,at+8,8);const stamp=binary.read_signed_le(raw,at+16,8);const off=binary.read_le(raw,at+48,4);const length=binary.read_le(raw,at+52,4);
+        if(sequence!=base+i+1||stamp<time){return BadBatch("unordered_record");}
+        // Canonical contiguous payload, no alias/gap/overlap or unused bytes.
+        if(length>1024||off!=used||length>payload-off){return BadBatch("invalid_text_range");}
+        const bytes=raw.Slice(payloadStart+used,payloadStart+used+(length as int32));if(!ValidText(bytes)){return BadBatch("invalid_utf8");}
+        const event=new InputEvent{Kind:raw[at] as int32,Flags:raw[at+1] as int32,Modifiers:binary.read_le(raw,at+2,2) as int32,Sequence:sequence,TimeMicros:stamp,XQ8:binary.read_signed_le(raw,at+24,4) as int32,YQ8:binary.read_signed_le(raw,at+28,4) as int32,A:binary.read_signed_le(raw,at+32,4) as int32,B:binary.read_signed_le(raw,at+36,4) as int32,C:binary.read_signed_le(raw,at+40,4) as int32,D:binary.read_signed_le(raw,at+44,4) as int32,Text:bytes.AsString()};
+        if(!ValidEvent(event)){return BadBatch("invalid_event");}events.Push(event);used+=length as int32;time=stamp;
+    }
+    if(used!=payload){return BadBatch("unused_payload");}
+    return new EventBatch{Ok:true,Code:"",SurfaceHandle:surface,LastSequence:last,LastTimeMicros:time,ResetRequired:false,Events:events};
+}
+fn Header(count:int32,payload:int32,flag:int32,surface:int64,base:int64,last:int64)->bytes{
+    const data=Bytes.New(48+count*64+payload);data[0]=87;data[1]=71;data[2]=73;data[3]=69;binary.write_le(data,4,2,1);binary.write_le(data,6,2,48);binary.write_le(data,8,4,count);binary.write_le(data,12,4,64);binary.write_le(data,16,4,payload);binary.write_le(data,20,4,flag);binary.write_signed_le(data,24,8,surface);binary.write_signed_le(data,32,8,base);binary.write_signed_le(data,40,8,last);return data;
+}
+// Pure deterministic synthetic/event recording encoder, not a host operation.
+pub fn Encode(surface:int64,base:int64,previousTimeMicros:int64,events:ReadOnlyList<InputEvent>)->EventPacket{
+    const maxSequence:int64=9223372036854775807;
+    if(surface<=0||base<0||previousTimeMicros<0||events.Len()>64||base>maxSequence-(events.Len() as int64)){return BadPacket("invalid_cursor_or_count");}
+    var total:int32=0;var time=previousTimeMicros;
+    for i in 0..events.Len(){const e=events[i];if(!ValidEvent(e)||e.Sequence!=base+i+1||e.TimeMicros<time){return BadPacket("invalid_event");}const length=e.Text.AsBytes().Len();if(length>16384-total){return BadPacket("payload_limit");}total+=length;time=e.TimeMicros;}
+    const raw=Header(events.Len(),total,0,surface,base,base+events.Len());const payloadStart=48+events.Len()*64;var used:int32=0;
+    for i in 0..events.Len(){const e=events[i];const at=48+i*64;raw[at]=e.Kind;raw[at+1]=e.Flags;binary.write_le(raw,at+2,2,e.Modifiers);binary.write_signed_le(raw,at+8,8,e.Sequence);binary.write_signed_le(raw,at+16,8,e.TimeMicros);binary.write_signed_le(raw,at+24,4,e.XQ8);binary.write_signed_le(raw,at+28,4,e.YQ8);binary.write_signed_le(raw,at+32,4,e.A);binary.write_signed_le(raw,at+36,4,e.B);binary.write_signed_le(raw,at+40,4,e.C);binary.write_signed_le(raw,at+44,4,e.D);const text=e.Text.AsBytes();binary.write_le(raw,at+48,4,used);binary.write_le(raw,at+52,4,text.Len());for j in 0..text.Len(){raw[payloadStart+used+j]=text[j];}used+=text.Len();}
+    const check=Decode(raw,surface,base,previousTimeMicros);if(!check.Ok){return BadPacket(check.Code);}return new EventPacket{Ok:true,Code:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
+pub fn EncodeReset(surface:int64,base:int64,last:int64)->EventPacket{
+    if(surface<=0||base<0||last<=base){return BadPacket("invalid_reset");}const raw=Header(0,0,1,surface,base,last);return new EventPacket{Ok:true,Code:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
+}
+// App-side cursor. On explicit overflow/reset it blocks the next batch until
+// the app acknowledges cancellation of gesture/focus/key/preedit state.
+pub class EventCursor {
+    SurfaceHandle:int64;LastSequence:int64;LastTimeMicros:int64;ResetPending:bool;
+    pub fn Accept(raw:bytes)->EventBatch{
+        if(self.ResetPending){return BadBatch("reset_pending");}const batch=Decode(raw,self.SurfaceHandle,self.LastSequence,self.LastTimeMicros);
+        if(batch.Ok){self.LastSequence=batch.LastSequence;self.LastTimeMicros=batch.LastTimeMicros;self.ResetPending=batch.ResetRequired;}return batch;
+    }
+    pub fn AcknowledgeReset(sequence:int64)->bool{
+        if(!self.ResetPending||sequence!=self.LastSequence){return false;}self.ResetPending=false;return true;
+    }
+}
+pub fn CreateCursor(surface:int64)->EventCursor{return new EventCursor{SurfaceHandle:surface,LastSequence:0,LastTimeMicros:0,ResetPending:false};}

@@ -1,0 +1,97 @@
+# WGIE/1 ordered window observations
+
+Independent pure Wang package `wang-gui-input` (typed Git subdir `input`).
+Used for portable window/input event admission into Wang-owned layout,
+semantic controls and event router, not for OS input injection. No raw Ptr,
+provider discovery, system widget rendering, desktop focus/key/mouse writes
+or implicit GUI opening. No actual AppKit, Win32/X11/Wayland event provider
+is implemented by this package.
+
+`Decode(raw,expectedSurface,expectedSequence,previousTimeMicros)` validates
+entire packet before returning owned records or an empty typed error. The
+caller binds the exact provider-issued window/surface generation (not a
+bare integer as an authority). `CreateCursor(handle).Accept(raw)` updates
+only on complete valid input, rejects stale and foreign batches. Explicit
+overflow reset blocks later batches through `ResetPending` until exact
+`AcknowledgeReset(sequence)`; the app must cancel pressed keys/buttons,
+focus-dependent actions, pointer capture, drag and preedit before acknowledging.
+There is no silently invented click or previous key state. Empty poll is a
+valid no-op and does not advance sequence/time. `Encode`/`EncodeReset` create
+synthetic observation fixtures only, never native injection.
+
+## Canonical little-endian wire
+
+Header48 bytes: `WGIE`, u16 version1, u16 header48; u32 eventCount (≤64),
+u32 stride64, u32 payloadBytes (≤16384), u32 flags (0 ordinary, 1 overflow
+reset); i64 positive exact surface generation, i64 previous acknowledged
+sequence≥0, i64 last sequence. Normal `last-base=count` (checked without
+overflow); reset count=payload=0, last>base. Exact total length ≤20528.
+Reset may skip sequence only explicitly. Monotonic nonnegative signed64
+microseconds from provider's session-local monotonic clock, not wall time.
+
+Record64 bytes:
+- offset0 u8 kind, 1 flags (1 repeat only key-down), 2 u16 modifiers
+  Shift1/Ctrl2/Alt4/Super8/Caps16, 4 u32 reserved0;
+- 8 i64 sequence exactly contiguous base+index+1, 16 i64 time monotone
+  (equal timestamps legitimate);
+- 24/28 i32 signed top-left **backing-pixel Q8** x/y (capture may go outside),
+  32/36/40/44 i32 kind-specific A/B/C/D; 48/52 u32 contiguous relative text
+  offset/length; 56 u64 reserved0. Non-pointer x/y are zero.
+- Payload after records, canonical contiguous ranges including zero length,
+  ≤1024 bytes/event, actual UTF8 (no invalid/control except TAB/LF/CR).
+  Selection ranges are UTF8 byte boundaries, not UTF16 code units.
+
+Kinds (unused fields zero; no pointer or key injection API):
+
+| Kind | Observation | A/B/C/D |
+|---|---|---|
+|1|PointerMove|zero|
+|2/3|PointerDown/Up|A button 1 left,2 right,3 middle,4/5 extras|
+|4|Scroll|A/B signed pixel deltas Q8, nonzero, bounded ±65536px|
+|5/6|KeyDown/Up|A physical USB HID keyboard usage 4..231, 0 unknown; B platform native diagnostic 0..65535; no OS action from B|
+|7|CommitText|nonempty UTF8; independent from key event|
+|8|CompositionUpdate|A/B selected preedit byte start/length, empty allowed|
+|9|CompositionCancel|zero|
+|10|Focus|A 0 lost,1 gained|
+|11|Resize|A/B backing pixel w/h, C/D logical point extent Q8; backing 1..4096, ≤2,097,152 pixels|
+|12|CloseRequested|zero, advisory until app explicitly closes|
+|13|Visibility|A 0 hidden/minimized,1 visible; no fake zero-sized drawable|
+|14|PointerCancel|zero, app cancels capture/drag|
+
+Mods zero on lifecycle/cancel; explicit status if future provider cannot
+map a capability. `KeyDown` is physical key position, not produced text;
+IME committed/preedit are separately observed and must not double-insert.
+No claim physical IME/keyboard, drag capture, DPI or native event parity.
+
+## Future official native provider boundary
+
+AppKit main-thread owned `NSWindow` + custom content/Metal surface (no system
+widgets), Win32 D3D12 hardware/WARP with raw input messages only to own
+window, Linux respective OS window service. Bounded ring per generation;
+no event tap/global hook or system-wide injection. Poll by explicit
+app loop, bounded count/time; coalesce only disposable move/resize if
+explicitly specified before assigning sequence, never key/button/IME edges.
+On queue overflow, report reset and actual latest extent/visibility/focus
+snapshot as separate post-ack observations, never synthesize lost press.
+Do not close a requested window before app decides; close invalidates
+surface generation and child textures. Convert resize/backing metrics on
+the UI owner thread and reject unsupported oversized drawable explicitly;
+no guessed scale. For macOS IME implement `NSTextInputClient` own view,
+translate verified UTF16 NSRange to UTF8 byte boundaries; candidate placement
+requests supply bounded own field rect; if unsupported report explicit status.
+Do not open an actual visible window or OS modal on user's desktop just to test
+pure packet; maintainer-owned isolated app/nonactivating window separately.
+
+## Actual pure stock0 receipt
+
+Exact stock0 compiler SHA256
+`454d33da279383ff1a10bf77bdf90ec0e17f8f60696655c9139491e3f5e98a4e`,
+strict 3 modules/97 functions/13 structs ownership0, focused VM/native4/4.
+`examples/OrderedWire.wang` strict5 modules/104 functions/13 structs,
+actual Mac AOT and VM byte-identical output: canonical 1015-byte packet
+SHA256 (lowercase wire hex) `119ec00140763f98527a4479aecfea0c735751f20d6d34f4d48069f8f6656e1a`,
+native Mach-O `3e792ec85848e7ba1bbd465849ae2a1d86e07e31d5874ff75dd1266a7083f5a6`.
+15 ordered resize/focus/pointer/key/scroll/preedit/commit/cancel/close events,
+foreign/stale/malformed no mutation, input copy, explicit overflow ack,
+64 records/16KiB text and exact max signed sequence boundaries. Tiny
+synthetic observations only; native window/provider remains unchecked.

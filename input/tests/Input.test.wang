@@ -1,0 +1,32 @@
+import "../src/Input.wang" as input;
+import binary;
+@Version("1")
+fn Event(kind:int32,sequence:int64,time:int64,x:int32,y:int32,a:int32,b:int32,c:int32,d:int32,text:string)->input.InputEvent{return new input.InputEvent{Kind:kind,Flags:0,Modifiers:0,Sequence:sequence,TimeMicros:time,XQ8:x,YQ8:y,A:a,B:b,C:c,D:d,Text:text};}
+pub fn Fixture()->input.EventPacket{
+    const events:List<input.InputEvent> = List.New();events.Push(Event(11,1,100,0,0,640,400,81920,51200,""));events.Push(Event(10,2,101,0,0,1,0,0,0,""));events.Push(Event(1,3,102,1280,512,0,0,0,0,""));events.Push(Event(2,4,102,1280,512,1,0,0,0,""));events.Push(Event(3,5,103,-128,512,1,0,0,0,""));events.Push(Event(4,6,104,1280,512,0,-512,0,0,""));events.Push(Event(5,7,105,0,0,4,0,0,0,""));events.Push(Event(8,8,106,0,0,1,3,0,0,"A中"));events.Push(Event(7,9,107,0,0,0,0,0,0,"中"));events.Push(Event(6,10,109,0,0,4,0,0,0,""));events.Push(Event(9,11,110,0,0,0,0,0,0,""));events.Push(Event(10,12,111,0,0,0,0,0,0,""));events.Push(Event(14,13,111,0,0,0,0,0,0,""));events.Push(Event(13,14,112,0,0,0,0,0,0,""));events.Push(Event(12,15,113,0,0,0,0,0,0,""));return input.Encode(37,0,0,events);
+}
+@Test
+fn OrderedWireAndOwnedComposition(){
+    const packet=Fixture();Assert(packet.Ok);AssertEq(packet.Data.Len(),1015);var cursor=input.CreateCursor(37);const batch=cursor.Accept(packet.Data);Assert(batch.Ok);AssertEq(batch.Events.Len(),15);AssertEq(batch.Events[0].A,640);AssertEq(batch.Events[0].C,81920);AssertEq(batch.Events[4].XQ8,-128);AssertEq(batch.Events[5].B,-512);AssertEq(batch.Events[7].Text,"A中");AssertEq(batch.Events[7].A,1);AssertEq(batch.Events[7].B,3);AssertEq(batch.Events[8].Text,"中");AssertEq(batch.LastSequence,15);AssertEq(batch.LastTimeMicros,113);packet.Data[1014]=0;AssertEq(batch.Events[8].Text,"中");AssertEq(cursor.Accept(packet.Data).Code,"stale_sequence");AssertEq(cursor.LastSequence,15);
+    const empty:List<input.InputEvent> = List.New();const idle=input.Encode(37,15,113,empty);Assert(idle.Ok);Assert(cursor.Accept(idle.Data).Ok);AssertEq(cursor.LastTimeMicros,113);AssertEq(cursor.LastSequence,15);
+}
+@Test
+fn MalformedAndTransactionalCursor(){
+    const p=Fixture();var c=input.CreateCursor(37);const mutations:List<int32> = [0,4,12,20,24,32,40,48+4,48+56,48+8,48+16,48+64+32,48+7*64+32,48+8*64+48,48+8*64+52,1014];
+    for i in 0..mutations.Len(){const bad=p.Data.Slice(0,p.Data.Len());const at=mutations[i];bad[at]=255;const result=c.Accept(bad);Assert(!result.Ok&&result.Events.Len()==0);AssertEq(c.LastSequence,0);AssertEq(c.LastTimeMicros,0);}
+    const valid=c.Accept(p.Data);Assert(valid.Ok);const wrong=input.Decode(p.Data,38,0,0);AssertEq(wrong.Code,"foreign_surface");
+    const previous=input.Decode(p.Data,37,0,101);AssertEq(previous.Code,"unordered_record");
+}
+@Test
+fn ExactResetAndSequenceBounds(){
+    var cursor=input.CreateCursor(37);const p=Fixture();Assert(cursor.Accept(p.Data).Ok);const reset=input.EncodeReset(37,15,80);Assert(reset.Ok);const r=cursor.Accept(reset.Data);Assert(r.Ok&&r.ResetRequired&&r.Events.Len()==0);AssertEq(r.LastTimeMicros,113);AssertEq(cursor.LastSequence,80);Assert(cursor.ResetPending);
+    const next=input.Encode(37,80,113,[Event(10,81,114,0,0,0,0,0,0,"")]);Assert(next.Ok);AssertEq(cursor.Accept(next.Data).Code,"reset_pending");Assert(!cursor.AcknowledgeReset(79));Assert(cursor.AcknowledgeReset(80));Assert(!cursor.AcknowledgeReset(80));Assert(cursor.Accept(next.Data).Ok);AssertEq(cursor.LastSequence,81);
+    const max:int64=9223372036854775807;Assert(!input.Encode(37,max,0,[Event(1,1,0,0,0,0,0,0,0,"")]).Ok);const empty:List<input.InputEvent> = List.New();Assert(input.Encode(37,max,0,empty).Ok);Assert(!input.EncodeReset(37,max,max).Ok);
+}
+@Test
+fn BoundariesAndInvalidSemantics(){
+    Assert(!input.Encode(37,0,0,[Event(8,1,0,0,0,2,0,0,0,"A中")]).Ok);Assert(!input.Encode(37,0,0,[Event(7,1,0,0,0,0,0,0,0,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(11,1,0,0,0,4096,4096,1,1,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(2,1,0,0,0,6,0,0,0,"")]).Ok);Assert(!input.Encode(37,0,0,[Event(5,1,0,0,0,3,0,0,0,"")]).Ok);
+    const e=Event(5,1,0,0,0,4,0,0,0,"");e.Flags=1;e.Modifiers=31;Assert(input.Encode(37,0,0,[e]).Ok);e.Flags=2;Assert(!input.Encode(37,0,0,[e]).Ok);
+    const chars=Bytes.New(1024);for i in 0..1024{chars[i]=97;}const text=chars.AsString();const events:List<input.InputEvent> = List.New();for i in 0..16{events.Push(Event(7,i+1,0,0,0,0,0,0,0,text));}Assert(input.Encode(37,0,0,events).Ok);events.Push(Event(7,17,0,0,0,0,0,0,0,text));Assert(!input.Encode(37,0,0,events).Ok);
+    const moves:List<input.InputEvent> = List.New();for i in 0..64{moves.Push(Event(1,i+1,0,0,0,0,0,0,0,""));}Assert(input.Encode(37,0,0,moves).Ok);moves.Push(Event(1,65,0,0,0,0,0,0,0,""));Assert(!input.Encode(37,0,0,moves).Ok);
+}
