@@ -162,3 +162,50 @@ This is actual CPU-only native custom face/physical DPI switching,
 not same-executable Metal/font profile, visible window, all Unicode
 segmentation or physical-display quality/throughput claim. Existing
 Noto-only Metal mask proof is separate.
+
+### Explicit declared mixed-label fallback (actual native CPU)
+
+`examples/CustomFontDeclaredSegments.wang` demonstrates caller-defined
+script-safe segments in one known editor label `骨骼𥫗网格\nÁö`, not
+general automatic grapheme/script segmentation or unsafe mid-cluster
+fallback. Uses actual hinted stock0 `font-engine`, at150% physical
+18px / ppemQ72. Serif primary and explicit Sans fallback, separate
+ordered atlas batches preserve source run order, with one immutable
+page per effective face. The explicit fallback policy digest commits to
+both ordered face contents. Actual effective runs and global UTF8 clusters:
+
+| UTF8 offset + length | Text | Effective face | Global glyph clusters |
+|---|---|---|---|
+| 0 + 6 | 骨骼 | Serif | 0,3 |
+| 6 + 4 | 𥫗 | Sans (glyph30105) | 6 |
+| 10 + 6 | 网格 | Serif | 10,13 |
+| 17 + 6 | Áö | Serif | 17,20 |
+
+Byte16 is the newline; combining marks stay in their own explicit
+script run. Both adjacent Han spans keep Serif when only the declared
+middle run chooses Sans. This differs from the wrapper's whole-run
+fallback on an unsplit string, which correctly reshapes the entire
+declared run in Sans. A subsequent primary Sans candidate has one page
+and all four effective runs use Sans. Seven glyphs,14 textured triangles,
+direct grayscale CPU and atlas match all102400 RGBA bytes at320×80,
+tiled dirty regions also exact. Prior accepted CPU readback unchanged
+before candidate commit and two old tiled atlas texture references refuse
+close until new candidate accepted, then retire successfully.
+
+Actual exact stock0 native compiler66f643d9 (full SHA above), strict
+11 modules/480 funcs/89 structs ownership0. Executable SHA256
+`26a36b1d952e29e28c98b036f07268c19b95e68cca3623984bf33acffc4749e0`.
+Mixed raw RGBA SHA256
+`792a5da9c387d446e1de12c93c436ba896432226f693d8c591dc7b0619bd507e`;
+Sans primary raw RGBA
+`57ade61f554d3ba91e9874f891fbae138a0e2fd769ac432919d9f7bff2259720`.
+
+One measured local native run (µs, small bounded specimen, not steady
+state application FPS): two held font face preparations105770; mixed
+candidate shape/raster/pack4293, texture upload + packet397, CPU render +
+readback152, tiled validate/render/check/commit1530. Switch with loaded
+faces prepare1198, upload+packet487, render+readback142, tiled451, prior
+atlas retirement2; final surface/face close37. These intervals are
+separate and include the stated operations; font load is not charged
+to every rendered frame. No real visible window, GPU or physical
+display claim. Both existing licensed font files remain unchanged.

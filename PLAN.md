@@ -449,3 +449,14 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   GPU import, physical input/present, actual compiler-bundled host or
   Windows/Linux mixed window claim.
   [Receipt](input/WindowProvider.md#actual-internal-cpu-window-host-abi-draft-isolated-no-core-builtin-ids-yet).
+
+- [x] Actual explicit declared mixed editor-label fallback under stock0:
+  Serif runs UTF8 0+6/10+6/17+6 (including combining marks), Sans fallback
+  6+4 glyph30105, global clusters0/3/6/10/13/17/20, two immutable face
+  atlas pages preserve ordered runs then Sans-primary switch one page.
+  Direct grayscale vs atlas all102400 RGBA exact, prior frame/ref held
+  until commit. Native26a36b1d, separated face prep105770µs, mixed
+  prepare4293/upload397/render-readback152/tiled1530; switched
+  prepare1198/upload487/render-readback142/tiled451/retire2. Scoped
+  specimen, not universal segmentation, visible/GPU or production FPS.
+  [Exact receipt](drawlist/README.md#explicit-declared-mixed-label-fallback-actual-native-cpu).
