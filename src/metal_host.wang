@@ -180,11 +180,11 @@ pub class MetalImage {
     }
 }
 
-class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; materialX:int64; materialY:int64; materialW:int64; materialH:int64; corner:int64; lens:int64; }
+class MetalDraw { tex:ptr; sampler:ptr; first:int32; count:int32; textured:bool; backdrop:bool; mask:bool; clip:bool; cx:int64; cy:int64; cw:int64; ch:int64; materialX:int64; materialY:int64; materialW:int64; materialH:int64; corner:int64; lens:int64; }
 
 pub class MetalHost {
     win:ptr; view:ptr; layer:ptr; device:ptr; queue:ptr;
-    psoColor:ptr; psoTex:ptr; psoBackdrop:ptr; sampler:ptr; samplerLinear:ptr; offTex:ptr; backdropTex:ptr; vbuf:ptr; font:ptr;
+    psoColor:ptr; psoTex:ptr; psoBackdrop:ptr; psoMask:ptr; maskAttempted:bool; sampler:ptr; samplerLinear:ptr; offTex:ptr; backdropTex:ptr; vbuf:ptr; font:ptr;
     backdropCopies:int64;
     submitted:ptr; drawableSubmitted:bool;
     captureManager:ptr;
@@ -202,6 +202,14 @@ pub class MetalHost {
 
     fn set_capture(manager:ptr){self.captureManager=manager;}
     fn record_backdrop_copy(){self.backdropCopies+=1;}
+
+    fn prepare_mask()->bool{
+        if(!Ptr.IsNull(self.psoMask)){return true;}
+        if(self.maskAttempted){return false;}
+        self.maskAttempted=true;
+        self.psoMask=m_compile_pipeline(self.device,m_msl_mask(),"vmask","fmask",false);
+        return !Ptr.IsNull(self.psoMask);
+    }
 
     fn prepare_backdrop()->bool{
         if(Ptr.IsNull(self.psoBackdrop)){
@@ -251,7 +259,16 @@ pub class MetalHost {
         if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
         if(start+count!=self.vertCount){self.vertCount=start;return;}
         if(textured){Ptr.CallVoid(m_msg(),tex,m_sel("retain"));}
-        const d=new MetalDraw{tex:tex,sampler:sampler,first:start as int32,count:count,textured:textured,backdrop:false,
+        const d=new MetalDraw{tex:tex,sampler:sampler,first:start as int32,count:count,textured:textured,backdrop:false,mask:false,
+            clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:0,materialY:0,materialW:0,materialH:0,corner:0,lens:0};
+        self.draws.Push(d);
+    }
+
+    fn push_mask(start:int64,count:int32,tex:ptr){
+        if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
+        if(start+count!=self.vertCount){self.vertCount=start;return;}
+        Ptr.CallVoid(m_msg(),tex,m_sel("retain"));
+        const d=new MetalDraw{tex:tex,sampler:self.samplerLinear,first:start as int32,count:count,textured:true,backdrop:false,mask:true,
             clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:0,materialY:0,materialW:0,materialH:0,corner:0,lens:0};
         self.draws.Push(d);
     }
@@ -260,7 +277,7 @@ pub class MetalHost {
         if(self.clipOn && (self.clipW<=0 || self.clipH<=0)){self.vertCount=start;return;}
         if(start+count!=self.vertCount){self.vertCount=start;return;}
         const d=new MetalDraw{tex:Ptr.Null(),sampler:self.samplerLinear,first:start as int32,count:count,
-            textured:false,backdrop:true,clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:x,materialY:y,materialW:w,materialH:h,corner:corner,lens:lens};
+            textured:false,backdrop:true,mask:false,clip:self.clipOn,cx:self.clipX,cy:self.clipY,cw:self.clipW,ch:self.clipH,materialX:x,materialY:y,materialW:w,materialH:h,corner:corner,lens:lens};
         self.draws.Push(d);
     }
 
@@ -491,6 +508,7 @@ pub class MetalHost {
         m_release(self.sampler);self.sampler=Ptr.Null();
         m_release(self.samplerLinear);self.samplerLinear=Ptr.Null();
         m_release(self.psoBackdrop);self.psoBackdrop=Ptr.Null();
+        m_release(self.psoMask);self.psoMask=Ptr.Null();
         m_release(self.psoTex);self.psoTex=Ptr.Null();
         m_release(self.psoColor);self.psoColor=Ptr.Null();
         m_release(self.queue);self.queue=Ptr.Null();
@@ -502,7 +520,7 @@ pub class MetalHost {
 fn m_empty_host(w:int64,h:int64)->MetalHost{
     const draws:List<MetalDraw> = List.New();
     return new MetalHost{win:Ptr.Null(),view:Ptr.Null(),layer:Ptr.Null(),device:Ptr.Null(),queue:Ptr.Null(),
-        psoColor:Ptr.Null(),psoTex:Ptr.Null(),psoBackdrop:Ptr.Null(),sampler:Ptr.Null(),samplerLinear:Ptr.Null(),
+        psoColor:Ptr.Null(),psoTex:Ptr.Null(),psoBackdrop:Ptr.Null(),psoMask:Ptr.Null(),maskAttempted:false,sampler:Ptr.Null(),samplerLinear:Ptr.Null(),
         offTex:Ptr.Null(),backdropTex:Ptr.Null(),vbuf:Ptr.Null(),font:Ptr.Null(),backdropCopies:0,
         submitted:Ptr.Null(),drawableSubmitted:false,captureManager:Ptr.Null(),
         width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,ctrl:false,shift:false,
@@ -604,6 +622,23 @@ vertex O vtex(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant f
 fragment float4 ftex(O in [[stage_in]], texture2d<float> t [[texture(0)]], sampler smp [[sampler(0)]]) {
   float4 c = t.sample(smp, in.uv);
   return float4(c.rgb*in.col.rgb, c.a)*in.col.a;
+}
+"#;
+}
+
+fn m_msl_mask()->string{
+    return r#"#include <metal_stdlib>
+using namespace metal;
+struct V { float x,y,u,v,r,g,b,a,weight; };
+struct O { float4 pos [[position]]; float2 uv; float3 ink; };
+vertex O vmask(uint id [[vertex_id]], constant V* verts [[buffer(0)]], constant float* vsz [[buffer(1)]]) {
+  V v=verts[id]; O o; o.pos=float4(v.x/vsz[0]*2.0-1.0,1.0-v.y/vsz[1]*2.0,0.0,1.0);
+  o.uv=float2(v.u,v.v);o.ink=float3(v.r,v.g,v.b);return o;
+}
+fragment float4 fmask(O in [[stage_in]], texture2d<float> source [[texture(0)]], sampler smp [[sampler(0)]]) {
+  float3 c=source.sample(smp,in.uv).rgb;
+  float coverage=clamp(dot(c,float3(0.2126,0.7152,0.0722)),0.0,1.0);
+  return float4(in.ink*coverage,coverage);
 }
 "#;
 }
@@ -1028,6 +1063,22 @@ fn cached_sampler(win:MetalHost,point:bool)->ptr{
     return win.samplerLinear;
 }
 
+// White glyph coverage on an opaque black raster becomes actual GPU alpha.
+// Reuse the existing raster texture; no framebuffer sampling or CPU mask.
+pub fn glyph_mask(win:MetalHost,img:MetalImage,x:int64,y:int64,w:int64,h:int64,rgb:int64)->bool{
+    if(!valid(win) || win.closed || Ptr.IsNull(img.tex) || img.device!=win.device || w<=0 || h<=0 || rgb<0 || rgb>0xffffff || win.vertCount+6>win.vertCap){return false;}
+    if(!win.prepare_mask()){return false;}
+    const tmp=Ptr.Alloc(8);const start=win.vertCount;
+    const r=((rgb/65536) as float64)/255.0;const g=((rgb/256%256) as float64)/255.0;const b=((rgb%256) as float64)/255.0;
+    m_vtx(win,tmp,x as float64,y as float64,0.0,0.0,r,g,b,1.0);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,1.0);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,1.0);
+    m_vtx(win,tmp,x as float64,(y+h) as float64,0.0,1.0,r,g,b,1.0);
+    m_vtx(win,tmp,(x+w) as float64,y as float64,1.0,0.0,r,g,b,1.0);
+    m_vtx(win,tmp,(x+w) as float64,(y+h) as float64,1.0,1.0,r,g,b,1.0);
+    Ptr.Free(tmp);win.push_mask(start,6,img.tex);return true;
+}
+
 pub fn sample_rect(win:MetalHost,img:MetalImage,dx:int64,dy:int64,dw:int64,dh:int64,
     u0:float64,v0:float64,u1:float64,v1:float64,point:bool){
     if(!valid(win) || Ptr.IsNull(img.tex) || img.device!=win.device || dw<=0 || dh<=0){return;}
@@ -1138,6 +1189,7 @@ fn m_encode(win:MetalHost,target:ptr)->ptr{
             }
             if(Ptr.IsNull(enc)){break;}
             if(d.backdrop){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoBackdrop);}
+            else if(d.mask){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoMask);}
             else if(d.textured){Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoTex);}
             else{Ptr.CallVoid(m_msg(),enc,m_sel("setRenderPipelineState:"),win.psoColor);}
             Ptr.CallVoid(m_msg(),enc,m_sel("setVertexBuffer:offset:atIndex:"),win.vbuf,0,0);

@@ -17,7 +17,7 @@ gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.6.0" }
 
 ### Sampled GPU glass / GPU 采样玻璃（main）
 
-`glass_material` samples an immutable drawn GPU scene once per frame and applies bounded blur, a rounded mask, radial edge displacement and a directional rim. Actual M4 Metal **and CGL** verified 640×320, four panes / one copy / 647 lens-difference pixels on both; explicit solid fallback required on unsupported DX12 or reduced-transparency preference. [Material order, bounds and evidence](docs/components.md#gpu-glass-material). Independent custom material, not an Apple system API.
+`glass_material` samples an immutable drawn GPU scene once per frame and applies bounded blur, a rounded mask, radial edge displacement and a directional rim. Actual M4 Metal **and CGL** verified 640×320, four panes / one copy / 647 lens-difference pixels on both; explicit solid fallback required on unsupported DX12 or reduced-transparency preference. [Material order, bounds and evidence](docs/components.md#gpu-glass-material). Independent custom material, not an Apple system API. `label_mask_sized` adds transparent cached glyph drawing over glass; local `alpha_box` scrims preserve readability without another snapshot. Actual Metal/CGL mask proof over light/dark/glass, DX12 uses explicit text fallback.
 
 ### Compact editor controls / 紧凑编辑器控件（main）
 

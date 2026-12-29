@@ -47,6 +47,32 @@ pub class Ui {
         self.image=gpu.png_for(self.host,path);
         self.path=path;
     }
+
+    fn PaintLabel(x:int64,y:int64,w:int64,h:int64,source:int64,s:string,fg:int64,bg:int64,mask:bool,ink:int64)->bool{
+        var i:int32=0;
+        while(i<self.labels.Len()){
+            const item=self.labels.Get(i);
+            if(item.fg==fg && item.bg==bg && item.image.w==source && item.text==s){
+                if(mask){return gpu.glyph_mask(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h,ink);}
+                gpu.blit(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h);
+                return true;
+            }
+            i+=1;
+        }
+        const img=gpu.label(self.host,s,source,fg,bg);
+        if(img.id==0){return false;}
+        const slot=new Cached{text:s,fg:fg,bg:bg,image:img};
+        if(self.labels.Len()<320){self.labels.Push(slot);}
+        else{
+            const index=self.next as int32;
+            gpu.dispose(self.labels.Get(index).image);
+            self.labels.Set(index,slot);
+            self.next=(self.next+1)%320;
+        }
+        if(mask){return gpu.glyph_mask(self.host,img,x+self.origin_x,y+self.origin_y,w,h,ink);}
+        gpu.blit(self.host,img,x+self.origin_x,y+self.origin_y,w,h);
+        return true;
+    }
 }
 pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
 pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
@@ -532,32 +558,10 @@ pub fn replay(v:Ui,cache:rt.Cache,id:int64)->bool{
     }
     return true;
 }
-fn paint_label(v:Ui,x:int64,y:int64,w:int64,h:int64,source:int64,s:string,fg:int64,bg:int64)->bool{
-    var i:int32=0;
-    while(i<v.labels.Len()){
-        const item=v.labels.Get(i);
-        if(item.fg==fg && item.bg==bg && item.image.w==source && item.text==s){
-            gpu.blit(v.host,item.image,x+v.origin_x,y+v.origin_y,w,h);
-            return true;
-        }
-        i+=1;
-    }
-    const img=gpu.label(v.host,s,source,fg,bg);
-    if(img.id==0){return false;}
-    const slot=new Cached{text:s,fg:fg,bg:bg,image:img};
-    if(v.labels.Len()<320){v.labels.Push(slot);}
-    else{
-        const index=v.next as int32;
-        gpu.dispose(v.labels.Get(index).image);
-        v.labels.Set(index,slot);
-        v.next=(v.next+1)%320;
-    }
-    gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,h);
-    return true;
-}
+fn paint_label(v:Ui,x:int64,y:int64,w:int64,h:int64,source:int64,s:string,fg:int64,bg:int64,mask:bool,ink:int64)->bool{return v.PaintLabel(x,y,w,h,source,s,fg,bg,mask,ink);}
 pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     if(w<=0 || s.Len()==0){return;}
-    paint_label(v,x,y,w,24,w,s,fg,bg);
+    paint_label(v,x,y,w,24,w,s,fg,bg,false,0);
 }
 // Keep the same font aspect ratio: a smaller row samples the existing
 // 24px raster texture at a proportionally larger source width. This avoids
@@ -572,7 +576,19 @@ pub fn label_sized(v:Ui,x:int64,y:int64,w:int64,h:int64,s:string,fg:int64,bg:int
     const source=label_source_width(w,h);
     if(source==0){return false;}
     if(s.Len()==0){return true;}
-    return paint_label(v,x,y,w,h,source,s,fg,bg);
+    return paint_label(v,x,y,w,h,source,s,fg,bg,false,0);
+}
+// Cache white-on-black glyph raster once and tint the coverage on GPU.
+// The underlying scene remains visible between glyphs. Native DX12 currently
+// returns false; callers can fall back to a readable opaque label.
+pub fn label_mask_sized(v:Ui,x:int64,y:int64,w:int64,h:int64,s:string,fg:int64)->bool{
+    const source=label_source_width(w,h);
+    if(source==0 || fg<0 || fg>0xffffff){return false;}
+    if(s.Len()==0){return true;}
+    return paint_label(v,x,y,w,h,source,s,0xffffff,0,true,fg);
+}
+pub fn alpha_box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int64)->bool{
+    return gpu.alpha_box(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,opacity);
 }
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
     const a=x+v.origin_x;const b=y+v.origin_y;

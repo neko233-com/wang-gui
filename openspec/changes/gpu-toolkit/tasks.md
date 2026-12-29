@@ -26,3 +26,5 @@
 - [x] 1.14 Route event router mutations through owners; 83 diagnostics removed, standalone module clean, VM/native 7/7 per lane and strict named package consumer; full GUI diagnostic count 345 remains open.
 
 - [x] 1.15 Implement original bounded sampled GPU material with rounded mask, blur/lens/rim and one immutable scene snapshot on Metal/CGL; exact native pixel/frame count proof and legacy backdrop tests pass. Unsupported DX12 requires explicit fallback; Windows/Linux material execution and native iOS behavior are not claimed.
+
+- [x] 1.16 Implement cached transparent GPU glyph mask on Metal/CGL and local alpha scrim; actual varied-background pixel proof, one raster across colors and one material snapshot, opaque-label fallback for unsupported backend.

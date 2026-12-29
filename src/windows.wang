@@ -196,6 +196,30 @@ pub fn glass_material(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacit
     if(!win.glass.Prepare(win)){return false;}
     return win.glass.Draw(win,x,y,w,h,tint,opacity,blur,corner,lens);
 }
+// Draw a cached white-on-black glyph raster as coverage; unsupported native
+// hosts return false so callers may choose the normal opaque text path.
+pub fn glyph_mask(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64,rgb:int64)->bool{
+    if(win.closed || w<=0 || h<=0 || rgb<0 || rgb>0xffffff || !owns(win,img)){return false;}
+    if(metal.valid(win.surface)){return metal.glyph_mask(win.surface,img.surface,x,y,w,h,rgb);}
+    if(dx.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    flush(win);return win.glass.DrawMask(win,img,x,y,w,h,rgb);
+}
+// A local translucent GPU fill, not another sampled material. Preserve the
+// existing clip, color and blend state; useful for clear-material text scrims.
+pub fn alpha_box(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int64)->bool{
+    if(win.closed || x< -1000000000 || x>1000000000 || y< -1000000000 || y>1000000000 || w<=0 || h<=0 || w>8192 || h>8192 || rgb<0 || rgb>0xffffff || opacity<0 || opacity>255){return false;}
+    if(opacity==0){return true;}
+    const r=rgb/65536;const g=rgb/256%256;const b=rgb%256;const a=(opacity as float64)/255.0;
+    if(metal.valid(win.surface)){metal.rgba(win.surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
+    if(dx.valid(win.dx_surface)){dx.rgba(win.dx_surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
+    if(Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    flush(win);Ptr.CallVoid(gl("glPushAttrib"),0x42041+0x4000);
+    Ptr.CallVoid(gl("glDisable"),3553);Ptr.CallVoid(gl("glDisable"),2929);Ptr.CallVoid(gl("glDisable"),2884);
+    Ptr.CallVoid(gl("glEnable"),3042);Ptr.CallVoid(gl("glBlendFunc"),770,771);
+    Ptr.CallVoid(win.tint,r,g,b,opacity);
+    Ptr.CallVoid(win.begin,7);Ptr.CallVoid(win.draw,x,y);Ptr.CallVoid(win.draw,x+w,y);Ptr.CallVoid(win.draw,x+w,y+h);Ptr.CallVoid(win.draw,x,y+h);Ptr.CallVoid(win.end);
+    Ptr.CallVoid(gl("glPopAttrib"));return true;
+}
 pub fn glass_snapshot_count(win:Host)->int64{
     if(metal.valid(win.surface)){return win.surface.backdropCopies;}
     return win.glass.copies;
@@ -1431,17 +1455,19 @@ pub fn end_program(s:Program){
 // texture per context; snapshot the drawn background only once each frame.
 pub class GlGlass {
     program:Program; image:Image; attempted:bool; copyAttempted:bool; copied:bool; copies:int64;
+    maskProgram:Program; maskAttempted:bool;
 
     fn Reset(){self.copyAttempted=false;self.copied=false;self.copies=0;}
 
     fn Dispose(contextActive:bool){
         if(contextActive){
-            dispose_program(self.program);dispose(self.image);
+            dispose_program(self.program);dispose(self.image);dispose_program(self.maskProgram);
         }else{
             // Lost or already-destroyed context owns GPU object cleanup.
             if(!Ptr.IsNull(self.program.scratch)){Ptr.Free(self.program.scratch);}
+            if(!Ptr.IsNull(self.maskProgram.scratch)){Ptr.Free(self.maskProgram.scratch);}
         }
-        self.program=empty_program();self.image=empty();self.attempted=false;self.Reset();
+        self.program=empty_program();self.image=empty();self.maskProgram=empty_program();self.maskAttempted=false;self.attempted=false;self.Reset();
     }
 
     fn Prepare(win:Host)->bool{
@@ -1481,6 +1507,23 @@ pub class GlGlass {
         self.copied=true;self.copies+=1;return true;
     }
 
+    fn DrawMask(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64,rgb:int64)->bool{
+        if(self.maskProgram.id==0){
+            if(self.maskAttempted){return false;}
+            self.maskAttempted=true;self.maskProgram=mesh_program(mask_vertex(),mask_fragment());
+            if(self.maskProgram.id==0){return false;}
+        }
+        begin_program(self.maskProgram,img);
+        uniform4(self.maskProgram,"ink",((rgb/65536) as float64)/255.0,((rgb/256%256) as float64)/255.0,((rgb%256) as float64)/255.0,1.0);
+        Ptr.CallVoid(gl("glPushAttrib"),0x4000); // blend state
+        Ptr.CallVoid(gl("glDisable"),2929);Ptr.CallVoid(gl("glDisable"),2884);
+        Ptr.CallVoid(gl("glEnable"),3042);Ptr.CallVoid(gl("glBlendFunc"),770,771);
+        Ptr.CallVoid(win.begin,7);
+        Ptr.CallVoid(win.uv,0,0);Ptr.CallVoid(win.draw,x,y);Ptr.CallVoid(win.uv,1,0);Ptr.CallVoid(win.draw,x+w,y);
+        Ptr.CallVoid(win.uv,1,1);Ptr.CallVoid(win.draw,x+w,y+h);Ptr.CallVoid(win.uv,0,1);Ptr.CallVoid(win.draw,x,y+h);
+        Ptr.CallVoid(win.end);Ptr.CallVoid(gl("glPopAttrib"));end_program(self.maskProgram);return true;
+    }
+
     fn Draw(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
         if(!self.copied || self.program.id==0 || self.image.id==0){return false;}
         begin_program(self.program,self.image);
@@ -1498,7 +1541,15 @@ pub class GlGlass {
         return true;
     }
 }
-pub fn empty_glass()->GlGlass{return new GlGlass{program:empty_program(),image:empty(),attempted:false,copyAttempted:false,copied:false,copies:0};}
+pub fn empty_glass()->GlGlass{return new GlGlass{program:empty_program(),image:empty(),attempted:false,copyAttempted:false,copied:false,copies:0,maskProgram:empty_program(),maskAttempted:false};}
+fn mask_vertex()->string{return r#"#version 120
+void main(){gl_Position=ftransform();gl_TexCoord[0]=gl_MultiTexCoord0;}
+"#;}
+fn mask_fragment()->string{return r#"#version 120
+uniform sampler2D source;
+uniform vec4 ink;
+void main(){vec3 c=texture2D(source,gl_TexCoord[0].xy).rgb;float coverage=clamp(dot(c,vec3(0.2126,0.7152,0.0722)),0.0,1.0);gl_FragColor=vec4(ink.rgb,coverage);}
+"#;}
 fn glass_vertex()->string{return r#"#version 120
 void main(){gl_Position=ftransform();}
 "#;}
