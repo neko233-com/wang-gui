@@ -55,11 +55,29 @@ def main(binary):
             b, pb, tb = launch(binary, root, "B"); processes.append(b)
             initial = request(pa, "A", ta, "inspect")
             other = request(pb, "B", tb, "inspect")
-            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 5
+            assert initial["ok"] and initial["context"] == "count=0" and len(initial["controls"]) == 6
             assert other["context"] == "count=0" and pa != pb and initial["fingerprint"] != other["fingerprint"]
             assert request(pa,"A",tb,"inspect") == {"ok":False,"code":"unauthorized"}
             assert request(pb,"A",ta,"inspect") == {"ok":False,"code":"unauthorized"}
             stamp = dict(frame=initial["frame"], fingerprint=initial["fingerprint"])
+            page = request(pa,"A",ta,"query",role="tab",limit=1)
+            assert page["ok"] and page["total"]==2 and page["offset"]==0 and page["nextOffset"]==1 and "context" not in page
+            assert page["controls"][0]["label"]=="First choice" and page["controls"][0]["states"]==["selected"] and page["controls"][0]["actions"]==["activate"]
+            second_page=request(pa,"A",ta,"query",role="tab",offset=1,limit=1,**stamp)
+            assert second_page["controls"][0]["ordinal"]==1 and second_page["nextOffset"]==-1
+            assert request(pa,"A",ta,"query",id="choice")["total"]==2
+            assert request(pa,"A",ta,"query",role="checkbox")["controls"]==[]
+            assert request(pa,"A",ta,"query",role="invalid")["code"]=="invalid-request"
+            assert request(pa,"A",ta,"query",offset=1)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"query",limit=129)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"inspect",limit=1)["code"]=="invalid-request"
+            assert request(pa,"A",ta,"action",id="disabled",**stamp)["code"]=="action-unavailable"
+            disabled=request(pa,"A",ta,"query",id="disabled")["controls"][0]
+            assert disabled["states"]==["disabled"] and disabled["actions"]==[]
+            default=request(pa,"A",ta,"query",id="edit/汉")["controls"][0]
+            assert default["role"]=="control" and default["label"]=="edit/汉" and default["actions"]==["activate"]
+            assert request(pb,"B",ta,"query")=={"ok":False,"code":"unauthorized"}
+
             ambiguous = request(pa,"A",ta,"action",id="choice",**stamp)
             assert ambiguous["code"] == "ambiguous-control" and [c["ordinal"] for c in ambiguous["candidates"]] == [0,1]
             assert request(pa,"A",ta,"action",id="choice",ordinal=2,**stamp)["code"] == "unknown-control"
@@ -75,6 +93,7 @@ def main(binary):
             action = request(pa,"A",ta,"action",id="choice",ordinal=1,**stamp)
             assert action["ok"] and action["data"] == "choice:1:140:20"
             assert request(pa,"A",ta,"action",id="choice",ordinal=0,**stamp)["code"] == "stale-frame"
+            assert request(pa,"A",ta,"query",role="tab",offset=1,limit=1,**stamp)["code"]=="stale-frame"
             after = request(pa,"A",ta,"inspect"); assert after["context"] == "count=1"
             assert request(pb,"B",tb,"inspect") == other
             second = request(pa,"A",ta,"action",id="edit/汉",frame=after["frame"],fingerprint=after["fingerprint"])
@@ -86,7 +105,7 @@ def main(binary):
                 frame = request(port,name,token,"inspect")
                 assert request(port,name,token,"close",frame=frame["frame"],fingerprint=frame["fingerprint"])["ok"]
                 assert proc.wait(timeout=4)==0, proc.stderr.read().decode()
-            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass")
+            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass")
         finally:
             for proc in processes:
                 if proc.poll() is None:

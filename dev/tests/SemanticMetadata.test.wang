@@ -1,0 +1,19 @@
+import "../src/Dev.wang" as dev;
+@Version("1")
+@Test
+fn SemanticSnapshotRejectsBadMetadata(){
+    const session=dev.Open("local","","127.0.0.1:0");Assert(!session.IsOpen());
+    const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"id",X:0,Y:0,Width:20,Height:20});
+    const fields:List<dev.Semantic> = List.New();const states:List<string> = List.New();states.Push("selected");
+    const metadata=new dev.Semantic{Id:"id",Ordinal:0,Role:"button",Label:"Readable",States:states,CanActivate:true};fields.Push(metadata);
+    Assert(session.PublishSemanticContext(20,20,controls,fields,""));const frame=session.Frame();const stamp=session.Fingerprint();
+    metadata.Role="arbitrary";Assert(!session.PublishSemanticContext(20,20,controls,fields,""));metadata.Role="button";
+    metadata.Ordinal=1;Assert(!session.PublishSemanticContext(20,20,controls,fields,""));metadata.Ordinal=0;
+    states.Push("selected");Assert(!session.PublishSemanticContext(20,20,controls,fields,""));states.Pop();
+    states.Set(0,"disabled");Assert(!session.PublishSemanticContext(20,20,controls,fields,""));metadata.CanActivate=false;
+    states.Push("enabled");Assert(!session.PublishSemanticContext(20,20,controls,fields,""));states.Pop();
+    AssertEq(session.Frame(),frame);AssertEq(session.Fingerprint(),stamp);
+    Assert(session.PublishSemanticContext(20,20,controls,fields,""));AssertEq(session.Frame(),frame+1);Assert(session.Fingerprint()!=stamp);
+    fields.Push(metadata);Assert(!session.PublishSemanticContext(20,20,controls,fields,""));
+    session.Close();
+}

@@ -9,7 +9,16 @@ fn Publish(s:dev.Session,revision:int64){
     controls.Push(new dev.Control{Id:"under",X:0,Y:60,Width:80,Height:40});
     controls.Push(new dev.Control{Id:"over",X:0,Y:60,Width:40,Height:40});
     controls.Push(new dev.Control{Id:"edit/汉",X:100,Y:60,Width:80,Height:40});
-    Assert(s.PublishContext(200,120,controls,"count="+ToString(revision)));
+    controls.Push(new dev.Control{Id:"disabled",X:100,Y:105,Width:80,Height:15});
+    const metadata:List<dev.Semantic> = List.New();const choiceStates:List<string> = List.New();choiceStates.Push("selected");
+    metadata.Push(new dev.Semantic{Id:"choice",Ordinal:0,Role:"tab",Label:"First choice",States:choiceStates,CanActivate:true});
+    const otherStates:List<string> = List.New();otherStates.Push("enabled");
+    metadata.Push(new dev.Semantic{Id:"choice",Ordinal:1,Role:"tab",Label:"Other choice",States:otherStates,CanActivate:true});
+    const disabledStates:List<string> = List.New();disabledStates.Push("disabled");
+    metadata.Push(new dev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"Unavailable action",States:disabledStates,CanActivate:false});
+    Assert(s.PublishSemanticContext(200,120,controls,metadata,"count="+ToString(revision)));
+    // Published metadata is an owned deep snapshot, not a live alias.
+    choiceStates.Set(0,"disabled");
 }
 fn main(){
     const args=os.args();AssertEq(args.Len(),2);const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
