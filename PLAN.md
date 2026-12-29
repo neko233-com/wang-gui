@@ -460,3 +460,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   prepare1198/upload487/render-readback142/tiled451/retire2. Scoped
   specimen, not universal segmentation, visible/GPU or production FPS.
   [Exact receipt](drawlist/README.md#explicit-declared-mixed-label-fallback-actual-native-cpu).
+
+- [x] Shared portable native WGIE queue20,016B exact canonical LE/UTF8/
+  cursor/payload/reset validation, ASan/UBSan and actual Mac internal
+  host same pixel/lifecycle proof with shared C event code, pure reader
+  sequence4; WGW1 bytes identical. Windows isolated CPU DIB/BitBlt
+  adapter same WGCP/page/WGIE cross-compiled strict and linked x64
+  test PE9b2fd8a7 (no actual Win execution/transfer), native DPI scope,
+  immutable pages, bounded one tile scratch and no StretchBlt/GPU.
+  [Receipt](input/WindowProvider.md#shared-portable-native-wgie-queue-and-windows-adapter-cross-link).

@@ -188,3 +188,71 @@ Actual input tests5/5 VM and5/5 native.
 
 WGIE timestamps are actual monotonic session observations, so repeat
 lifecycle can have different timestamps/hash without semantic change.
+
+## Shared portable native WGIE queue and Windows adapter cross-link
+
+The native event queue candidate is now one portable C implementation
+used by both isolated host adapters: 20,016B queue, exactly 64 records/
+16KiB payload, each text ≤1024 bytes, fixed WGIE/1 canonical LE wire,
+strict UTF8/selection boundary/control character semantics and ordered
+monotonic observation. Invalid/overflow explicitly resets queued input;
+stale expected cursor or insufficient output capacity cannot consume it.
+The owner supplies actual platform monotonic time; no synthetic input
+API exposed to Wang. After reset delivery, adapter queues an actual
+metrics/visibility/focus snapshot; app cursor must acknowledge reset
+before accepting that next batch. Exact queue ASan/UBSan test passes
+malformed UTF8/overlong/surrogate/range, composition boundaries, record
+and text cap, timestamp and exhausted sequence, stale/small nonconsuming.
+Native candidate source SHA256
+`4769c3a167cbc2333c13c87cbfdcd1ac4d8ff65de95b9b70b925cd878749c4a1`,
+header `458260aed5352278a27a81d9f50bd52f8dbdc3bd138bccb8826fd8feb7328b6f`,
+test `98024d837a4ecb218fde7968984369e69b177bb60fcffe200eb9058aa4072940`.
+
+Actual isolated Mac host reuses that C queue, not its prior ObjC encoder.
+Two nonkey owned windows, same WGCP exact own-view initial/dirty/resize
+pixels, all native pages freed, stale/foreign/thread/partial/small poll
+refused. All three WGW1 packets byte-identical to above; actual WGIE
+lifecycle240B SHA256
+`4f95e4b4a9eb04090a17b820d5f1f77d3d5c2974262ecc1bde1ba9c5a3bf2275`,
+resize112B
+`b560b8a00a68cfb58b9643c0178d550a08357b6a8a90b4b3d075e40763d3d7c4`;
+relative actual timestamps naturally differ. Pure stock0 Wang receipt
+reader still native semantics sequence4 (actual VM readback this stage).
+Mac adapter SHA256
+`5e163e9bd2591615472e83e7d99c33deb26d3abf8c02b831937f4a65bbe23042`,
+actual native test
+`750922bac2b70b8668021b286f7d11496dfb9696acf12b701922b877c5126026`.
+No physical input or present.
+
+The isolated Windows native C adapter draft now cross-compiles against
+the exact same portable WGCP parser, immutable page backing and WGIE
+queue. Native CPU backend5, UI thread bound by compiler runtime startup,
+explicit nonactivating mode0 bottom HWND or interactive mode1 without
+programmatic foreground activation. Temporary per-monitor-v2 thread
+DPI context, actual client backing/dpi/resize epoch, logical Q8 returned;
+invalid size excludes old accepted image, not stretch. Each intersecting
+tile converts RGBA→one reusable 256×256 top-down BGRA DIB scratch per
+window (≤262144B, separate from page budget) and `BitBlt` 1:1 exact
+intersection. `GdiFlush` guards before rewriting the reusable scratch and
+after painting; no `StretchBlt`, app D3D or system widget appearance.
+User-requested input only on actual focused own interactive window:
+coordinate/physical scan-code subset with explicit unknown diagnostic,
+capture loss/focus cancellation, UTF16 surrogate handling and bounded
+IMM32 composition/commit. No global hooks/injection or external OS
+toolkit. OS IME physical behavior and interactive mode remain untested.
+
+Cross-compiled native provider COFF with strict `-Wall -Wextra -Werror`,
+source SHA256
+`175650399c0aa2ea3500dd72e2f9973cd08a2fa453d29643f9e01959df5bf30b`,
+COFF
+`eff48b58131161b99668b5310e97816cc2dce5474bd5ac893dd1fb6d569c4470`.
+Isolated linked native Windows x64 PE32+ test200169B SHA256
+`9b2fd8a7745e56099916b14ca363e9ca123de861b846782f802a85ccc286d191`,
+test source
+`c1be2a0b1b178cafa62d5edafc12f28440385de1ee4e5f1eabe7ccc158c22334`.
+Imports only USER32/GDI32/IMM32/KERNEL32 and Windows UCRT api-ms-win-crt;
+test WM_PRINTCLIENT own DIB branch is compile-time test-only. No Windows
+execution/transfer or actual typed Wang PE claim in this stage. Earlier
+actual Windows own DIB proof [separate](CpuWindowPresentation.md);
+compiler-owned bundled profile and physical execution of this exact
+adapter remain future gates. Maintainer SDK is not a user dependency.
