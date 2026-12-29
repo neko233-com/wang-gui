@@ -1,0 +1,25 @@
+// Tiny synthetic native inspector; no visible window, no real app data.
+import "../src/Dev.wang" as dev;
+import fs;
+import os;
+@Version("1")
+fn Publish(s:dev.Session,count:int64){
+    const controls:List<dev.Control> = List.New();const metadata:List<dev.Semantic> = List.New();const links:List<dev.SemanticLink> = List.New();
+    controls.Push(new dev.Control{Id:"group",X:0,Y:0,Width:20,Height:20});controls.Push(new dev.Control{Id:"group",X:40,Y:0,Width:20,Height:20});
+    controls.Push(new dev.Control{Id:"bump",X:80,Y:0,Width:20,Height:20});
+    var longLabel="";for i in 0..240{longLabel+="x";}
+    for i in 0..320{
+        const id="item:"+ToString(i);const states:List<string> = List.New();states.Push("enabled");
+        var role="treeitem";var label="Short "+ToString(i);if(i>=160){role="listitem";label=longLabel;}
+        controls.Push(new dev.Control{Id:id,X:(i%16)*20,Y:30+(i/16)*20,Width:19,Height:19});
+        metadata.Push(new dev.Semantic{Id:id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:false});
+        links.Push(new dev.SemanticLink{ChildId:id,ChildOrdinal:0,ParentId:"group",ParentOrdinal:i%2});
+    }
+    Assert(s.PublishTreeContext(400,500,controls,metadata,links,"context-not-in-batch:"+ToString(count)));
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),2);const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
+    var count:int64=0;Publish(s,count);Io.Println("ready "+s.Address());const deadline=Time.NowUs()+30000000;
+    while(Time.NowUs()<deadline){const request=s.Poll();if(request.Ready){if(request.Operation=="action"){AssertEq(request.Id,"bump");count+=1;Publish(s,count);Assert(s.Reply(true,"ok","changed"));}else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}else{Assert(false);}}Time.SleepMs(1);}
+    s.Close();Assert(false);
+}
