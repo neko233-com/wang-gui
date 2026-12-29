@@ -30,6 +30,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Explicit Dev-only logical keyboard focus/navigation (`focus`, `focus-next`, `focus-previous`) bound to opted focusable roles and at most one current focused navigation control, disabled/busy/stale/occluded refused. Strict VM/native 1/1; two actual native packaged app-owned event routers verify next/previous, disabled skip, readonly, modal scope/restore, stale and independent instance, actual offscreen Metal focus-ring pixels with verified receipt/hash. No OS key injection or physical focus claim.
 
+- [x] Actual native packaged Mac semantic CLI proof of logical focus/navigation (`focus`, `focus-next`, `focus-previous`) on reviewed transport 3e55646. Local event router modal/disabled/readonly/restoration, stale and no coordinates/value; actual offscreen Metal ring pixel/verified capture SHA, token-free reply and exact owned cleanup. Physical OS input remains separate.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits).

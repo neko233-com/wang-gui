@@ -66,6 +66,12 @@ python3 "$TOOL" action --output-root /private/owned/DevEditor --id preview --act
   --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
 python3 "$TOOL" action --output-root /private/owned/DevEditor --id timeline --action set-value --value 5 \
   --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
+# App-local logical keyboard focus; no physical OS key event or arbitrary injection.
+python3 "$TOOL" action --output-root /private/owned/DevEditor --id name --action focus \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
+# Query/inspect again, then use the exact newly focused control and current stamp.
+python3 "$TOOL" action --output-root /private/owned/DevEditor --id name --action focus-next \
+  --generation "$GEN" --frame "$FRAME" --fingerprint "$FINGERPRINT"
 python3 "$TOOL" logs --output-root /private/owned/DevEditor
 python3 "$TOOL" rebuild --output-root /private/owned/DevEditor
 python3 "$TOOL" stop --output-root /private/owned/DevEditor
@@ -81,6 +87,8 @@ The `dev` command prints one readiness JSON and stays in the foreground until `s
 Latest semantic wrapper proof: `python3 dev/tests/VerifySemanticTool.py --compiler <reviewed compiler> --gui-commit 2c5eb5a1c6fd8e444a9c78760069061e2bb4eee2` installs that exact typed package while its named ref is current, then builds a separate owned headless native app package, not an in-process mock. Actual Mac acceptance passed `query`, `children`, legacy activation, typed text digest, checkbox toggle, numeric slider mutation, stale frame/generation, secret-free replies and owned stop/cleanup. Run against the exact desired reviewed named-ref commit when it advances. This does not replace the independent Windows current-compiler app gate or prove app-specific semantic metadata adoption.
 
 Verified native capture proof: `python3 dev/tests/VerifyCaptureTool.py --compiler <reviewed compiler> --gui-commit 9cc2d45cb6f24dbdd867168086881ba445015b0f` installs the exact reviewed transport package while its named ref is current, builds two independently packaged offscreen Metal GPU apps on Mac and verifies actual distinct native pixels, exact frame receipt and streamed file SHA-256. Stale request, changed redraw, generic success, unsafe/reused basename, malformed BMP size/header, stale generation/instance isolation and owned shutdown pass. `VerifyCaptureBoundary.py` refutes hardlink/symlink/device/traversal in tiny owned files; actual two native offscreen receipts also pass the same owner/single-link verifier. Windows current-compiler capture runtime gate remains separate. No visible window, private app data, arbitrary file reads or actual physical pointer claim. Run against the exact reviewed named-ref commit when it advances.
+
+Logical focus CLI proof: `python3 dev/tests/VerifyFocusTool.py --compiler <reviewed compiler> --gui-commit 3e55646f212fb8725977b41e2ceebefda970f073` uses an isolated native app package and actual app-owned event router, verified `focus`, `focus-next`, `focus-previous`, readonly, modal/disabled/restore and stale, rejects coordinates/value for logical focus, actual offscreen GPU focus-ring receipt and streamed SHA-256, token-free response and owned cleanup. No OS keyboard/system accessibility or physical focus claim.
 
 ### Candidate, safety, and resource limits
 

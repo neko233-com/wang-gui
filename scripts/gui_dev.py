@@ -569,7 +569,7 @@ def validate_action_fields(op, fields):
     if "ordinal" in fields and not exact_integer(fields["ordinal"],0,4095):
         fail("invalid control ordinal")
     action=fields.get("action","activate")
-    if action not in ("activate","set-text","toggle","set-value"):
+    if action not in ("activate","set-text","toggle","set-value","focus","focus-next","focus-previous"):
         fail("unsupported semantic action")
     if ("x" in fields)!=("y" in fields):
         fail("provide both action coordinates")
@@ -979,7 +979,7 @@ def main():
         if name=="action":
             control.add_argument("--x",type=int)
             control.add_argument("--y",type=int)
-            control.add_argument("--action",choices=("activate","set-text","toggle","set-value"),default="activate")
+            control.add_argument("--action",choices=("activate","set-text","toggle","set-value","focus","focus-next","focus-previous"),default="activate")
             control.add_argument("--value",help="non-sensitive single-line text (empty clears) or exact decimal slider integer")
     args = parser.parse_args()
     try:
