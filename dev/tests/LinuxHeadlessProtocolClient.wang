@@ -1,0 +1,55 @@
+// External native Wang client for isolated Linux two-process protocol proof.
+// Token files live in caller-owned fixtures, never argv or output.
+import fs;
+import os;
+@Version("1")
+class Client { Instance:string; Address:string; Token:string; }
+fn Request(c:Client,fields:json)->json{
+    Json.Set(fields,"instance",Json.FromString(c.Instance));Json.Set(fields,"token",Json.FromString(c.Token));
+    const frame=Bytes.FromString(Json.Stringify(fields)+"\n");Assert(frame.Len()<=4096);
+    const h=Net.TcpConnect(c.Address);Assert(h>0);Net.TcpSetNonblocking(h,true);
+    const deadline=Time.NowUs()+4000000;var sent:int64=0;
+    // Deliberately split a request, then respect bounded actual progress.
+    while(sent<frame.Len()&&Time.NowUs()<deadline){var cap=(frame.Len() as int64)-sent;if(sent==0&&cap>17){cap=17;}
+        const n=Net.TryTcpSendWindow(h,frame,sent,cap);Assert(n>=-1&&n!=0);if(n>0){sent+=n;if(sent==17){Time.SleepMs(20);}}else{Time.SleepMs(1);}}
+    AssertEq(sent,frame.Len() as int64);
+    const data=Bytes.New(65536);var used:int64=0;var finished=false;
+    while(used<data.Len()&&Time.NowUs()<deadline&&!finished){const n=Net.TryTcpRecvInto(h,data,used,(data.Len() as int64)-used);Assert(n>=-1);
+        if(n>0){used+=n;if(data[(used-1) as int32]==10){finished=true;}}else if(n==0){break;}else{Time.SleepMs(1);}}
+    Net.Close(h);Assert(finished&&used>1);return Json.Parse(data.Slice(0,used as int32-1).AsString());
+}
+fn Op(name:string)->json{const x=Json.Object();Json.Set(x,"op",Json.FromString(name));return x;}
+fn Ref(name:string,frame:json)->json{const x=Op(name);Json.Set(x,"frame",Json.Get(frame,"frame"));Json.Set(x,"fingerprint",Json.Get(frame,"fingerprint"));return x;}
+fn StringField(x:json,key:string,value:string){Json.Set(x,key,Json.FromString(value));}
+fn Ok(x:json)->bool{return Json.AsBool(Json.Get(x,"ok"));}
+fn Code(x:json)->string{return Json.AsString(Json.Get(x,"code"));}
+fn Inspect(c:Client)->json{const x=Request(c,Op("inspect"));Assert(Ok(x));Assert(!Json.AsBool(Json.Get(x,"verifiedCapture")));return x;}
+fn Query(c:Client,id:string)->json{const q=Op("query");StringField(q,"id",id);const r=Request(c,q);Assert(Ok(r));return r;}
+fn Action(c:Client,frame:json,id:string,kind:string,value:json,hasValue:bool)->json{
+    const op=Ref("action",frame);StringField(op,"id",id);if(kind!=""){StringField(op,"action",kind);}if(hasValue){Json.Set(op,"value",value);}return Request(c,op);
+}
+fn ReadClient(root:string,id:string,address:string)->Client{
+    Assert(address.StartsWith("127.0.0.1:")&&address.Len()<=21);const token=fs.read_text(root+"/token");AssertEq(token.Len(),64);return new Client{Instance:id,Address:address,Token:token};
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),4);const a=ReadClient(args.Get(0),"A",args.Get(1));const b=ReadClient(args.Get(2),"B",args.Get(3));Assert(a.Address!=b.Address&&a.Token!=b.Token);
+    const initial=Inspect(a);const other=Inspect(b);AssertEq(Json.AsString(Json.Get(initial,"context")),"count=0");AssertEq(Json.AsString(Json.Get(other,"context")),"count=0");
+    const wrong=new Client{Instance:"B",Address:b.Address,Token:a.Token};AssertEq(Code(Request(wrong,Op("inspect"))),"unauthorized");
+    const query=Op("query");StringField(query,"role","tab");Json.Set(query,"limit",Json.FromI64(1));const page=Request(a,query);Assert(Ok(page));AssertEq(Json.AsI64(Json.Get(page,"total")),2);AssertEq(Json.AsI64(Json.Get(page,"nextOffset")),1);
+    const next=Ref("query",page);StringField(next,"role","tab");Json.Set(next,"limit",Json.FromI64(1));Json.Set(next,"offset",Json.FromI64(1));const second=Request(a,next);Assert(Ok(second));AssertEq(Json.AsI64(Json.Get(second,"nextOffset")),-1);
+    const children=Op("children");StringField(children,"id","choice");Json.Set(children,"ordinal",Json.FromI64(0));const hierarchy=Request(a,children);Assert(Ok(hierarchy));AssertEq(Json.AsI64(Json.Get(hierarchy,"total")),5);
+    const ambiguous=Ref("action",initial);StringField(ambiguous,"id","choice");AssertEq(Code(Request(a,ambiguous)),"ambiguous-control");
+    const occluded=Ref("action",initial);StringField(occluded,"id","under");Json.Set(occluded,"x",Json.FromI64(10));Json.Set(occluded,"y",Json.FromI64(70));AssertEq(Code(Request(a,occluded)),"occluded-control");
+    const change=Ref("action",initial);StringField(change,"id","choice");Json.Set(change,"ordinal",Json.FromI64(1));Assert(Ok(Request(a,change)));AssertEq(Code(Request(a,Ref("close",initial))),"stale-frame");
+    const field=Query(a,"field");Assert(Ok(Action(a,field,"field","set-text",Json.FromString("hello汉"),true)));const typed=Inspect(a);Assert(Json.AsString(Json.Get(typed,"context")).EndsWith("textHash="+Crypto.Sha256("hello汉")));
+    AssertEq(Code(Action(a,typed,"secret","set-text",Json.FromString("x"),true)),"action-unavailable");Assert(Ok(Action(a,typed,"field","set-text",Json.FromString(""),true)));
+    const box=Query(a,"checkbox");Assert(Ok(Action(a,box,"checkbox","toggle",Json.Null(),false)));
+    const slider=Query(a,"slider");AssertEq(Code(Action(a,slider,"slider","set-value",Json.FromI64(7),true)),"invalid-value");Assert(Ok(Action(a,slider,"slider","set-value",Json.FromI64(-5),true)));
+    const numeric=Query(a,"slider");Assert(Json.Stringify(Json.Get(numeric,"controls")).Contains("\"value\":-5"));
+    AssertEq(Json.Stringify(Inspect(b)),Json.Stringify(other));
+    const capture=Ref("capture",Inspect(a));Json.Set(capture,"verified",Json.FromBool(true));AssertEq(Code(Request(a,capture)),"capture-unavailable");
+    // Partial client monopolization is time-bounded by server; retry a real request afterward.
+    const stalled=Net.TcpConnect(a.Address);Assert(stalled>0);AssertEq(Net.TcpSendBytes(stalled,b"{"),1);Time.SleepMs(2200);Net.TcpSetNonblocking(stalled,true);const tiny=Bytes.New(1);AssertEq(Net.TryTcpRecvInto(stalled,tiny,0,1),0);Net.Close(stalled);
+    Assert(Ok(Request(a,Ref("close",Inspect(a)))));Assert(Ok(Request(b,Ref("close",Inspect(b)))));
+    Io.Println("linux-native-headless-dev-ok instances=2 query=pass hierarchy=pass typed-actions=pass auth=pass stale=pass capture-unavailable=pass timeout=pass close=pass");
+}
