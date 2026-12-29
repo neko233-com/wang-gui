@@ -1,0 +1,46 @@
+import "../src/DrawList.wang" as paint;
+import "../../font-engine/src/FontEngine.wang" as font;
+import "../../atlas/src/Atlas.wang" as atlas;
+@Version("1")
+class Occurrence { Key:string;GlyphId:int32;PhaseX:int32;PhaseY:int32;X:int64;Y:int64;Width:int32;Height:int32; }
+class Candidate { Selection:paint.GlyphFontSelection;PlanSha:string;Page:atlas.PageData;Glyphs:[paint.GlyphAtlasDraw];Reference:paint.DrawPacket;AdvanceQ6:int64; }
+fn Build(cache:font.CachedFont,dpi:int32)->Candidate{
+    const ppem=font.PhysicalPpemQuarter(12,dpi);Assert(ppem>0);const info=cache.Info();Assert(info.Ok);
+    const selection=new paint.GlyphFontSelection{ContentSha256:info.Digest,FaceIndex:info.FaceIndex,DevicePpemQuarter:ppem,HintMode:"NativeNormal",StyleKey:"Regular",VariationSha256:"",FallbackSha256:""};Assert(paint.FontSelectionKey(selection)!="");
+    var specs:[atlas.TileSpec]=[];var payloads:[atlas.Payload]=[];const occurrences:List<Occurrence> = List.New();var reference=paint.Create(320,80,0x202126,4096,0);
+    const strings:[string]=["Il1 AV To Á","中骨骼"];const scripts:[string]=["Latn","Hani"];const languages:[string]=["en","zh-cn"];var widest:int64=0;
+    for line in 0..2{const shaped=cache.Shape(strings[line],ppem,font.DirectionLeftToRight(),font.ScriptTag(scripts[line]),languages[line],Bytes.New(0),font.HintNativeNormal());Assert(shaped.Ok&&shaped.Missing==0&&shaped.Glyphs.Len()>0);var penX:int64=49*16;var penY:int64=(31+line*32)*64+16;
+        for i in 0..shaped.Glyphs.Len(){const g=shaped.Glyphs[i];const pos=font.PositionFromQ6(penX+g.XOffsetQ6 as int64);const baseline=font.PositionFromQ6(penY-g.YOffsetQ6 as int64);Assert(pos.Ok&&baseline.Ok);penX+=g.XAdvanceQ6 as int64;penY-=g.YAdvanceQ6 as int64;
+            const mask=cache.Raster(g.Glyph,ppem,pos.Phase,baseline.Phase,font.HintNativeNormal());Assert(mask.Ok);if(mask.Width==0||mask.Height==0){continue;}const key=paint.GlyphAtlasKey(selection,g.Glyph,pos.Phase,baseline.Phase);Assert(key!="");var found=false;for j in 0..specs.Len(){if(specs[j].Id==key){found=true;break;}}
+            if(!found){specs.Push(new atlas.TileSpec{Id:key,Width:mask.Width,Height:mask.Height});const tile=atlas.MakeGlyphTile(key,mask.Width,mask.Height,mask.Alpha);Assert(tile.Ok);payloads.Push(tile);}
+            const x=pos.Pixel+mask.OffsetX;const y=baseline.Pixel+mask.OffsetY;Assert(x>=0&&y>=0&&x+mask.Width<=320&&y+mask.Height<=80);Assert(reference.AlphaMask(x,y,mask.Width,mask.Height,mask.Alpha,0xf2f4f7,255));occurrences.Push(new Occurrence{Key:key,GlyphId:g.Glyph,PhaseX:pos.Phase,PhaseY:baseline.Phase,X:x,Y:y,Width:mask.Width,Height:mask.Height});}
+        const advance=penX-49*16;if(advance>widest){widest=advance;}
+    }
+    const plan=atlas.BuildAtlas(specs,128,128,1,1);Assert(plan.Ok&&plan.Pages.Len()==1);const page=atlas.MaterializePage(plan,0,payloads);Assert(page.Ok);var glyphs:[paint.GlyphAtlasDraw]=[];
+    for i in 0..occurrences.Len(){const item=occurrences[i];var found:int32=-1;for j in 0..plan.Placements.Len(){if(plan.Placements[j].Id==item.Key){found=j;break;}}Assert(found>=0);const placed=plan.Placements[found];AssertEq(placed.Width,item.Width);AssertEq(placed.Height,item.Height);glyphs.Push(new paint.GlyphAtlasDraw{Key:item.Key,GlyphId:item.GlyphId,PhaseX:item.PhaseX,PhaseY:item.PhaseY,PageIndex:0,AtlasX:placed.X,AtlasY:placed.Y,Width:item.Width,Height:item.Height,ScreenX:item.X,ScreenY:item.Y,RGB:0xf2f4f7,Opacity:255});}
+    return new Candidate{Selection:selection,PlanSha:plan.Fingerprint,Page:page,Glyphs:glyphs,Reference:reference.Packet(),AdvanceQ6:widest};
+}
+fn BuildSelected(sans:font.CachedFont,serif:font.CachedFont,index:int32,dpi:int32)->Candidate{if(index<2){return Build(sans,dpi);}return Build(serif,dpi);}
+fn Binding(candidate:Candidate,handle:int64)->paint.GlyphPageBinding{return new paint.GlyphPageBinding{PageIndex:0,Width:candidate.Page.Width,Height:candidate.Page.Height,ContentSha256:Crypto.Sha256Hex(Crypto.HexEncode(candidate.Page.Data)),Handle:handle};}
+class Packet { Receipt:paint.GlyphBatchReceipt;Data:bytes; }
+fn Frame(candidate:Candidate,handle:int64)->Packet{var frame=paint.CreateTextureFrame(320,80,0x202126,128,0);const receipt=frame.AppendGlyphAtlas(candidate.Selection,candidate.PlanSha,[Binding(candidate,handle)],candidate.Glyphs);Assert(receipt.Ok);const packet=frame.PacketV2();Assert(packet.Ok);return new Packet{Receipt:receipt,Data:packet.Data};}
+fn Compare(a:bytes,b:bytes)->int32{AssertEq(a.Len(),b.Len());var difference:int32=0;for i in 0..a.Len(){difference=Math.Imax(difference,Math.Iabs(a[i]-b[i])) as int32;}return difference;}
+fn CompareTile(tile:paint.CpuTileReceipt,data:bytes,full:bytes){for y in 0..tile.Height{for x in 0..tile.Width{const src=(((tile.Y+y)*320+tile.X+x)*4) as int32;const dst=((y*tile.Width+x)*4) as int32;for c in 0..4{AssertEq(data[dst+c],full[src+c]);}}}}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const sans=font.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,128,1048576);const serif=font.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,128,1048576);Assert(sans.Ready()&&serif.Ready());
+    var cpu=paint.CreateCpuTextureSurface(320,80,1048576,61);var tiled=paint.CreateCpuTiledSurface(320,80,128,1048576,2097152,62);Assert(cpu.Ok&&tiled.Ok);
+    const dpi:[int32]=[125,150,150,125];var oldCpu:int64=0;var oldTile:int64=0;var oldRev:int64=0;var oldSha="";var oldGen="";var oldAdvance:int64=0;var priorSans150="";
+    for i in 0..4{
+        const c=BuildSelected(sans,serif,i,dpi[i]);
+        const local=cpu.UploadTexture(c.Page.Width,c.Page.Height,c.Page.Data);const tileTex=tiled.UploadTexture(c.Page.Width,c.Page.Height,c.Page.Data);Assert(local.Ok&&tileTex.Ok);const cp=Frame(c,local.Handle);const tp=Frame(c,tileTex.Handle);AssertEq(cp.Receipt.AtlasGenerationSha256,tp.Receipt.AtlasGenerationSha256);Assert(cp.Receipt.AtlasGenerationSha256!=oldGen);
+        if(i>0){const previous=cpu.Readback(102400);Assert(previous.Ok);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(previous.Data)),oldSha);Assert(!tiled.CloseTexture(oldTile));
+            if(i==2){const wrong=font.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",sansPin,0,2,1024);Assert(!wrong.Ready()&&wrong.Code()=="FontDigestMismatch");}var invalid=paint.CreateTextureFrame(320,80,0x202126,128,0);const wrongKey=new paint.GlyphFontSelection{ContentSha256:c.Selection.ContentSha256,FaceIndex:1,DevicePpemQuarter:c.Selection.DevicePpemQuarter,HintMode:"NativeNormal",StyleKey:"Regular",VariationSha256:"",FallbackSha256:""};Assert(!invalid.AppendGlyphAtlas(wrongKey,c.PlanSha,[Binding(c,tileTex.Handle)],c.Glyphs).Ok);AssertEq(tiled.ActiveRevision,oldRev);AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(cpu.Readback(102400).Data)),oldSha);Assert(!tiled.CloseTexture(oldTile));}
+        AssertEq(cpu.SubmitV2(cp.Data),"");const read=cpu.Readback(102400);Assert(read.Ok);const reference=paint.RenderCpuV1(c.Reference.Data,320,80,1048576);Assert(reference.Ok);AssertEq(Compare(read.Data,reference.Data),0);const sha=Crypto.Sha256Hex(Crypto.HexEncode(read.Data));Assert(sha!=oldSha);
+        const plan=tiled.Prepare(tp.Data,oldRev);Assert(plan.Ok);for j in 0..plan.Tiles{const tile=tiled.Tile(j,plan.Revision);if(tile.Dirty){const px=tiled.Render(j,plan.Revision,tile.Digest);Assert(px.Ok);CompareTile(tile,px.Data,read.Data);}}Assert(tiled.CommitPrepared(plan.Revision));
+        if(oldCpu>0){Assert(cpu.CloseTexture(oldCpu));Assert(tiled.CloseTexture(oldTile));}oldCpu=local.Handle;oldTile=tileTex.Handle;oldRev=plan.Revision;oldSha=sha;oldGen=cp.Receipt.AtlasGenerationSha256;
+        if(i==1){Assert(c.AdvanceQ6>oldAdvance);priorSans150=sha;}if(i==2){Assert(c.AdvanceQ6!=oldAdvance&&sha!=priorSans150);}if(i==3){Assert(c.AdvanceQ6<oldAdvance);}oldAdvance=c.AdvanceQ6;
+        Io.Println("font="+c.Selection.ContentSha256+" DPI="+ToString(dpi[i])+" ppemQ="+ToString(c.Selection.DevicePpemQuarter)+" advanceQ6="+ToString(c.AdvanceQ6)+" glyphs="+ToString(cp.Receipt.Glyphs)+" commands="+ToString(cp.Receipt.Commands)+" exact CPU/tile RGBA="+sha+" generation="+oldGen);
+    }
+    Assert(sans.Stats().PeakMaskAlphaBytes<=1048576&&serif.Stats().PeakMaskAlphaBytes<=1048576);Assert(cpu.Close()&&tiled.Close());Assert(Result.UnwrapOr(font.CloseCache(sans),false)&&Result.UnwrapOr(font.CloseCache(serif),false));Io.Println("custom hinted font CPU atlas generation switch PASS");
+}

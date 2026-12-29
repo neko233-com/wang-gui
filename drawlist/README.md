@@ -120,3 +120,45 @@ resource/material and visible window separate.
 [Exact physical glyph atlas generation/batch](GlyphAtlas.md): actual native
 100/125/150/200% own font CPU/direct alpha/Metal exact, explicit immutable
 DPI switch; custom arbitrary font provider separate.
+
+### Actual hinted custom-font CPU atlas generation switching
+
+`examples/CustomFontCpuAtlasSwitch.wang` uses the optional stock0
+`font-engine` child (public source `478ba13eb0ed2d29d4f0af2b5ee766362b752c53`),
+actual pinned OFL local NotoSansSC-Regular.ttf and NotoSerifSC-Regular.ttf,
+explicit Latin/Han script runs, HarfBuzz shaped Q6 advances and
+FreeType NativeNormal grayscale quarter-phase masks. Actual native
+compiler SHA256 `66f643d9e8a0f6449a9965459c538d1dc9e08b9457c0ca366a8f54a3fe899721`,
+strict11 modules/476 functions/88 structs ownership0; executable SHA256
+`0375ace8ae19fd91cae148f9e5af7870d5aae8908d86e4a97ba00e0be765dc8f`,
+only libSystem/libc++ dynamically imported (no app GPU or OS font engine).
+Each of four candidates uses one immutable128×128 atlas, 11 nonempty
+glyphs/22 textured triangles with original mask size, no stretching,
+320×80 RGBA. Direct CPU grayscale spans and atlas CPU are exact over
+all102400 bytes, all changed tiled regions also exact; each newly
+accepted generation has different layout and output.
+
+| Face / DPI | Physical ppem ×4 | Max run advance Q6 | Raw RGBA SHA256 |
+|---|---:|---:|---|
+| Sans / 125% | 60 | 4582 | `dfd19b10cfe933bb0f2614eb77daf5aeccb6b4627784102cad8e3fe9140c1846` |
+| Sans / 150% | 72 | 5331 | `c85f65ca9abf0700413301c5de95339778d78636456aa5fbdbdf8e1f2336e593` |
+| Serif / 150% | 72 | 6182 | `db279d670964173615aeefa701c3eada13164b712130e81cc5a7789735bbc252` |
+| Serif / 125% | 60 | 5131 | `b6919edcd18df4280649194d6b0c05703c703f4d820069313689e975e7e70d50` |
+
+Actual invalid font digest during face switch and wrong face-key atlas
+proposal refuse; prior readback, revision and active tile texture hold
+remain unchanged, then old texture references can close after new
+commit. Bounded each cache1MiB; both native faces and CPU surfaces close.
+No font copied into a new public asset. Run from the repo root using the
+exact compiler and existing licensed fonts:
+
+```sh
+CWANG=0 wang check drawlist/examples/CustomFontCpuAtlasSwitch.wang
+CWANG=0 wang build drawlist/examples/CustomFontCpuAtlasSwitch.wang --target native --no-plugins -o <owned-scratch>
+CWANG=0 <owned-scratch>/wang-gui-drawlist
+```
+
+This is actual CPU-only native custom face/physical DPI switching,
+not same-executable Metal/font profile, visible window, all Unicode
+segmentation or physical-display quality/throughput claim. Existing
+Noto-only Metal mask proof is separate.

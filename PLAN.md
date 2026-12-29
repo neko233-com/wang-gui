@@ -425,3 +425,13 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   RGBA pixels max0, dirty staged old unchanged, resize old cleared without
   stretch, nonkey closed. No app GPU API, physical display or integrated
   typed native provider claim. [Exact receipt](input/CpuWindowPresentation.md#actual-shared-wgcp-validation-and-wang-generated-view-frames).
+
+- [x] Actual stock0 compiler-owned hinted custom font→CPU atlas switch:
+  two existing licensed Sans/Serif fonts, real HarfBuzz explicit Latin/Han
+  Q6 shaping + FreeType NativeNormal quarter phase, four immutable
+  125%/150% generations, 11 masks/22 atlas triangles one page, all102400
+  direct grayscale vs atlas RGBA exact and changed tiling exact. Invalid
+  font digest/face-key leaves prior accepted frame/revision/ref unchanged;
+  old refs close after commit. Native0375ace8, strict ownership0, no GPU,
+  visible or same-executable Metal+font claim.
+  [Exact receipt](drawlist/README.md#actual-hinted-custom-font-cpu-atlas-generation-switching).
