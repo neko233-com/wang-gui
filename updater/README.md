@@ -1,4 +1,104 @@
-# Installed PC app update review (pure GUI, dry-run only)
+# Installed PC app verified update review (dry-run only)
+
+v0.2 migrates the declaring package through a newly generated exact v3
+lock: installer root and trust child both at public
+`2e9fbad59a489474a26ab77343110fdab73f80b9`. No caller-set verified flag,
+shape-only signature acceptance, forged installer plan, download, stage,
+install, replacement, restart, rollback execution or protected commit.
+The underlying actual publisher verifier is the installer trust package;
+its existing user-scope AOT generation planner is the only supported
+generation review. WBC/system generation explicitly refuses, not silently
+downgrading or claiming a WBC activation path. VM/WBC can execute this
+pure AOT **review model**, not activate a WBC generation.
+
+The app supplies an independently provisioned installed receipt digest,
+canonical protected publisher anchor and independently provisioned current
+anchor digest. These are not inferred from untrusted manifest data or
+accepted as verified just because caller strings self-consistently hash.
+The model checks exact receipt and anchor canonical shape, identity and
+hash, then retains canonical snapshots and private immutable authority.
+No protected OS store or protected compare-exchange is provided here;
+honest current-anchor provisioning remains the app's responsibility.
+An anchor change invalidates this model, clears offer/plan, and requires
+recreation. Stale sequence or receipt-revision responses refuse without
+mutating the current check. Call `RefreshCustody` before a redraw when the
+independent authority may have changed.
+
+```wang
+const model = updater.Create(receipt, expectedReceiptSha256,
+    anchorCanonical, expectedAnchorSha256, "stable");
+const request = model.BeginCheck("manual", receipt.Revision, currentAnchorSha256);
+// Obtain the release, claimed key/signature and exact owned-file observations
+// outside this model. These are never trusted merely by caller assertion.
+const accepted = model.ObserveOffer(request.Sequence, receipt.Revision,
+    "stable", candidate, claimedKeyId, signatureHex, "update",
+    observations, currentAnchorSha256);
+if (accepted && model.ReviewPlan(receipt.Revision, currentAnchorSha256)) {
+    const plan = model.GetPlanReview();
+    const preview = model.Preview(plan.PlanSha, receipt.Revision,
+        false, currentAnchorSha256);
+    // Preview only; ExecutionSupported and ProtectedCommitSupported are false.
+}
+```
+
+- ObserveOffer verifies actual Ed25519, trusted publisher/audience/revision/
+  revocation/version floor, exact candidate canonical manifest and signature,
+  then invokes the actual signed immutable GenerationPlan dry-run with exact
+  known observations. No Current/UpdateAvailable metadata state until both
+  pass. The ordinary installer plan is recomputed internally and its exact
+  digest, next receipt/revision and metadata must agree with the trust
+  generation plan. Floor advance needed, ownership conflict, wrong operation,
+  signer, signature, audience or stale state refuses and clears.
+- `GetAvailableOffer` and `GetPlanReview` return independently owned readonly
+  snapshots; mutable state is private. `ReviewPlan` takes only the live
+  receipt revision and current independently provisioned anchor digest,
+  revealing the internally generated plan, never a caller-supplied plan.
+  `PlanSha` is the actual signed generation-plan digest; `RootPlanSha` is the
+  exact underlying root dry-run digest. Stage/CAS/restart/retention flags
+  describe requirements, not performed actions.
+- Layout/action IDs stay bounded; fingerprint binds anchor, receipt revision,
+  verified manifest/transcript/policy, generation/observation/plan digests
+  and state. `update:stage` / `update:apply` remain disabled and refused.
+  `EffectiveAutomaticApply()` is always false. Current and UpdateAvailable
+  describe verified dry-run metadata, not installation or activation.
+  Equal-version repair/reinstall uses explicitly selected pure operation;
+  preview supports conditional rollback requirements only, no filesystem IO.
+- `examples/VerifiedDryRunConsumer.wang` is the new ordinary installed
+  consumer: actual public signed synthetic Mac manifest/floor/receipt
+  fixture, user AOT update dry-run, exact GUI semantic points, Apple stock0
+  offscreen Metal readback (no visible UI or installation). Its explicit
+  dependency manifest is `examples/VerifiedDryRunConsumer.toml`; provision
+  exact named v3 graph and copy `fixtures/GenerationGolden.wang` alongside
+  it as `src/GenerationGolden.wang`, entry as `src/Main.wang`. The independent
+  public fixture is the installer golden at `2e9fbad`, SHA256
+  `7de35138cb05b94b7665bec3cc454c146a2527bd2b290bc9cbaefaaccfce8fe8`,
+  public signatures only. Current native example requires Apple arm64
+  combined GUI+secure stock0; pure updater tests run without a GPU.
+
+Exact migration source acceptance on immutable Apple combined stock0
+compiler `7d2766141bcb6353d5dfadce1af2f548d116951f08c81c26c629f91aa5345831`:
+cold normal explicit named Git get resolved two public packages at the same
+root/trust commit, resolver-generated v3 lock SHA
+`5532ac6b08c2080a4aa827a3358777466e99bf1e9585f9af15c6ba50eb72814c`.
+Initial old exact four-package cold graph correctly refused conflicting
+installer pins (updater v0.1 cb365 vs trust2e9); no lock/cache bypass.
+Current strict source 5 modules/178 functions/43 structs ownership0.
+After correcting two borrowed snapshot returns, final scoped VM/WBC/native
+each 6/6 actual, WBC/native unsupported0. Exact external source forgery
+negative3/3: private state E_PRIVATE_FIELD_SCOPE, immutable verified
+snapshot readonly, caller-owned InstallerPlan signature mismatch. Actual
+signed Mac update/generation, same version repair/no-op, floor/ownership/
+operation/wrong signature/key/channel/stale anchor/sequence/revision
+negative, immutable action fingerprints and explicit unsupported WBC
+generation. This is verified metadata/dry-run only, not an installation.
+Historical example and lock below remain unchanged, not a current
+trusted-offer example. The new installed GPU consumer receipt is a separate
+source-public exact cold graph gate.
+
+
+---
+
+# Historical v0.1 model-only receipt (not current verification)
 
 Independent same-repo typed subpackage. It pins the exact public
 wang-pc-installer manifest, version comparator, Ed25519 transcript and

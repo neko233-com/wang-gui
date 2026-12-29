@@ -1,0 +1,10 @@
+[package]
+name = "verified-update-preview"
+version = "0.1.0"
+entry = "src/Main.wang"
+
+[dependencies]
+installer = { git = "https://github.com/neko233-com/wang-pc-installer", branch = "main" }
+trust = { git_package = { origin = "https://github.com/neko233-com/wang-pc-installer", branch = "main", subdir = "trust" } }
+paint = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "drawlist" } }
+updater = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "updater" } }

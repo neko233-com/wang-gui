@@ -5,4 +5,12 @@ name = "installer"
 git = "https://github.com/neko233-com/wang-pc-installer"
 selector = "branch"
 tag = "main"
-commit = "cb3653704d43c15dfbd3b08244ef902e03239963"
+commit = "2e9fbad59a489474a26ab77343110fdab73f80b9"
+
+[[packages]]
+name = "trust"
+git = "https://github.com/neko233-com/wang-pc-installer"
+selector = "branch"
+tag = "main"
+subdir = "trust"
+commit = "2e9fbad59a489474a26ab77343110fdab73f80b9"

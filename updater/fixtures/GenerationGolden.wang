@@ -1,0 +1,25 @@
+// Independent public-only synthetic generation fixture.
+pub const Key:string="7f2a4f250bc4aa8388d6e4684ad358c732054f7b414918ae867168cbd1091fd4";
+pub const KeyId:string="c8b61b79219847d3db4b040ffcf8ee24fddb9ee1f5903e4ff971245ce13a1a06";
+pub const Policy1:string="wang-pc-installer-trust/1\norg.example.generation\nmacos-arm64\nuser\nAOT\n1.0.0\n7\n7f2a4f250bc4aa8388d6e4684ad358c732054f7b414918ae867168cbd1091fd4\nc8b61b79219847d3db4b040ffcf8ee24fddb9ee1f5903e4ff971245ce13a1a06\n0\n";
+pub const Anchor1:string="wang-pc-installer-trust-anchor/1\n7\ndebe97543166e0c515b434d1edc8b6d4779b44238a88a557df87b8cf9350b2c5\nd243d1878b2e03ec1a7902502fa054a01cdd745c07b174e009bd067ab5823eb1\nwang-pc-installer-trust/1\norg.example.generation\nmacos-arm64\nuser\nAOT\n1.0.0\n7\n7f2a4f250bc4aa8388d6e4684ad358c732054f7b414918ae867168cbd1091fd4\nc8b61b79219847d3db4b040ffcf8ee24fddb9ee1f5903e4ff971245ce13a1a06\n0\n";
+pub const Anchor1Sha:string="8aec7000cc8d3229d571868263c55cd138305e69a0fb90eace62612bc87efb93";
+pub const FloorRecord:string="wang-pc-installer-trust-record/1\n8aec7000cc8d3229d571868263c55cd138305e69a0fb90eace62612bc87efb93\n80ef376ac0424743e7278117a24649e560e011f6845daa69622fb3cdaa48b31602458e4005d1b1bb8a5f8a60522d6f579458a98c6a0502976889e8b026532f04\n\nwang-pc-installer-trust/1\norg.example.generation\nmacos-arm64\nuser\nAOT\n2.0.0\n8\n7f2a4f250bc4aa8388d6e4684ad358c732054f7b414918ae867168cbd1091fd4\nc8b61b79219847d3db4b040ffcf8ee24fddb9ee1f5903e4ff971245ce13a1a06\n0\n";
+pub const Anchor2:string="wang-pc-installer-trust-anchor/1\n8\nee9f2fb53dbe6ac32b0c91e786a03de5561aa373cef8d09f8b01b2a319208fd6\n55033659712c873fcc4519d358ffdb38222577cf928f60e77664b9ee01e2043d\nwang-pc-installer-trust/1\norg.example.generation\nmacos-arm64\nuser\nAOT\n2.0.0\n8\n7f2a4f250bc4aa8388d6e4684ad358c732054f7b414918ae867168cbd1091fd4\nc8b61b79219847d3db4b040ffcf8ee24fddb9ee1f5903e4ff971245ce13a1a06\n0\n";
+pub const Anchor2Sha:string="7ecaaea8a2321fb5e654745a4f576843e9a8bac462740ed5f94c783c138b8ed9";
+pub const Manifest1:string="wang-pc-installer-manifest/1\norg.example.generation\n1.0.0\nmacos-arm64\nuser\nAOT\nApp.app/Contents/MacOS/App\n\n\n2\nApp.app/Contents/Info.plist\t5\t9bc1e6cb8547f1935ca7cb5ca23f10fb7e50548b4c7ff5e28c8d35ba959c1042\nApp.app/Contents/MacOS/App\t4\t172dd4a0366000604e2c4de41457aa1eb3093bb59ead22e0f1d472a2aaade094\n";
+pub const Sig1:string="5d52040c7585813abd72c97cc70b7f5569938fcf0bc5e81159fa6118eca75407ed63cc5d31214786b58e870aebb77471f05059371d13a947ded33cf47d1a3d00";
+pub const Manifest1Sha:string="50cefa7ed1f315f57ec6a4521efb8ee28700f1fda611720c977a2a71f3fd48a3";
+pub const Transcript1Sha:string="9932f560546064f26a7e1223b78f635bf7f740b79eaf8c89979c53b788d8aae4";
+pub const Manifest2:string="wang-pc-installer-manifest/1\norg.example.generation\n2.0.0\nmacos-arm64\nuser\nAOT\nApp.app/Contents/MacOS/App\n\n\n2\nApp.app/Contents/Info.plist\t5\tb75ee3fcc1f4cc49d8838abe64b22593b5ea15af91c416ef33bb989d85648559\nApp.app/Contents/MacOS/App\t4\td5856351bbc14599e687dac105150e8a919b21477f3c00386405228caac1e43a\n";
+pub const Sig2:string="e0b34130a7fa5f9be757a4755b0c1c50ec54c031ced1058e7392860fa294f12c6300dd42aeb6d38779d0de4ff46ced91a067ae41073be4249219e1e7d6bbf804";
+pub const Manifest2Sha:string="b1e435aa23cf3169d2fc481c4b05b7739de923d44428ff2e341d0def02aa9820";
+pub const Transcript2Sha:string="100073ce8609594320b72ab9c45fe5a4c721ed8b3bd6ded2594233fd02fb234c";
+pub const Receipt0:string="wang-pc-installer-receipt/1\n0\nabsent\n";
+pub const Receipt0Sha:string="44aaa0f4e604619361b4afc81b2873b3605752c907e149dcdd868194685e779d";
+pub const Receipt1:string="wang-pc-installer-receipt/1\n1\npresent\nwang-pc-installer-manifest/1\norg.example.generation\n1.0.0\nmacos-arm64\nuser\nAOT\nApp.app/Contents/MacOS/App\n\n\n2\nApp.app/Contents/Info.plist\t5\t9bc1e6cb8547f1935ca7cb5ca23f10fb7e50548b4c7ff5e28c8d35ba959c1042\nApp.app/Contents/MacOS/App\t4\t172dd4a0366000604e2c4de41457aa1eb3093bb59ead22e0f1d472a2aaade094\n";
+pub const Receipt1Sha:string="1994cc08e55f9e9b6e7a087933a2e71d0ae0d8f48ed032e7b4e8071844e24e14";
+pub const Receipt2:string="wang-pc-installer-receipt/1\n2\npresent\nwang-pc-installer-manifest/1\norg.example.generation\n2.0.0\nmacos-arm64\nuser\nAOT\nApp.app/Contents/MacOS/App\n\n\n2\nApp.app/Contents/Info.plist\t5\tb75ee3fcc1f4cc49d8838abe64b22593b5ea15af91c416ef33bb989d85648559\nApp.app/Contents/MacOS/App\t4\td5856351bbc14599e687dac105150e8a919b21477f3c00386405228caac1e43a\n";
+pub const Receipt2Sha:string="5744880d0fe41f0d90a2fa4026a521b06cacfc835908104db2608758034d1389";
+pub const Receipt3:string="wang-pc-installer-receipt/1\n3\nabsent\n";
+pub const Receipt3Sha:string="ee65b62c1040e8780d1ed615b1601c6790067365422c9efa5278d3ad71e01365";
