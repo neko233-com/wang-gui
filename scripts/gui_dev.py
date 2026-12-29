@@ -617,9 +617,15 @@ def verify_capture_response(active, request, result):
     root=active["run"]
     if private_dir(root)!=root: fail("changed capture root")
     path=local_file(root,name);before=path.lstat()
-    def identity(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)
-    if not stat.S_ISREG(before.st_mode) or before.st_size!=expected:
-        fail("expected exact bounded BMP file")
+    def identity(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_nlink)
+    if not stat.S_ISREG(before.st_mode) or before.st_size!=expected or before.st_nlink!=1:
+        fail("expected exact bounded BMP file with one link")
+    # Private root limits traversal; reject hardlinks and non-owner files
+    # before opening even when an app can create names inside that root.
+    if _WINDOWS:
+        _WINDOWS.verify_private(path,directory=False)
+    elif os.name!="posix" or before.st_uid!=os.getuid():
+        fail("capture owner refused")
     # Same opened regular file for BMP header and streamed digest. Reject
     # changed path or file identity after read; no client-provided path.
     flags=os.O_RDONLY|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
@@ -627,7 +633,7 @@ def verify_capture_response(active, request, result):
     import struct
     with os.fdopen(fd,"rb") as stream:
         start=os.fstat(stream.fileno())
-        if not stat.S_ISREG(start.st_mode) or identity(start)!=identity(before):
+        if not stat.S_ISREG(start.st_mode) or identity(start)!=identity(before) or (os.name=="posix" and start.st_uid!=os.getuid()):
             fail("changed capture file")
         header=stream.read(54)
         if len(header)!=54 or header[:2]!=b"BM": fail("invalid capture BMP header")
@@ -643,6 +649,8 @@ def verify_capture_response(active, request, result):
             fail("changed capture bytes")
     after=local_file(root,name).lstat()
     if not stat.S_ISREG(after.st_mode) or identity(after)!=identity(before): fail("changed capture path")
+    if _WINDOWS: _WINDOWS.verify_private(path,directory=False)
+    elif after.st_uid!=os.getuid(): fail("capture owner refused")
     return {**result,"captureVerified":True,"captureReceipt":{**receipt,"sha256":hasher.hexdigest()}}
 
 

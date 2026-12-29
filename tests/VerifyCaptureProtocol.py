@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Two actual packaged native Metal offscreen apps, frame-bound BMP receipts."""
 import hashlib
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -11,6 +12,10 @@ import struct
 import subprocess
 import sys
 import tempfile
+
+sys.dont_write_bytecode=True
+_tool=Path(__file__).resolve().parents[1]/"scripts/gui_dev.py"
+_spec=importlib.util.spec_from_file_location("capture_wrapper",_tool);_wrapper=importlib.util.module_from_spec(_spec);_spec.loader.exec_module(_wrapper)
 
 
 def request(port,name,token,op,**fields):
@@ -48,13 +53,16 @@ def bmp_proof(home,response,expected_stamp,color):
     assert (width,height)==(128,96) and receipt['byteLength']==len(data)==54+width*height*4
     assert data[:2]==b'BM' and struct.unpack_from('<iiHHII',data,18)==(128,96,1,32,0,128*96*4)
     pixel=54+((height-1-50)*width+50)*4;assert tuple(data[pixel:pixel+3])==(color&255,(color>>8)&255,(color>>16)&255)
-    return hashlib.sha256(data).hexdigest()
+    digest=hashlib.sha256(data).hexdigest()
+    verified=_wrapper.verify_capture_response({"run":home},{**expected_stamp,"verified":True},response)
+    assert verified["captureVerified"] and verified["captureReceipt"]["sha256"]==digest
+    return digest
 
 
 def main(binary):
     processes=[]
     with tempfile.TemporaryDirectory(prefix='wang-gui-capture-') as scratch:
-        root=Path(scratch)
+        root=Path(scratch).resolve()
         try:
             a,pa,ta,ha=launch(binary,root,'A');processes.append(a)
             b,pb,tb,hb=launch(binary,root,'B');processes.append(b)
