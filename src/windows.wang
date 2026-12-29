@@ -260,6 +260,7 @@ pub class Host {
     }
 
     fn PollShiftAlt(letter:int64){
+        if(native_surface(self) && Ptr.IsNull(self.hwnd)){self.code=0;self.input="";self.wheel=0;self.ctrl=false;self.hover=false;return;}
         if(is_mac()){mac_poll(self,letter);return;}
         if(is_linux()){linux_poll(self,letter);return;}
         self.code=0;
@@ -582,7 +583,7 @@ pub class Host {
     }
 
     fn CapturePointer()->bool{
-        if(self.closed){return false;}
+        if(self.closed || Ptr.IsNull(self.hwnd)){return false;}
         if(is_mac()){self.captured=true;self.drag_samples=true;return true;}
         if(is_linux()){return linux_capture_pointer(self);}
         Ptr.CallPtr(u("SetCapture"),self.hwnd);
@@ -608,6 +609,7 @@ pub class Host {
     }
 
     fn ReleasePointer(){
+        if(native_surface(self) && Ptr.IsNull(self.hwnd)){self.captured=false;self.drag_samples=false;return;}
         if(is_mac()){self.captured=false;self.drag_samples=false;return;}
         if(is_linux()){linux_release_pointer(self);return;}
         if(has_capture(self)){Ptr.CallI32(u("ReleaseCapture"));}
@@ -665,6 +667,7 @@ pub class Host {
     }
 
     fn ResizeCursor(hint:int64){
+        if(native_surface(self) && Ptr.IsNull(self.hwnd)){return;}
         if(is_mac()){mac_resize_cursor(self,hint);return;}
         if(is_linux()){linux_resize_cursor(self,hint);return;}
         var id:int64=32512;
@@ -874,6 +877,7 @@ pub class Host {
     }
 
     fn MoveWindow(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(native_surface(self) && Ptr.IsNull(self.hwnd)){return false;}
         if(is_mac()){return mac_move_window(self,x,y,w,h);}
         if(is_linux()){return linux_move_window(self,x,y,w,h);}
         if(self.closed || w<=0 || h<=0 || w>65535 || h>65535){return false;}
@@ -1005,10 +1009,21 @@ pub class Host {
 pub fn open(title:string,w:int64,h:int64)->Host {return open_mode(title,w,h,false);}
 pub fn open_backend(title:string,w:int64,h:int64,maximized:bool,backend:string)->Host{
     if(backend==""){return open_mode(title,w,h,maximized);}
-    if(backend=="d3d12" && is_win()){return win_dx12_open(title,w,h,maximized);}
+    if(backend=="d3d12" && is_win()){return win_dx12_open(title,w,h,maximized,false);}
     if(backend!="metal" || !is_mac()){fail("GUI backend unavailable: "+backend);}
-    return mac_metal_open(title,w,h,maximized);
+    return mac_metal_open(title,w,h,maximized,false);
 }
+// Admission does not allocate or probe desktop/device capabilities.
+pub fn offscreen_supported(w:int64,h:int64,backend:string)->bool{
+    if(w<1 || h<1 || w>2048 || h>1536 || w*h>2097152){return false;}
+    return (is_win() && backend=="d3d12") || (is_mac() && backend=="metal");
+}
+pub fn open_offscreen(w:int64,h:int64,backend:string)->Host{
+    if(!offscreen_supported(w,h,backend)){fail("Unsupported offscreen GUI backend or dimensions");}
+    if(backend=="d3d12"){return win_dx12_open("",w,h,false,true);}
+    return mac_metal_open("",w,h,false,true);
+}
+pub fn is_offscreen(win:Host)->bool{return !win.closed && native_surface(win) && Ptr.IsNull(win.hwnd);}
 fn native_surface(win:Host)->bool{
     return metal.valid(win.surface) || dx.valid(win.dx_surface);
 }
@@ -1153,6 +1168,7 @@ fn bind_view(win:Host){
 }
 pub fn move_window(win:Host,x:int64,y:int64,w:int64,h:int64)->bool{return win.MoveWindow(x,y,w,h);}
 pub fn has_capture(win:Host)->bool{
+    if(native_surface(win) && Ptr.IsNull(win.hwnd)){return false;}
     if(is_mac()){return !win.closed && win.captured;}
     if(is_linux()){return !win.closed && win.captured;}
     return !Ptr.IsNull(win.hwnd) && Ptr.CallPtr(u("GetCapture"))==win.hwnd;
@@ -1178,6 +1194,7 @@ pub fn pointer_focused(win:Host)->bool{
 pub fn capture_pointer(win:Host)->bool{return win.CapturePointer();}
 pub fn release_pointer(win:Host){win.ReleasePointer();}
 pub fn screen_point(win:Host,x:int64,y:int64)->bool{
+    if(native_surface(win) && Ptr.IsNull(win.hwnd)){return false;}
     if(is_mac()){return mac_screen_point(win,x,y);}
     if(is_linux()){return linux_screen_point(win,x,y);}
     if(win.closed){return false;}
@@ -1185,6 +1202,7 @@ pub fn screen_point(win:Host,x:int64,y:int64)->bool{
     return Ptr.CallI32(u("ClientToScreen"),win.hwnd,win.rect)!=0;
 }
 pub fn over_window(win:Host,sx:int64,sy:int64)->bool{
+    if(native_surface(win) && Ptr.IsNull(win.hwnd)){return false;}
     if(is_mac()){return mac_over_window(win,sx,sy);}
     if(is_linux()){return linux_over_window(win,sx,sy);}
     if(win.closed){return false;}
@@ -2365,13 +2383,14 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     return host;
 }
 
-fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool)->Host{
-    const surface=metal.open(title,w,h);
-    if(!metal.valid(surface) || Ptr.IsNull(surface.win)){
+fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool,offscreen:bool)->Host{
+    var surface=metal.new_offscreen(0,0);
+    if(offscreen){surface=metal.new_offscreen(w,h);}else{surface=metal.open(title,w,h);}
+    if(!metal.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
         metal.close(surface);
         fail("Metal GUI window could not create its device or drawable");
     }
-    if(maximized){Ptr.CallVoid(mac_msg(),surface.win,mac_sel("zoom:"),0);}
+    if(!offscreen && maximized){Ptr.CallVoid(mac_msg(),surface.win,mac_sel("zoom:"),0);}
     return new Host{surface:surface,dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:surface.win,view:surface.view,
         dc:surface.view,rc:Ptr.Null(),msg:Ptr.Null(),rect:Ptr.Alloc(32),width:w,height:h,
         closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,
@@ -2383,13 +2402,14 @@ fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool)->Host{
         vertices:0,topology:0,batches:0,captured:false};
 }
 
-fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool)->Host{
-    const surface=dx.open(title,w,h);
-    if(!dx.valid(surface) || Ptr.IsNull(surface.win)){
+fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool,offscreen:bool)->Host{
+    var surface=dx.new_offscreen(0,0);
+    if(offscreen){surface=dx.new_offscreen(w,h);}else{surface=dx.open(title,w,h);}
+    if(!dx.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
         dx.close(surface);
         fail("Direct3D 12 GUI window could not create its device or swap chain");
     }
-    if(maximized){Ptr.CallI32(u("ShowWindow"),surface.win,3);}
+    if(!offscreen && maximized){Ptr.CallI32(u("ShowWindow"),surface.win,3);}
     const tdc=Ptr.CallPtr(g("CreateCompatibleDC"),0);
     const face=wide("Microsoft YaHei UI");
     const font=Ptr.CallPtr(g("CreateFontW"),-15,0,0,0,400,0,0,0,1,0,0,4,0,face);

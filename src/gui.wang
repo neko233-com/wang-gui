@@ -153,6 +153,8 @@ pub class Ui {
         self.zones.Clear();
     }
 
+    fn CaptureNext(path:string){self.capture_path=path;}
+
     fn Present(){
         if(self.views.frames.Get(self.views.depth).active){gpu.clip(self.host,0,0,0,0);}
         vp.reset(self.views,self.width,self.height);
@@ -188,6 +190,15 @@ pub fn window_backend(name:string,w:int64,h:int64,maximized:bool,backend:string)
     const cache:List<Cached> = List.New();
     return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
+// Explicit GPU-only surface; no OS window, focus, event polling or capture.
+// Native framebuffer capture still uses the existing capture_path/present path.
+pub fn offscreen_supported(w:int64,h:int64,backend:string)->bool{return gpu.offscreen_supported(w,h,backend);}
+pub fn offscreen(w:int64,h:int64,backend:string)->Ui{
+    const host=gpu.open_offscreen(w,h,backend);
+    const items:List<Hit> = List.New();const zones:List<ResizeZone> = List.New();const cache:List<Cached> = List.New();
+    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:w,height:h,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+}
+pub fn is_offscreen(v:Ui)->bool{return gpu.is_offscreen(v.host);}
 // Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
 // and region registration translate. Mouse events stay in client space.
 pub fn origin(v:Ui,x:int64,y:int64){v.Origin(x,y);}
@@ -425,6 +436,8 @@ pub fn poll(v:Ui){
 pub fn poll_shift_alt(v:Ui,letter:int64){v.PollShiftAlt(letter);}
 pub fn begin(v:Ui){v.Begin();}
 pub fn present(v:Ui){v.Present();}
+// Schedule caller-owned relative framebuffer output at the next present.
+pub fn capture_next(v:Ui,path:string){v.CaptureNext(path);}
 pub fn copy(text:string)->bool{return gpu.copy(text);}
 pub fn paste()->string{return gpu.paste();}
 pub fn guard(v:Ui,dirty:bool){gpu.guard(v.host,dirty);}
