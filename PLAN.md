@@ -288,10 +288,20 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   exactly max diff0, RGBA50adbd39…, native137866a9. Clipped work cap, exact
   integer top-left corners / straight alpha, owned transactional frames,
   hardware/allowedWARP/allowedCPU visible selection reason. [CPU contract](drawlist/CpuBackend.md).
-- [ ] Portable CPU WGDL/v2 immutable texture atlas/UV/clip/alpha and v3
-  sampled material from immutable snapshot; real Windows/Linux CPU native
-  offscreen and later visible presentation. CPU/GPU tolerances stated,
-  hardware throughput not assumed. No silent renderer selection.
+- [x] Portable actual CPU WGDL/v2 immutable copied textures and generation
+  lifecycle (caller-unique CPU owner namespace, no GPU handle mixing),
+  nearest/premultiplied-linear RGB/alpha/clip/UV. Work/sample preflight,
+  actual VM/native3/3; pure native64bda317 links only libSystem, 32×16
+  CPU/Metal all2048 bytes exact max0, RGBAfb962b56…. Existing v1/v2 wire
+  affected tests4/4+3/3. Whole-frame stale/foreign/malformed/work refusal.
+- [ ] High-DPI tiled/dirty CPU window-size rendering beyond first native
+  single-buffer 2,097,152-pixel cap: bounded tiles and exact command/resource
+  fingerprints, controlled per-tile memory/work, 2560×1440 actual backing
+  extent, no upscaling glyphs. Preserve exact original v1/v2 limits.
+- [ ] CPU v3 sampled material immutable backdrop incl tile halo or explicit
+  reduced-transparency fallback; real Windows/Linux CPU native offscreen
+  and later visible presentation. CPU/GPU tolerances stated, throughput
+  not assumed. No silent renderer selection.
 - [ ] Crisp performant self-drawn text: high-DPI fractional positioning,
   deterministic hinted tiny glyph grayscale, bounded font/glyph/scale cache
   and incremental texture atlas/batched glyph quads; correct fallback,

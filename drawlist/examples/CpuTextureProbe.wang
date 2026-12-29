@@ -1,0 +1,4 @@
+import "../src/DrawList.wang" as paint;
+import "../../tests/CpuTexture.test.wang" as tests;
+@Version("1")
+fn main(){var cpu=paint.CreateCpuTextureSurface(32,16,4096,17);const texture=cpu.UploadTexture(2,2,tests.Image());Assert(texture.Ok);const packet=tests.Packet(texture.Handle);AssertEq(cpu.SubmitV2(packet.Data),"");const read=cpu.Readback(2048);Assert(read.Ok);tests.Verify(read.Data);Io.Println("CPU v2 "+Crypto.Sha256Hex(Crypto.HexEncode(read.Data))+" work="+ToString(read.WorkPixels)+" packet="+packet.Sha256);Assert(cpu.Close());}

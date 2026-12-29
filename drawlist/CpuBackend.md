@@ -38,8 +38,8 @@ returns empty code only on complete success, otherwise old frame untouched;
 `Readback(maxBytes)` copies bounded exact bytes, `Close()` retires local
 storage. Do not mutate backing fields directly or mix CPU frame storage with
 opaque native GPU handles. No frame on start, failed/stale close rejected.
-This fallback currently accepts **v1 only**, v2/v3 are explicit unsupported
-packet versions for this first stage, not silently flattened into solids.
+The exact v1 API remains unchanged; `SubmitV2` below accepts v2 separately.
+V3 is not yet supported and is never silently flattened into solids.
 
 ## Actual proof
 
@@ -59,7 +59,46 @@ winding, clip and alpha overlap. Final readback-bound tightening separately pass
 transactional test1/1. This is one fixture, not cross-platform
 all-raster equivalence. CPU path itself independent of GPU availability.
 
-Next: v2 immutable CPU texture resource ownership and normalized UV/
-nearest/premultiplied-linear, v3 sampled immutable backdrop, own text atlas
-cache and high-DPI performance separately. Actual Windows/Linux native CPU
-and visible presentation remain unchecked, WARP is not this CPU renderer.
+## Actual WGDL/v2 texture path
+
+`CreateCpuTextureSurface(width,height,maxWorkPixels,ownerId)` creates the
+same explicit CPU surface with immutable texture context. Owner IDs must be
+caller-allocated unique 1..2,147,483,647 per live CPU surface, never reused
+while old receipts remain. CPU handles are ownerId×2^32 + monotonic unsigned
+32-bit serial, positive int64. They are pure local resource IDs, **not**
+compiler GPU handles/security authority, and cannot be mixed between
+backends. No arbitrary caller handle injection. `UploadTexture(w,h,rgba)`
+validates exact top-left straight RGBA8 size and cap then copies; max16 live
+textures, ≤2,097,152 pixels/8MiB each, ≤8,388,608 pixels/32MiB per surface.
+App owns aggregate cross-surface budget. `CloseTexture(handle)` invalidates
+only exact local generation, reuse slot never reuses ID; parent close clears
+all. Existing frame readback remains stable after close/invalid submit.
+
+`SubmitV2` canonical v2 parser and every referenced texture preflight before
+allocation; no missing/foreign/stale resource, no partial render. Same
+clip and v1 painter records; textured signed Q8 XY and normalized Q16 UV,
+integer top-left edge scan, affine interpolation with float64, nearest
+and alpha-safe premultiplied-linear four samples, tint and straight-alpha
+source-over only once. Linear work charges four samples per conservative
+bounding pixel; no giant allocations. Nearest boundaries snap only numeric
+error ≤1e-9 texels; GPU boundary tie/tolerance and cross-target floating
+parity remain measured, not assumed. CPU v2 is **not** native GPU fallback
+for a fixed request and does not emulate an unavailable window system.
+
+Actual focused VM/native3/3, existing CPU v1 VM4/4 and canonical texture
+wire VM3/3. Strict 3 modules/195 functions/27 structs ownership0. Pure probe
+strict5 modules/203 functions/27 structs, VM/native byte-identical; native
+SHA `64bda3171134a6ac508e3881b464240c85cc5b3f22a3b62c8d61d117a3bd3786`
+links only libSystem. Actual 32×16 2×2 texture/alpha/flip/clip/overlay, work
+1348, RGBA SHA `fb962b5621ac0250a6245a45392b527df0c9ab8e27d88f038c9cfc8d540d11f5`,
+CPU packet `b0df4680d9a17d066d12e3af6cf26f03b84a19e7d52ce81440f63a426fa32736`.
+Independent actual Metal `surface/examples/CpuMetalTextureCompare.wang`
+native SHA `635ac84aaf12c8a3bdefb62e99ea18d81001c723bb7b9d462fbd241a333875eb`:
+all2048 RGBA bytes exact CPU/Metal, max difference0. Actual exact copied/foreign/
+stale/limits/work failure preserving previous output. No huge fixture.
+
+Next: high-DPI tiled/dirty rendering beyond first 2,097,152-pixel single
+surface cap (per-tile allocation/work and exact command/resource fingerprints),
+v3 sampled immutable backdrop, own text atlas cache/performance. Actual
+Windows/Linux native CPU and visible presentation remain unchecked, WARP
+is not this CPU renderer.

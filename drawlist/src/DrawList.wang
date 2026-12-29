@@ -393,12 +393,52 @@ fn CpuBounds(c:PaintCommand)->PaintRect{
 fn Edge(ax:int64,ay:int64,bx:int64,by:int64,x:int64,y:int64)->int64{return (bx-ax)*(y-ay)-(by-ay)*(x-ax);}
 fn TopLeft(ax:int64,ay:int64,bx:int64,by:int64)->bool{return by<ay||(by==ay&&bx>ax);}
 fn Inside(edge:int64,include:bool)->bool{return edge>0||(edge==0&&include);}
+class CpuTextureEntry { Handle:int64;Width:int32;Height:int32;Data:bytes; }
+pub class CpuTextureReceipt { Ok:bool;Code:string;Handle:int64;Width:int32;Height:int32; }
+fn CpuTextureError(code:string)->CpuTextureReceipt{return new CpuTextureReceipt{Ok:false,Code:code,Handle:0,Width:0,Height:0};}
+fn CpuTextureIndex(textures:ReadOnlyList<CpuTextureEntry>,handle:int64)->int32{if(handle<=0||textures.Len()>16){return -1;}for i in 0..textures.Len(){if(textures[i].Handle==handle){return i;}}return -1;}
+fn CpuFloorQ8(n:int64)->int64{if(n<0){return (n-255)/256;}return n/256;}
+fn CpuCeilQ8(n:int64)->int64{if(n>0){return (n+255)/256;}return n/256;}
+fn CpuTextureBounds(c:PaintCommand)->PaintRect{
+    const x=CpuFloorQ8(Math.Imin(c.AX,Math.Imin(c.BX,c.CX)));const y=CpuFloorQ8(Math.Imin(c.AY,Math.Imin(c.BY,c.CY)));const r=CpuCeilQ8(Math.Imax(c.AX,Math.Imax(c.BX,c.CX)));const b=CpuCeilQ8(Math.Imax(c.AY,Math.Imax(c.BY,c.CY)));
+    return Intersect(Rect(x,y,r-x,b-y),Rect(c.ClipX,c.ClipY,c.ClipW,c.ClipH));
+}
+fn CpuTextureRecord(raw:bytes,at:int32)->TextureRecord{return new TextureRecord{Base:CpuCommand(raw,at),Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};}
+fn CpuClamp(n:float64,lo:float64,hi:float64)->float64{if(n<lo){return lo;}if(n>hi){return hi;}return n;}
+fn CpuNearest(n:float64,extent:int32)->int32{const scaled=CpuClamp(n,0.0,65536.0)*(extent as float64)/65536.0;const nearest=Math.Floor(scaled+0.5);var resolved=scaled;if(Math.Abs(scaled-nearest)<0.000000001){resolved=nearest;}return Math.Imin(extent-1,Math.Imax(0,Math.Floor(resolved) as int32)) as int32;}
+fn CpuPremultChannel(tex:CpuTextureEntry,a:int32,b:int32,c:int32,d:int32,channel:int32,w0:float64,w1:float64,w2:float64,w3:float64)->float64{return (tex.Data[a+channel] as float64)*(tex.Data[a+3] as float64)*w0+(tex.Data[b+channel] as float64)*(tex.Data[b+3] as float64)*w1+(tex.Data[c+channel] as float64)*(tex.Data[c+3] as float64)*w2+(tex.Data[d+channel] as float64)*(tex.Data[d+3] as float64)*w3;}
 class CpuRasterBuffer {
     Data:bytes;Width:int64;
     fn Blend(at:int32,r:int64,g:int64,b:int64,alpha:int64){
     if(alpha==255){self.Data[at]=r as int32;self.Data[at+1]=g as int32;self.Data[at+2]=b as int32;return;}
     const inverse=255-alpha;self.Data[at]=((r*alpha+(self.Data[at] as int64)*inverse+127)/255) as int32;self.Data[at+1]=((g*alpha+(self.Data[at+1] as int64)*inverse+127)/255) as int32;self.Data[at+2]=((b*alpha+(self.Data[at+2] as int64)*inverse+127)/255) as int32;
 }
+    fn NearestTexture(at:int32,tex:CpuTextureEntry,u:float64,v:float64,r:int64,g:int64,b:int64,opacity:int64){
+        const source=(CpuNearest(v,tex.Height)*tex.Width+CpuNearest(u,tex.Width))*4;const a=(tex.Data[source+3] as int64)*opacity;if(a==0){return;}const inverse=(65025-a)*255;
+        self.Data[at]=(((tex.Data[source] as int64)*r*a+(self.Data[at] as int64)*inverse+8290687)/16581375) as int32;
+        self.Data[at+1]=(((tex.Data[source+1] as int64)*g*a+(self.Data[at+1] as int64)*inverse+8290687)/16581375) as int32;
+        self.Data[at+2]=(((tex.Data[source+2] as int64)*b*a+(self.Data[at+2] as int64)*inverse+8290687)/16581375) as int32;
+    }
+    fn LinearTexture(at:int32,tex:CpuTextureEntry,u:float64,v:float64,r:int64,g:int64,b:int64,opacity:int64){
+        const fx=CpuClamp(u,0.0,65536.0)*(tex.Width as float64)/65536.0-0.5;const fy=CpuClamp(v,0.0,65536.0)*(tex.Height as float64)/65536.0-0.5;const lx=Math.Floor(fx);const ly=Math.Floor(fy);const sx=fx-lx;const sy=fy-ly;
+        const x0=Math.Imax(0,Math.Imin(tex.Width-1,lx as int32)) as int32;const x1=Math.Imax(0,Math.Imin(tex.Width-1,(lx as int32)+1)) as int32;const y0=Math.Imax(0,Math.Imin(tex.Height-1,ly as int32)) as int32;const y1=Math.Imax(0,Math.Imin(tex.Height-1,(ly as int32)+1)) as int32;
+        const p0=(y0*tex.Width+x0)*4;const p1=(y0*tex.Width+x1)*4;const p2=(y1*tex.Width+x0)*4;const p3=(y1*tex.Width+x1)*4;const w0=(1.0-sx)*(1.0-sy);const w1=sx*(1.0-sy);const w2=(1.0-sx)*sy;const w3=sx*sy;
+        const alpha=((tex.Data[p0+3] as float64)*w0+(tex.Data[p1+3] as float64)*w1+(tex.Data[p2+3] as float64)*w2+(tex.Data[p3+3] as float64)*w3)*(opacity as float64);if(alpha<=0.0){return;}const inverse=1.0-alpha/65025.0;const factor=(opacity as float64)/16581375.0;
+        self.Data[at]=Math.Floor(CpuClamp(CpuPremultChannel(tex,p0,p1,p2,p3,0,w0,w1,w2,w3)*(r as float64)*factor+(self.Data[at] as float64)*inverse,0.0,255.0)+0.5) as int32;
+        self.Data[at+1]=Math.Floor(CpuClamp(CpuPremultChannel(tex,p0,p1,p2,p3,1,w0,w1,w2,w3)*(g as float64)*factor+(self.Data[at+1] as float64)*inverse,0.0,255.0)+0.5) as int32;
+        self.Data[at+2]=Math.Floor(CpuClamp(CpuPremultChannel(tex,p0,p1,p2,p3,2,w0,w1,w2,w3)*(b as float64)*factor+(self.Data[at+2] as float64)*inverse,0.0,255.0)+0.5) as int32;
+    }
+    fn PaintTexture(record:TextureRecord,bounds:PaintRect,tex:CpuTextureEntry){
+        const c=record.Base;const width=self.Width;const ax=c.AX;const ay=c.AY;var bx=c.BX;var by=c.BY;var cx=c.CX;var cy=c.CY;var u1=record.U1;var v1=record.V1;var u2=record.U2;var v2=record.V2;
+        var area=Edge(ax,ay,bx,by,cx,cy);if(area<0){const tx=bx;const ty=by;const tu=u1;const tv=v1;bx=cx;by=cy;cx=tx;cy=ty;u1=u2;v1=v2;u2=tu;v2=tv;area=-area;}
+        const inv=1.0/(area as float64);const r=(c.RGB/65536)%256;const g=(c.RGB/256)%256;const b=c.RGB%256;
+        const tl0=TopLeft(ax,ay,bx,by);const tl1=TopLeft(bx,by,cx,cy);const tl2=TopLeft(cx,cy,ax,ay);const x0=bounds.X*256+128;const y0=bounds.Y*256+128;var row0=Edge(ax,ay,bx,by,x0,y0);var row1=Edge(bx,by,cx,cy,x0,y0);var row2=Edge(cx,cy,ax,ay,x0,y0);
+        const dx0=(ay-by)*256;const dx1=(by-cy)*256;const dx2=(cy-ay)*256;const dy0=(bx-ax)*256;const dy1=(cx-bx)*256;const dy2=(ax-cx)*256;
+        for y in bounds.Y..bounds.Y+bounds.Height{var e0=row0;var e1=row1;var e2=row2;var at=((y*width+bounds.X)*4) as int32;for x in 0..bounds.Width{if(Inside(e0,tl0)&&Inside(e1,tl1)&&Inside(e2,tl2)){
+            const w0=(e1 as float64)*inv;const w1=(e2 as float64)*inv;const w2=(e0 as float64)*inv;const u=w0*(record.U0 as float64)+w1*(u1 as float64)+w2*(u2 as float64);const v=w0*(record.V0 as float64)+w1*(v1 as float64)+w2*(v2 as float64);
+            if(record.Sampler==0){self.NearestTexture(at,tex,u,v,r,g,b,c.Opacity);}else{self.LinearTexture(at,tex,u,v,r,g,b,c.Opacity);}
+        }e0+=dx0;e1+=dx1;e2+=dx2;at+=4;}row0+=dy0;row1+=dy1;row2+=dy2;}
+    }
     fn Paint(c:PaintCommand,bounds:PaintRect){
     const width=self.Width;
     const r=(c.RGB/65536)%256;const g=(c.RGB/256)%256;const b=c.RGB%256;const alpha=c.Opacity;
@@ -424,19 +464,60 @@ pub fn RenderCpuV1(raw:bytes,width:int64,height:int64,maxWorkPixels:int64)->CpuR
     const raster=new CpuRasterBuffer{Data:data,Width:width};for i in 0..commands.Len(){raster.Paint(commands[i],boxes[i]);}
     return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
 }
+// Whole v2 packet is admitted and all local live handles/work are resolved
+// before a new pixel allocation. Linear texture bound charges four samples.
+fn RenderCpuV2(raw:bytes,width:int64,height:int64,maxWorkPixels:int64,textures:ReadOnlyList<CpuTextureEntry>)->CpuReadback{
+    if(width<1||height<1||width>4096||height>4096||width*height>2097152||maxWorkPixels<1||maxWorkPixels>16777216||textures.Len()>16){return CpuError("InvalidSurfaceOrBudget");}
+    const info=InspectPacketV2(raw);if(!info.Ok){return CpuError("InvalidPacket");}if(info.Width!=width||info.Height!=height){return CpuError("DimensionMismatch");}
+    var work=width*height;if(work>maxWorkPixels){return CpuError("WorkLimit");}
+    const records:List<TextureRecord> = List.New();const boxes:List<PaintRect> = List.New();const indices:List<int32> = List.New();
+    for i in 0..info.Count{const record=CpuTextureRecord(raw,32+i*96);var bounds=CpuBounds(record.Base);var index:int32=-1;var factor:int64=1;
+        if(record.Base.Kind==3){index=CpuTextureIndex(textures,record.Handle);if(index<0){return CpuError("InvalidTextureHandle");}const tex=textures[index];if(tex.Width<1||tex.Height<1||tex.Width>4096||tex.Height>4096||(tex.Width as int64)*(tex.Height as int64)>2097152||tex.Data.Len() as int64!=(tex.Width as int64)*(tex.Height as int64)*4){return CpuError("InvalidTexturePayload");}bounds=CpuTextureBounds(record.Base);if(record.Sampler==1){factor=4;}}
+        const area=bounds.Width*bounds.Height*factor;if(area>maxWorkPixels-work){return CpuError("WorkLimit");}work+=area;records.Push(record);boxes.Push(bounds);indices.Push(index);
+    }
+    const data=Bytes.New((width*height*4) as int32);const r=(info.ClearRGB/65536)%256;const g=(info.ClearRGB/256)%256;const b=info.ClearRGB%256;
+    for i in 0..width*height{const at=(i*4) as int32;data[at]=r as int32;data[at+1]=g as int32;data[at+2]=b as int32;data[at+3]=255;}
+    const raster=new CpuRasterBuffer{Data:data,Width:width};for i in 0..records.Len(){const record=records[i];if(indices[i]<0){raster.Paint(record.Base,boxes[i]);}else{raster.PaintTexture(record,boxes[i],textures[indices[i]]);}}
+    return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
+}
 pub class CpuSurface {
     Ok:bool;Code:string;Width:int64;Height:int64;WorkLimit:int64;Frame:bytes;FrameWork:int64;
+    OwnerId:int64;NextSerial:int64;TexturePixels:int64;Textures:List<CpuTextureEntry>;
     pub fn SubmitV1(raw:bytes)->string{
         if(!self.Ok){return "InvalidSurface";}const result=RenderCpuV1(raw,self.Width,self.Height,self.WorkLimit);if(!result.Ok){return result.Code;}
         self.Frame=result.Data;self.FrameWork=result.WorkPixels;return "";
+    }
+    // CPU-only handles are app namespace + monotonic generation, not native
+    // GPU handles. App must use distinct nonzero owner IDs per live surface.
+    pub fn UploadTexture(width:int32,height:int32,rgba:bytes)->CpuTextureReceipt{
+        if(!self.Ok||self.OwnerId<1||self.OwnerId>2147483647){return CpuTextureError("InvalidSurface");}
+        if(width<1||height<1||width>4096||height>4096||(width as int64)*(height as int64)>2097152){return CpuTextureError("TextureLimit");}const pixels=(width as int64)*(height as int64);
+        if(rgba.Len() as int64!=pixels*4){return CpuTextureError("InvalidTextureLength");}if(self.TexturePixels<0||pixels>8388608-self.TexturePixels){return CpuTextureError("TextureLimit");}
+        var slot:int32=-1;for i in 0..self.Textures.Len(){if(self.Textures[i].Handle==0){slot=i;break;}}if(slot<0&&self.Textures.Len()>=16){return CpuTextureError("TextureLimit");}
+        const maxSerial:int64=4294967295;const span:int64=4294967296;if(self.NextSerial<1||self.NextSerial>maxSerial){return CpuTextureError("HandleExhausted");}const handle=self.OwnerId*span+self.NextSerial;
+        const entry=new CpuTextureEntry{Handle:handle,Width:width,Height:height,Data:rgba.Slice(0,rgba.Len())};if(slot<0){self.Textures.Push(entry);}else{self.Textures.Set(slot,entry);}self.NextSerial+=1;self.TexturePixels+=pixels;
+        return new CpuTextureReceipt{Ok:true,Code:"",Handle:handle,Width:width,Height:height};
+    }
+    pub fn CloseTexture(handle:int64)->bool{
+        if(!self.Ok||self.OwnerId<=0){return false;}const index=CpuTextureIndex(self.Textures,handle);if(index<0){return false;}const old=self.Textures[index];self.TexturePixels-=(old.Width as int64)*(old.Height as int64);self.Textures.Set(index,new CpuTextureEntry{Handle:0,Width:0,Height:0,Data:Bytes.New(0)});return true;
+    }
+    pub fn SubmitV2(raw:bytes)->string{
+        if(!self.Ok){return "InvalidSurface";}const result=RenderCpuV2(raw,self.Width,self.Height,self.WorkLimit,self.Textures);if(!result.Ok){return result.Code;}self.Frame=result.Data;self.FrameWork=result.WorkPixels;return "";
     }
     pub fn Readback(maxBytes:int64)->CpuReadback{
         if(!self.Ok||self.Width<1||self.Height<1||self.Width>4096||self.Height>4096||self.Width*self.Height>2097152){return CpuError("InvalidSurface");}if(self.Frame.Len()==0){return CpuError("NoFrame");}if(self.Frame.Len() as int64!=self.Width*self.Height*4||self.FrameWork<self.Width*self.Height||self.FrameWork>16777216){return CpuError("InvalidFrame");}if(maxBytes<self.Frame.Len()||maxBytes>8388608){return CpuError("ReadbackLimit");}
         return new CpuReadback{Ok:true,Code:"",Data:self.Frame.Slice(0,self.Frame.Len()),WorkPixels:self.FrameWork};
     }
-    pub fn Close()->bool{if(!self.Ok){return false;}self.Ok=false;self.Code="Closed";self.Frame=Bytes.New(0);self.FrameWork=0;return true;}
+    pub fn Close()->bool{if(!self.Ok){return false;}self.Ok=false;self.Code="Closed";self.Frame=Bytes.New(0);self.FrameWork=0;self.Textures.Clear();self.TexturePixels=0;return true;}
 }
 pub fn CreateCpuSurface(width:int64,height:int64,maxWorkPixels:int64)->CpuSurface{
     const ok=width>=1&&height>=1&&width<=4096&&height<=4096&&width*height<=2097152&&maxWorkPixels>=width*height&&maxWorkPixels<=16777216;
-    var code="";if(!ok){code="InvalidSurfaceOrBudget";}return new CpuSurface{Ok:ok,Code:code,Width:width,Height:height,WorkLimit:maxWorkPixels,Frame:Bytes.New(0),FrameWork:0};
+    var code="";if(!ok){code="InvalidSurfaceOrBudget";}return new CpuSurface{Ok:ok,Code:code,Width:width,Height:height,WorkLimit:maxWorkPixels,Frame:Bytes.New(0),FrameWork:0,OwnerId:0,NextSerial:1,TexturePixels:0,Textures:List.New()};
+}
+
+pub fn CreateCpuTextureSurface(width:int64,height:int64,maxWorkPixels:int64,ownerId:int64)->CpuSurface{
+    // Set exact explicit namespace during creation; do not reuse it across
+    // live surfaces or mix this pure backend's IDs with provider generations.
+    const ok=width>=1&&height>=1&&width<=4096&&height<=4096&&width*height<=2097152&&maxWorkPixels>=width*height&&maxWorkPixels<=16777216&&ownerId>=1&&ownerId<=2147483647;
+    var code="";if(!ok){code="InvalidSurfaceOrBudget";}return new CpuSurface{Ok:ok,Code:code,Width:width,Height:height,WorkLimit:maxWorkPixels,Frame:Bytes.New(0),FrameWork:0,OwnerId:ownerId,NextSerial:1,TexturePixels:0,Textures:List.New()};
 }
