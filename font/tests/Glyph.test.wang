@@ -30,3 +30,19 @@ fn QuadraticImpliedPointsDeterministicAndBounded(){
     Assert(!glyph.Raster(o,1000,65).Ok);Assert(!glyph.Raster(o,16,64).Ok);
     const malformed=new glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true)],Ends:[3]};Assert(!glyph.Raster(malformed,1000,16).Ok);
 }
+// Independent brute sample oracle for straight contours; strict crossing ties
+// and opposite directions include negative bounds and overlapping contours.
+fn PolygonOracle(o:glyph.Outline,units:int64,ppem:int64,m:glyph.Mask)->bytes{
+    const out=Bytes.New(m.Width*m.Height);for y in 0..m.Height{for x in 0..m.Width{var count:int32=0;
+        for sy in 0..4{for sx in 0..4{const px=((m.OffsetX+x as int64)*8+2*sx+1)*units;const py=((-m.OffsetY-y as int64)*8-2*sy-1)*units;
+            var winding:int32=0;var first:int32=0;for c in 0..o.Ends.Len(){const last=o.Ends[c];for i in first..last+1{const a=o.Points[i];var j=i+1;if(j>last){j=first;}const b=o.Points[j];const ay=a.Y*ppem*8;const by=b.Y*ppem*8;
+                if((ay<=py&&py<by)||(by<=py&&py<ay)){const cross=(b.X-a.X)*(py-ay)-(b.Y-a.Y)*(px-a.X*ppem*8);if(ay<by&&cross>0){winding+=1;}if(by<ay&&cross<0){winding-=1;}}
+            }first=last+1;}if(winding!=0){count+=1;}
+        }}out[y*m.Width+x]=(count*255+8)/16;
+    }}return out;
+}
+@Test
+fn ExactSweepCrossingTiesAndOverlappingContours(){
+    const o=new glyph.Outline{Ok:true,Code:"",MinX:-1000,MinY:-1000,MaxX:1000,MaxY:1000,Points:[P(-1000,-1000,true),P(1000,1000,true),P(-1000,1000,true),P(-875,-875,true),P(875,-875,true),P(875,875,true),P(-875,875,true),P(-750,-750,true),P(-750,750,true),P(750,750,true),P(750,-750,true)],Ends:[2,6,10]};
+    for size in 8..13{const m=glyph.Raster(o,1000,size as int64);Assert(m.Ok);AssertEq(Crypto.HexEncode(m.Alpha),Crypto.HexEncode(PolygonOracle(o,1000,size as int64,m)));}
+}

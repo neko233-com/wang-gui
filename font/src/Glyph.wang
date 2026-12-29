@@ -75,13 +75,17 @@ class Edges { Ok:bool;Items:[Edge];
 }
 fn FloorDiv(n:int64,d:int64)->int64{var q=n/d;if(n<0&&n%d!=0){q-=1;}return q;}
 fn CeilDiv(n:int64,d:int64)->int64{return -FloorDiv(-n,d);}
-fn Inside(edges:Edges,sx:int64,sy:int64,den:int64)->bool{
-    var winding:int32=0;for i in 0..edges.Items.Len(){const e=edges.Items[i];const y0=e.Y0*den;const y1=e.Y1*den;
-        if((y0<=sy&&sy<y1)||(y1<=sy&&sy<y0)){
-            const cross=(e.X1-e.X0)*(sy-y0)-(e.Y1-e.Y0)*(sx-e.X0*den);
-            if(y0<y1&&cross>0){winding+=1;}if(y1<y0&&cross<0){winding-=1;}
-        }
-    }return winding!=0;
+// Each active edge contributes a signed winding to the samples strictly left
+// of its crossing. Solve the same integer cross-product inequality directly
+// for the first excluded sample; no floating-point division or sorted fractions.
+fn Crossing(e:Edge,sx:int64,sy:int64,den:int64,step:int64,samples:int32)->int32{
+    const y0=e.Y0*den;const y1=e.Y1*den;
+    if(!((y0<=sy&&sy<y1)||(y1<=sy&&sy<y0))){return 0;}
+    var cross=(e.X1-e.X0)*(sy-y0)-(e.Y1-e.Y0)*(sx-e.X0*den);
+    var dy=e.Y1-e.Y0;if(dy<0){dy=-dy;cross=-cross;}
+    if(cross<=0){return 0;}
+    const stride=dy*step;var end=(cross-1)/stride+1;
+    if(end>samples as int64){end=samples as int64;}return end as int32;
 }
 pub fn Raster(o:Outline,units:int64,ppem:int64)->Mask{
     if(!o.Ok){return BadMask(o.Code);}if(!ValidOutline(o)||units<16||units>16384||ppem<8||ppem>64){return BadMask("invalid_outline_or_size");}
@@ -91,8 +95,18 @@ pub fn Raster(o:Outline,units:int64,ppem:int64)->Mask{
     var edges=new Edges{Ok:true,Items:[]};var first:int32=0;for i in 0..o.Ends.Len(){const last=o.Ends[i];if(!edges.Contour(o,first,last)){return BadMask("outline_edge_limit");}first=last+1;}
     if(edges.Items.Len() as int64*w*h*16>20000000){return BadMask("raster_work_limit");}
     const alpha=Bytes.New((w*h) as int32);const den=ppem*8;
-    for row in 0..h{for col in 0..w{var cover:int32=0;for sy in 0..4{for sx in 0..4{
-        const nx=((left+col)*8+2*sx+1)*units*64;const ny=((top-row)*8-2*sy-1)*units*64;if(Inside(edges,nx,ny,den)){cover+=1;}
-    }}alpha[(row*w+col) as int32]=(cover*255+8)/16;}}
+    const samples=(w*4) as int32;const firstX=(left*8+1)*units*64;const step=2*units*64;
+    var deltas:[int32]=[];for i in 0..samples+1{deltas.Push(0);}
+    for row in 0..h{
+        for sy in 0..4{
+            for i in 0..samples+1{deltas[i]=0;}
+            const ny=((top-row)*8-2*sy-1)*units*64;var winding:int32=0;
+            for i in 0..edges.Items.Len(){const e=edges.Items[i];const end=Crossing(e,firstX,ny,den,step,samples);
+                if(end>0){var direction:int32=1;if(e.Y1<e.Y0){direction=-1;}winding+=direction;deltas[end]-=direction;}
+            }
+            for i in 0..samples{winding+=deltas[i];if(winding!=0){const index=(row*w) as int32+i/4;alpha[index]+=1;}}
+        }
+        for col in 0..w{const index=(row*w+col) as int32;alpha[index]=(alpha[index]*255+8)/16;}
+    }
     return new Mask{Ok:true,Code:"",Width:w as int32,Height:h as int32,OffsetX:left,OffsetY:-top,Alpha:alpha};
 }
