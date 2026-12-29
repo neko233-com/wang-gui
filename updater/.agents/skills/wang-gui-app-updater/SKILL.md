@@ -29,3 +29,12 @@ signed public Mac fixture and official Apple offscreen Metal combined
 secure profile. Cold package acquisition uses explicit named Git pins;
 compiler/runtime has no external C tools/archive or hosted fallback.
 Do not claim a pure model or host preview as an actual install.
+
+Actual cold verified Apple consumer receipt: updater/paint d065f279,
+installer/trust 2e9fbad, exact example v3 lock cf42537e, source ownership0,
+native signed Mach-O 3fe40cc7, physical empty-PATH publisher signature/
+generation plan and 480×360 RGBA8 GPU readback digest0912b04e, four
+enabled semantic hits and no Stage/Apply. The original legacy unverified
+example is historical at exact prior GUI commit, not a current example.
+Only Git cache custody permitted during build, network and all other
+external tools blocked. No real install or protected authority.

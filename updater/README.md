@@ -92,9 +92,86 @@ operation/wrong signature/key/channel/stale anchor/sequence/revision
 negative, immutable action fingerprints and explicit unsupported WBC
 generation. This is verified metadata/dry-run only, not an installation.
 Historical example and lock below remain unchanged, not a current
-trusted-offer example. The new installed GPU consumer receipt is a separate
-source-public exact cold graph gate.
+trusted-offer example. The new installed GPU consumer has the following exact source-public cold graph gate.
 
+
+
+
+## Actual public installed combined Apple signature + GPU consumer
+
+Exact source-public updater and paint commit
+`d065f279ed745856c631a9b88c4cc3d861b9ffe4`, root installer and trust child
+commit `2e9fbad59a489474a26ab77343110fdab73f80b9`, normal fresh named Git
+installation resolved four packages with one exact root/trust and one exact
+GUI source graph; no legacy pin conflict or cache rewrite. The generated
+[consumer v3 lock](examples/VerifiedDryRunConsumer.lock) SHA256
+`cf42537e5c28f5a770583cce5ed565a38536787323eca882736bf64419d1a8a6`,
+entry SHA `7e942db2c943151e95981f1d87b21acb2db29ab646b4468cd2623ef9c9bda345`
+and public-only fixture SHA `7de35138cb05b94b7665bec3cc454c146a2527bd2b290bc9cbaefaaccfce8fe8`
+remain unchanged. Fresh named source package acquisition uses explicitly
+selected Git commits; no external compiler or user provider acquired.
+
+Actual independently checked stock0 installed source/build on exact
+`7d2766141bcb6353d5dfadce1af2f548d116951f08c81c26c629f91aa5345831`:
+9 modules/307 functions/59 structs ownership0; build sandbox denied
+network, arbitrary tools and original cache access, allowed only exact
+installed Git custody and own compiler/shell wrappers. Native build made
+133 Git custody invocations (only approved exact Git/shell children,
+including the macOS exited-name samples `(git)/(sh)/(bash)`), zero external
+tool guard invocations; Git is a currently explicit installed-package source
+custody dependency, not a native C/SDK tool or runtime dependency.
+Strict source passed on the first gate; the supplementary process-name
+check initially treated parenthesized exited approved children as unknown,
+then only exact approved names were accepted for the actual native gate.
+No tool/permission/network policy weakening.
+
+Actual signed Mach-O arm64 combined profile SHA256
+`3fe40cc7be9a80d0b52b59bf05d0722f88dd4e3ffd127ee2b492bbc39a7f37a9`
+(6,388,208 bytes, 1,548 signed pages). Independently checked PIE, no W+X,
+NX stack flag, five exact OS dylibs, exact embedded combined notices and
+`codesign --verify --strict` after build. Empty PATH/fresh HOME actual
+physical Mac process exit0 produced:
+
+- Signed manifest `b1e435aa23cf3169d2fc481c4b05b7739de923d44428ff2e341d0def02aa9820`,
+  publisher verification transcript `100073ce8609594320b72ab9c45fe5a4c721ed8b3bd6ded2594233fd02fb234c`,
+  signed immutable generation dry-run `7c540f1d746ae90cc6f22eb159c91eac5048be28b59838e0b4fdd4431aefced9`.
+- WGDL `6535e14acbcb162635068afd7d48941f465cf2e3f872d0abd9288789e723316d`,
+  hits `37360ff1283a35874f6617ac4a20d869db11262b9d1b0b947d8ccf7a4531e037`,
+  dialog `d328f90b484a988d6eb69bbfca3a8b8a4f236705d2041412689a92af26410a7e`.
+  Four enabled semantic hits, no Stage/Apply hits, explicit
+  ReplacementOnRestart **preview only**.
+- Actual 480×360 RGBA8 offscreen Metal readback (691,200 bytes), verified
+  pixel at trust status swatch and background + exact digest
+  `0912b04e2c9786ce96b3f90e09f2324bc41817a522cc3d21fd603d12d56d6c65`,
+  owned surface close and stale readback refusal. No visible window/text
+  rendering claim.
+- `executionSupported=false protectedCommitSupported=false`. No download,
+  stage, filesystem receipt mutation, install, update, protected activation,
+  restart, or rollback execution. Exact input files and dependency lock
+  unchanged across build/runtime; public synthetic key/signatures only.
+
+Reproduce in an owned ordinary app with the current
+`examples/VerifiedDryRunConsumer.toml` as `wang.toml`,
+`examples/VerifiedDryRunConsumer.lock` as `wang.lock`,
+`examples/VerifiedDryRunConsumer.wang` as `src/Main.wang` and
+`fixtures/GenerationGolden.wang` as `src/GenerationGolden.wang`. Explicit
+cold exact source admission (if not already installed):
+
+```sh
+G=d065f279ed745856c631a9b88c4cc3d861b9ffe4
+I=2e9fbad59a489474a26ab77343110fdab73f80b9
+CWANG=0 wang get --install installer --commit "$I" --install trust --commit "$I" \
+  --install paint --commit "$G" --install updater --commit "$G" --reachable
+CWANG=0 wang check .
+CWANG=0 wang build-bin . --backend native --no-plugins --target aarch64-apple-darwin -o out
+env -i HOME=/absolute/owned/fresh-home PATH='' CWANG=0 ./out/verified-update-preview
+```
+
+The old v0.1 model-only example is no longer an active current example;
+the exact original source/manifest/lock are retained in
+[the historical GUI commit](https://github.com/neko233-com/wang-gui/tree/fa77fcb8a0524e02698d8486526ca7b7db1cec3d/updater/examples)
+and its earlier public evidence below. Do not use legacy unverified
+offer-flow APIs with the current verified updater package.
 
 ---
 
@@ -146,7 +223,7 @@ separate.
   update service await typed stock0 host, installer platform provider and
   real cryptographic signature verifier.
 
-Use examples/DryRunConsumer.wang in an ordinary installed typed project
+The original historical examples/DryRunConsumer.wang (at the pinned GUI commit linked above) ran in an ordinary installed typed project
 with installer/updater/paint dependencies, pinned exact releases. The
 sample uses tiny synthetic manifests, no actual filesystem/network action.
 
@@ -166,12 +243,12 @@ Actual Apple native compile refused stock Mach-O fixed slot capacity
 exceeded (both this small ordinary app and the whole updater test file);
 no hosted/VM bundle fallback. Wait scalable stock linker. No actual GPU,
 verification, download, file mutation or installation claim. Reproduce
-with examples/DryRunConsumer.wang as src/Main.wang and the two exact
-manifest/lock files in a new owned ordinary package.
+with the historical examples/DryRunConsumer.wang as src/Main.wang and the two exact
+historical manifest/lock files in a new owned ordinary package.
 
 ### Apple scalable stock0 follow-up
 
-The unchanged `examples/DryRunConsumer.wang` exact v3 locks (GUI
+The unchanged historical `examples/DryRunConsumer.wang` exact v3 locks (GUI
 `a2cf06607acd40e45d482858a822c458a0b07142`, installer
 `cb3653704d43c15dfbd3b08244ef902e03239963`) passed previously unsupported
 Apple native compilation with immutable scalable compiler SHA256
