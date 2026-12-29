@@ -55,6 +55,31 @@ gui.draw_icon(view, 32, 29, 16, "play", 0xffffff);
 
 Verified on Apple M4/macOS arm64 with Wang 1.0.9: compact controls 2/2, source boundary 2/2, restored headless hover 4/4, each VM and native (8/8 per lane). `tests/CompactControlsGpu.wang` rendered independent native Metal and CGL windows, each 640×240, with BMP pixel assertions for 12/22/24px labels, cache reuse, compact button color, clipped translated button and all 20 representative icons. Probe capture path must be relative to an owned working directory (the native FS reader is scoped). Windows/DX12 and Linux were not exercised for this increment. No new release tag or strict/full-regression claim.
 
+<a id="timeline-axis"></a>
+
+## Timeline geometry and ruler / 时间轴
+
+The pure `TimelineAxis.wang` module is exposed through the public GUI package. The caller chooses integer units (frames, milliseconds, microseconds, audio samples, etc.). Do not mix units inside an axis. Durations from 1 to 10^12 units and pixel widths from 2 to 10^6 are admitted; signed int64 intermediate products remain bounded.
+
+```wang
+const axis=gui.timeline_axis(120,501);
+gui.timeline_view(axis,30,60); // visible [30,90]
+gui.timeline_zoom(axis,30,250); // nearest cursor unit stays fixed unless clipped
+gui.timeline_ruler(view,axis,20,30,24,50,32,"f",0xffffff,0x303030,0x90c040);
+const frame=gui.timeline_unit(axis,view.host.x-20);
+```
+
+- `timeline_configure(axis,duration,width)`: resize or replace the duration; fitted axes remain fitted, zoomed axes retain the span and offset when possible. Invalid arguments never change existing valid state.
+- `timeline_view(axis,start,span)`: choose a positive visible span within the duration, clamping the start. `timeline_pan(axis,deltaUnits)` clamps movement without overflow; `timeline_zoom(axis,newSpan,anchorPixel)` clamps the span to the full duration and preserves the nearest pointer unit if the origin is not constrained by clip boundaries.
+- `timeline_pixel(axis,unit)` maps visible inclusive endpoints to `[0,width-1]`, returning -1 outside; `timeline_unit(axis,pixel)` clamps the pointer to that interval. Nearest integer rounding ties toward the larger unit or pixel; sub-unit precision is intentionally not represented.
+- `timeline_ticks(axis,minPixels,maxTicks)`: returns `ok`, `step` and sorted `ticks` of `{unit,pixel}`. Picks a deterministic zero-aligned 1/2/5 decade step satisfying the spacing and count budgets (2–4096 rows). No per-unit scan or large sample allocation. Tick lists may be empty when the visible interval misses a coarse grid.
+- `timeline_snap(axis,unit,spacing)`: nearest grid unit or exact clip endpoint, ties toward larger units. Returns -1 for invalid state/spacing.
+- `timeline_ruler(view,axis,x,y,height,minPixels,maxTicks,suffix,fg,bg,grid)` draws a reusable label/tick strip with exact one-pixel tick rectangles. Height 18–64 px, min spacing ≥12 px, up to 512 ticks, suffix `Len()` ≤16. It uses caller origin/scissor/skin and registers no hits; the application chooses pointer capture, keyframes, lanes, playback, time formatting and drag editing.
+
+时间轴使用整数单位并限制计算规模，支持光标锚定缩放、平移、时间和像素相互映射、1/2/5 刻度与端点吸附。宿主负责播放、帧数据、交互和显示单位，不会自动修改关键帧。超界设置不修改原有效状态。
+
+Verified on Wang 1.0.9/macOS Apple M4: timeline geometry 4/4 and source boundary 2/2 in each VM/native lane, including 10^12 units without a giant fixture. `tests/TimelineAxisGpu.wang` passed independent 640×220 native Metal and CGL BMP checks: seven planned ticks, six visible exact tick pixels on a clipped ruler, glyphs, pointer-to-unit map, cursor and clipped hit rectangle. The first actual probe exposed line rasterization shifting a left-edge tick out of the clip; one-pixel quads fixed that. Temporary build/capture removed. Windows/Linux and full editor acceptance are not claimed.
+
 ## 虚拟列表
 
 [virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。

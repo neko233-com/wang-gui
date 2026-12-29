@@ -1,0 +1,100 @@
+// Bounded integer timeline geometry. The unit is selected by the caller
+// (frames, milliseconds, microseconds, samples, ...), never inferred.
+@Version("1")
+
+pub class Axis { ok:bool; duration:int64; width:int64; start:int64; span:int64; }
+pub class Tick { unit:int64; pixel:int64; }
+pub class TickPlan { ok:bool; step:int64; ticks:List<Tick>; }
+
+// At most 10^12 units and 10^6 pixels. Every intermediate scaling product
+// fits signed int64; no float rounding, overflow or allocation per sample.
+fn dimensions(duration:int64,width:int64)->bool{
+    return duration>=1 && duration<=1000000000000 && width>=2 && width<=1000000;
+}
+fn valid(a:Axis)->bool{
+    return a.ok && dimensions(a.duration,a.width) && a.span>=1 && a.span<=a.duration
+        && a.start>=0 && a.start<=a.duration-a.span;
+}
+fn clamp(value:int64,lower:int64,upper:int64)->int64{
+    return Math.Imax(lower,Math.Imin(upper,value));
+}
+fn round_ratio(n:int64,d:int64)->int64{return (n+d/2)/d;}
+fn ceil_ratio(n:int64,d:int64)->int64{return (n+d-1)/d;}
+
+pub fn axis(duration:int64,width:int64)->Axis{
+    const a=new Axis{ok:false,duration:0,width:0,start:0,span:0};
+    configure(a,duration,width);return a;
+}
+// Full-range views remain full-range when the clip duration changes; zoomed
+// views retain their span and offset when possible. Invalid input is inert.
+pub fn configure(a:Axis,duration:int64,width:int64)->bool{
+    if(!dimensions(duration,width)){return false;}
+    const fitted=!valid(a) || a.span==a.duration;
+    var span=duration;var start:int64=0;
+    if(!fitted){span=Math.Imin(a.span,duration);start=Math.Imin(a.start,duration-span);}
+    a.duration=duration;a.width=width;a.start=start;a.span=span;a.ok=true;return true;
+}
+pub fn view(a:Axis,start:int64,span:int64)->bool{
+    if(!valid(a) || span<1 || span>a.duration){return false;}
+    a.span=span;a.start=clamp(start,0,a.duration-span);return true;
+}
+// Endpoints map to pixel zero and width-1. Out-of-view markers are distinct
+// from edge markers; pointer positions may deliberately clamp to the edges.
+pub fn pixel(a:Axis,unit:int64)->int64{
+    if(!valid(a) || unit<a.start || unit>a.start+a.span){return -1;}
+    return round_ratio((unit-a.start)*(a.width-1),a.span);
+}
+pub fn unit(a:Axis,pixel:int64)->int64{
+    if(!valid(a)){return -1;}
+    return a.start+round_ratio(clamp(pixel,0,a.width-1)*a.span,a.width-1);
+}
+pub fn pan(a:Axis,delta:int64)->bool{
+    if(!valid(a)){return false;}
+    a.start+=clamp(delta,-a.start,a.duration-a.span-a.start);return true;
+}
+// Zoom to a positive span, clipped to the full duration. Keep the timeline
+// unit nearest the given pointer pixel fixed unless the clip boundary clips
+// the new origin. All rounding is nearest with ties towards the greater unit.
+pub fn zoom(a:Axis,newSpan:int64,anchorPixel:int64)->bool{
+    if(!valid(a) || newSpan<1){return false;}
+    const anchor=clamp(anchorPixel,0,a.width-1);
+    const at=unit(a,anchor);
+    const span=Math.Imin(newSpan,a.duration);
+    return view(a,at-round_ratio(anchor*span,a.width-1),span);
+}
+
+fn nice_step(minimum:int64)->int64{
+    var decade:int64=1;
+    while(decade<1000000000000){
+        if(minimum<=decade){return decade;}
+        if(minimum<=2*decade){return 2*decade;}
+        if(minimum<=5*decade){return 5*decade;}
+        decade*=10;
+    }
+    return decade;
+}
+pub fn ticks(a:Axis,minPixels:int64,maxTicks:int64)->TickPlan{
+    const plan=new TickPlan{ok:false,step:0,ticks:List.New()};
+    if(!valid(a) || minPixels<1 || minPixels>1000000 || maxTicks<2 || maxTicks>4096){return plan;}
+    // Choose a 1/2/5 decade grid that obeys both pixel spacing and row cap.
+    const spacing=ceil_ratio(a.span*Math.Imin(minPixels,a.width-1),a.width-1);
+    const bounded=ceil_ratio(a.span,maxTicks-1);
+    const step=nice_step(Math.Imax(1,Math.Imax(spacing,bounded)));
+    const first=ceil_ratio(a.start,step)*step;
+    var current=first;const last=a.start+a.span;
+    while(current<=last){
+        const x=pixel(a,current);
+        plan.ticks.Push(new Tick{unit:current,pixel:x});current+=step;
+    }
+    plan.step=step;plan.ok=true;return plan;
+}
+// Snap to nearest grid unit, then clamp to the clip interval. At the end
+// of a partial grid interval, the exact clip endpoint is also admissible.
+pub fn snap(a:Axis,at:int64,spacing:int64)->int64{
+    if(!valid(a) || spacing<1 || spacing>1000000000000){return -1;}
+    const value=clamp(at,0,a.duration);
+    const regular=Math.Imin(a.duration,round_ratio(value,spacing)*spacing);
+    const distance=Math.Imax(value-regular,regular-value);
+    if(a.duration-value<=distance){return a.duration;}
+    return regular;
+}

@@ -9,6 +9,7 @@ import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "dock.wang" as dk;
 import "native.wang" as nat;
+import "TimelineAxis.wang" as timeAxis;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -307,6 +308,17 @@ pub fn clip(v:Ui,x:int64,y:int64,w:int64,h:int64){
     scissor(v);
 }
 pub fn scroll_handle()->vp.Scroll{return vp.scroll();}
+// Timeline axes are pure integer geometry, independent of the window host.
+pub fn timeline_axis(duration:int64,width:int64)->timeAxis.Axis{return timeAxis.axis(duration,width);}
+pub fn timeline_configure(a:timeAxis.Axis,duration:int64,width:int64)->bool{return timeAxis.configure(a,duration,width);}
+pub fn timeline_view(a:timeAxis.Axis,start:int64,span:int64)->bool{return timeAxis.view(a,start,span);}
+pub fn timeline_pixel(a:timeAxis.Axis,unit:int64)->int64{return timeAxis.pixel(a,unit);}
+pub fn timeline_unit(a:timeAxis.Axis,pixel:int64)->int64{return timeAxis.unit(a,pixel);}
+pub fn timeline_pan(a:timeAxis.Axis,deltaUnits:int64)->bool{return timeAxis.pan(a,deltaUnits);}
+pub fn timeline_zoom(a:timeAxis.Axis,newSpan:int64,anchorPixel:int64)->bool{return timeAxis.zoom(a,newSpan,anchorPixel);}
+pub fn timeline_ticks(a:timeAxis.Axis,minPixels:int64,maxTicks:int64)->timeAxis.TickPlan{return timeAxis.ticks(a,minPixels,maxTicks);}
+pub fn timeline_snap(a:timeAxis.Axis,unit:int64,spacing:int64)->int64{return timeAxis.snap(a,unit,spacing);}
+
 // Git consumers import the package entry only. Keep the same argument order as
 // the individual modules so headless code can share their data directly.
 
@@ -501,6 +513,25 @@ pub fn button_sized(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64,s:string,fg:i
     box(v,x,y,w,h,bg);
     if(s.Len()>0 && !label_sized(v,x+pad,y+(h-textHeight)/2,w-2*pad,textHeight,s,fg,bg)){return false;}
     hit(v,id,x,y,w,h);
+    return true;
+}
+// Theme-independent ruler drawing over caller-selected axis units. Labels
+// occupy only their own tick cell and never register pointer hits.
+pub fn timeline_ruler(v:Ui,a:timeAxis.Axis,x:int64,y:int64,h:int64,minPixels:int64,maxTicks:int64,suffix:string,fg:int64,bg:int64,grid:int64)->bool{
+    if(h<18 || h>64 || minPixels<12 || maxTicks>512 || suffix.Len()>16 || x< -1000000000 || y< -1000000000 || x>1000000000 || y>1000000000){return false;}
+    const plan=timeAxis.ticks(a,minPixels,maxTicks);
+    if(!plan.ok){return false;}
+    box(v,x,y,a.width,h,bg);
+    const textHeight=Math.Imin(24,h-6);
+    var i:int32=0;
+    while(i<plan.ticks.Len()){
+        const tick=plan.ticks.Get(i);
+        const remain=a.width-tick.pixel-3;
+        const cell=Math.Imin(128,Math.Imin(remain,minPixels-4));
+        if(cell>=8 && !label_sized(v,x+tick.pixel+3,y,cell,textHeight,ToString(tick.unit)+suffix,fg,bg)){return false;}
+        box(v,x+tick.pixel,y+h-6,1,6,grid);
+        i+=1;
+    }
     return true;
 }
 // Small, deterministic asset-free icons in an explicit square. All geometry

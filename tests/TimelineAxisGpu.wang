@@ -1,0 +1,50 @@
+// Synthetic ruler GPU readback; all colors and data are generic test inputs.
+import "../src/gui.wang" as gui;
+import fs;
+import os;
+@Version("1")
+
+fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
+    const at=(54+((height-1-y)*width+x)*4) as int32;
+    return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),2);
+    const backend=args.Get(0);const file=args.Get(1);
+    Assert(backend=="metal" || backend=="d3d12" || backend=="default");
+    var requested=backend;if(backend=="default"){requested="";}
+    const v=gui.window_backend("Wang GUI timeline probe",640,220,false,requested);
+    gui.poll(v);Assert(v.width>=600 && v.height>=180);
+    if(backend!="default"){AssertEq(gui.backend(v),backend);}
+    const a=gui.timeline_axis(120,501);Assert(gui.timeline_view(a,30,60));
+    const plan=gui.timeline_ticks(a,50,32);AssertEq(plan.step,10);AssertEq(plan.ticks.Len(),7);
+    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x101010);
+    gui.origin(v,20,30);gui.clip(v,0,0,500,24);
+    Assert(gui.timeline_ruler(v,a,0,0,24,50,32,"f",0xffffff,0x303030,0x90c040));
+    gui.hit(v,"ruler",0,0,a.width,24);AssertEq(v.hits.Len(),1);
+    AssertEq(v.hits.Get(0).w,500);AssertEq(v.hits.Get(0).x,20);AssertEq(v.hits.Get(0).y,30);
+    gui.clip(v,0,0,0,0);gui.origin(v,0,0);
+    const cursor=20+gui.timeline_pixel(a,60);
+    gui.box(v,cursor,65,1,20,0xff9900);
+    v.capture_path=file;gui.present(v);
+    const width=v.width;const height=v.height;const tag=gui.backend(v);gui.shutdown(v);
+    const frame=fs.read_byte_buf(file);AssertEq(frame.Len() as int64,54+width*height*4);
+    AssertEq(Pixel(frame,width,height,20,32),0x303030);
+    AssertEq(Pixel(frame,width,height,519,32),0x303030);
+    AssertEq(Pixel(frame,width,height,520,32),0x101010);
+    AssertEq(Pixel(frame,width,height,cursor,70),0xff9900);
+    var i:int32=0;
+    while(i<6){
+        const x=20+plan.ticks.Get(i).pixel;
+        var found=false;var yy:int64=48;
+        while(yy<54){
+            if(Pixel(frame,width,height,x,yy)==0x90c040){found=true;}
+            yy+=1;
+        }
+        Assert(found);i+=1;
+    }
+    var glyphs:int64=0;var yy:int64=30;
+    while(yy<48){var xx:int64=24;while(xx<70){if(Pixel(frame,width,height,xx,yy)>0x707070){glyphs+=1;}xx+=1;}yy+=1;}
+    Assert(glyphs>4);
+    Io.Println("timeline-gpu-ok "+tag+" "+ToString(width)+"x"+ToString(height)+" ticks="+ToString(plan.ticks.Len()));
+}

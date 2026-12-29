@@ -76,7 +76,8 @@ fn wang_source(path: string, text: string) -> bool {
                 line != "import \"virtual_list.wang\" as vl;" &&
                 line != "import \"dock.wang\" as dk;" &&
                 line != "import \"retained.wang\" as rt;" &&
-                line != "import \"native.wang\" as nat;") {return false;}
+                line != "import \"native.wang\" as nat;" &&
+                line != "import \"TimelineAxis.wang\" as timeAxis;") {return false;}
         }
         if (line.StartsWith("extern ") || line.StartsWith("pub extern ")) {
             return false;
