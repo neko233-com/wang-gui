@@ -336,3 +336,10 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   old generations retained only while referenced and then released. Same
   text masks on GPU/CPU/WARP, actual changed layout/visual and high-DPI
   clarity/throughput; custom parser/shaping engine separate `font/`.
+
+- [x] CPU clear/opaque row spans leverage existing checked stock0 SIMD
+  four RGBA pixels per store, scalar tail and exact original output. Actual
+  1440p same aggregate9157161c…, render-only3.793ms vs42.130ms (11.1× same
+  synthetic mostly-clear/opaque fixture), one dirty render/commit54µs,
+  prepare337µs/hash76.363ms/total80.529ms. Native35299276 no GPU dylib,
+  affected VM/native11/11. No complex scene/visible or sustained FPS claim.

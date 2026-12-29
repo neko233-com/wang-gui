@@ -183,3 +183,24 @@ whole application/OS presentation throughput. Peak reusable scratch262KiB
 plus one owned returned tile (and explicit optional ≤8MiB cache), no full
 frame image on heap/disk. Native cache test retains one 2KiB tile then
 32B edge tile while same 2KiB scratch; no hidden retained data on close.
+
+
+## Existing checked SIMD clear/opaque spans
+
+CPU renderer now uses existing stock0 `Simd.Int32x4` / `Simd.Store` checked
+unaligned 16-byte store of four identical RGBA8 pixels, signed little-endian
+lane and exact scalar tail; clear and opaque rectangle spans only, blended
+pixels retain existing exact arithmetic. No foreign C, no new compiler
+builtin or SDK. Whole work/clip admission first, no extra buffer. Existing
+`binary.copy`/`copy_rows` stdlib already provide checked overlap-safe SIMD
+copy, not duplicated; generic pattern fill can be pure on top separately.
+
+Actual same 1440p native sample, exact digest9157161c… and work3,725,127,
+VM/native11/11 affected CPU v1/v2/tile, strict3 modules/221 funcs/36 types,
+stock0 native SHA `35299276ddba55edafac275afbbe745b7e46b76561764d5b916a572e1fd7019a`
+only libSystem. One run prepare337µs, render-only **3.793ms vs 42.130ms**
+prior (11.1× for this synthetic mostly-clear/opaque workload), validation
+hash76.363ms, total80.529ms; one dirty render+commit54µs vs prior706µs.
+This is not sustained application FPS, complex textured/translucent scene,
+OS presentation or text shaping rate; the real render-only time excludes
+test hashing. No full image, same bounded scratch/cache policy.

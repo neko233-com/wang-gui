@@ -409,9 +409,16 @@ fn CpuNearest(n:float64,extent:int32)->int32{const scaled=CpuClamp(n,0.0,65536.0
 fn CpuPremultChannel(tex:CpuTextureEntry,a:int32,b:int32,c:int32,d:int32,channel:int32,w0:float64,w1:float64,w2:float64,w3:float64)->float64{return (tex.Data[a+channel] as float64)*(tex.Data[a+3] as float64)*w0+(tex.Data[b+channel] as float64)*(tex.Data[b+3] as float64)*w1+(tex.Data[c+channel] as float64)*(tex.Data[c+3] as float64)*w2+(tex.Data[d+channel] as float64)*(tex.Data[d+3] as float64)*w3;}
 class CpuRasterBuffer {
     Data:bytes;Width:int64;OriginX:int64;OriginY:int64;
+    fn FillOpaqueSpan(start:int32,pixels:int64,r:int64,g:int64,b:int64){
+        // RGBA8 bytes map to little-endian signed int32 lane. Existing checked
+        // Simd.Store writes exactly four pixels, no alignment requirement.
+        const packed=(r+g*256+b*65536-16777216) as int32;const lanes=Simd.Int32x4(packed,packed,packed,packed);
+        var at=start;var remaining=pixels;while(remaining>=4){Simd.Store(self.Data,at,lanes);at+=16;remaining-=4;}
+        while(remaining>0){self.Data[at]=r as int32;self.Data[at+1]=g as int32;self.Data[at+2]=b as int32;self.Data[at+3]=255;at+=4;remaining-=1;}
+    }
     fn ResetTile(width:int64,height:int64,originX:int64,originY:int64,rgb:int64){
         self.Width=width;self.OriginX=originX;self.OriginY=originY;const needed=(width*height*4) as int32;if(self.Data.Len()<needed){self.Data=Bytes.New(needed);}const r=(rgb/65536)%256;const g=(rgb/256)%256;const b=rgb%256;
-        for i in 0..width*height{const at=(i*4) as int32;self.Data[at]=r as int32;self.Data[at+1]=g as int32;self.Data[at+2]=b as int32;self.Data[at+3]=255;}
+        self.FillOpaqueSpan(0,width*height,r,g,b);
     }
     fn Blend(at:int32,r:int64,g:int64,b:int64,alpha:int64){
     if(alpha==255){self.Data[at]=r as int32;self.Data[at+1]=g as int32;self.Data[at+2]=b as int32;return;}
@@ -446,7 +453,7 @@ class CpuRasterBuffer {
     fn Paint(c:PaintCommand,bounds:PaintRect){
     const width=self.Width;
     const r=(c.RGB/65536)%256;const g=(c.RGB/256)%256;const b=c.RGB%256;const alpha=c.Opacity;
-    if(c.Kind==1){for y in bounds.Y..bounds.Y+bounds.Height{var at=(((y-self.OriginY)*width+bounds.X-self.OriginX)*4) as int32;for x in 0..bounds.Width{self.Blend(at,r,g,b,alpha);at+=4;}}return;}
+    if(c.Kind==1){for y in bounds.Y..bounds.Y+bounds.Height{var at=(((y-self.OriginY)*width+bounds.X-self.OriginX)*4) as int32;if(alpha==255){self.FillOpaqueSpan(at,bounds.Width,r,g,b);}else{for x in 0..bounds.Width{self.Blend(at,r,g,b,alpha);at+=4;}}}return;}
     const ax=c.AX*2;const ay=c.AY*2;var bx=c.BX*2;var by=c.BY*2;var cx=c.CX*2;var cy=c.CY*2;
     if(Edge(ax,ay,bx,by,cx,cy)<0){const tx=bx;const ty=by;bx=cx;by=cy;cx=tx;cy=ty;}
     const tl0=TopLeft(ax,ay,bx,by);const tl1=TopLeft(bx,by,cx,cy);const tl2=TopLeft(cx,cy,ax,ay);
@@ -463,9 +470,7 @@ pub fn RenderCpuV1(raw:bytes,width:int64,height:int64,maxWorkPixels:int64)->CpuR
     var work=width*height;if(work>maxWorkPixels){return CpuError("WorkLimit");}
     const commands:List<PaintCommand> = List.New();const boxes:List<PaintRect> = List.New();
     for i in 0..info.Count{const c=CpuCommand(raw,32+i*48);const bounds=CpuBounds(c);const area=bounds.Width*bounds.Height;if(area>maxWorkPixels-work){return CpuError("WorkLimit");}work+=area;commands.Push(c);boxes.Push(bounds);}
-    const data=Bytes.New((width*height*4) as int32);const r=(info.ClearRGB/65536)%256;const g=(info.ClearRGB/256)%256;const b=info.ClearRGB%256;
-    for i in 0..width*height{const at=(i*4) as int32;data[at]=r as int32;data[at+1]=g as int32;data[at+2]=b as int32;data[at+3]=255;}
-    const raster=new CpuRasterBuffer{Data:data,Width:width,OriginX:0,OriginY:0};for i in 0..commands.Len(){raster.Paint(commands[i],boxes[i]);}
+    const raster=new CpuRasterBuffer{Data:Bytes.New(0),Width:width,OriginX:0,OriginY:0};raster.ResetTile(width,height,0,0,info.ClearRGB);for i in 0..commands.Len(){raster.Paint(commands[i],boxes[i]);}
     return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
 }
 // Whole v2 packet is admitted and all local live handles/work are resolved
@@ -479,9 +484,7 @@ fn RenderCpuV2(raw:bytes,width:int64,height:int64,maxWorkPixels:int64,textures:R
         if(record.Base.Kind==3){index=CpuTextureIndex(textures,record.Handle);if(index<0){return CpuError("InvalidTextureHandle");}const tex=textures[index];if(tex.Width<1||tex.Height<1||tex.Width>4096||tex.Height>4096||(tex.Width as int64)*(tex.Height as int64)>2097152||tex.Data.Len() as int64!=(tex.Width as int64)*(tex.Height as int64)*4){return CpuError("InvalidTexturePayload");}bounds=CpuTextureBounds(record.Base);if(record.Sampler==1){factor=4;}}
         const area=bounds.Width*bounds.Height*factor;if(area>maxWorkPixels-work){return CpuError("WorkLimit");}work+=area;records.Push(record);boxes.Push(bounds);indices.Push(index);
     }
-    const data=Bytes.New((width*height*4) as int32);const r=(info.ClearRGB/65536)%256;const g=(info.ClearRGB/256)%256;const b=info.ClearRGB%256;
-    for i in 0..width*height{const at=(i*4) as int32;data[at]=r as int32;data[at+1]=g as int32;data[at+2]=b as int32;data[at+3]=255;}
-    const raster=new CpuRasterBuffer{Data:data,Width:width,OriginX:0,OriginY:0};for i in 0..records.Len(){const record=records[i];if(indices[i]<0){raster.Paint(record.Base,boxes[i]);}else{raster.PaintTexture(record,boxes[i],textures[indices[i]]);}}
+    const raster=new CpuRasterBuffer{Data:Bytes.New(0),Width:width,OriginX:0,OriginY:0};raster.ResetTile(width,height,0,0,info.ClearRGB);for i in 0..records.Len(){const record=records[i];if(indices[i]<0){raster.Paint(record.Base,boxes[i]);}else{raster.PaintTexture(record,boxes[i],textures[indices[i]]);}}
     return new CpuReadback{Ok:true,Code:"",Data:raster.Data,WorkPixels:work};
 }
 pub class CpuSurface {
