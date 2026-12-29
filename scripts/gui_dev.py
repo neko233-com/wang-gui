@@ -556,11 +556,14 @@ def validate_query_fields(op, fields):
 
 def validate_action_fields(op, fields):
     required={"frame","fingerprint","generation"}
-    allowed=required if op=="capture" else required|{"id","ordinal","x","y","action","value"}
+    allowed=required|{"verified"} if op=="capture" else required|{"id","ordinal","x","y","action","value"}
     if not required<=fields.keys() or not fields.keys()<=allowed or (op=="action" and "id" not in fields):
         fail("invalid action fields")
     validate_stamp(fields,required=True)
-    if op=="capture": return
+    if op=="capture":
+        if "verified" in fields and type(fields["verified"]) is not bool:
+            fail("invalid verified capture flag")
+        return
     if not bounded_semantic_text(fields["id"],256):
         fail("invalid semantic ID")
     if "ordinal" in fields and not exact_integer(fields["ordinal"],0,4095):
@@ -583,6 +586,64 @@ def validate_action_fields(op, fields):
     # Preserve the old protocol for explicit/default activation by omitting its
     # new field when forwarding; typed actions require the new app capability.
     if action=="activate": fields.pop("action",None)
+
+
+def verify_capture_response(active, request, result):
+    if result.get("ok") is not True:
+        return result
+    receipt=result.get("captureReceipt")
+    if receipt is None:
+        if request.get("verified",False):
+            fail("verified capture receipt required")
+        # Older apps may redraw/version during capture: do not imply exact
+        # requested-frame or file verification for that legacy response.
+        return {**result,"captureVerified":False}
+    keys={"schema","name","width","height","byteLength","frame","fingerprint"}
+    if not isinstance(receipt,dict) or receipt.keys()!=keys or receipt.get("schema")!="wang-gui-capture/v1":
+        fail("invalid capture receipt")
+    if (not exact_integer(receipt["frame"],1,9007199254740990) or receipt["frame"]!=request["frame"] or receipt["fingerprint"]!=request["fingerprint"] or
+        not exact_integer(result.get("frame"),1,9007199254740990) or result["frame"]!=request["frame"] or result.get("fingerprint")!=request["fingerprint"]):
+        fail("capture frame/fingerprint mismatch")
+    name=receipt["name"];width=receipt["width"];height=receipt["height"]
+    if (not isinstance(name,str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.bmp",name) or
+        not exact_integer(width,1,2048) or not exact_integer(height,1,1536) or width*height>2097152):
+        fail("capture bounds or name refused")
+    base=name[:-4].upper()
+    if base in {"CON","PRN","AUX","NUL"} or re.fullmatch(r"(?:COM|LPT)[1-9]",base):
+        fail("capture device basename refused")
+    expected=54+width*height*4
+    if not exact_integer(receipt["byteLength"],expected,expected):
+        fail("capture byte length mismatch")
+    root=active["run"]
+    if private_dir(root)!=root: fail("changed capture root")
+    path=local_file(root,name);before=path.lstat()
+    def identity(st): return (st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns)
+    if not stat.S_ISREG(before.st_mode) or before.st_size!=expected:
+        fail("expected exact bounded BMP file")
+    # Same opened regular file for BMP header and streamed digest. Reject
+    # changed path or file identity after read; no client-provided path.
+    flags=os.O_RDONLY|getattr(os,"O_BINARY",0)|getattr(os,"O_NOFOLLOW",0)
+    fd=os.open(path,flags)
+    import struct
+    with os.fdopen(fd,"rb") as stream:
+        start=os.fstat(stream.fileno())
+        if not stat.S_ISREG(start.st_mode) or identity(start)!=identity(before):
+            fail("changed capture file")
+        header=stream.read(54)
+        if len(header)!=54 or header[:2]!=b"BM": fail("invalid capture BMP header")
+        if (struct.unpack_from("<I",header,2)[0]!=expected or struct.unpack_from("<I",header,10)[0]!=54 or
+            struct.unpack_from("<I",header,14)[0]!=40 or struct.unpack_from("<iiHHII",header,18)!=(width,height,1,32,0,expected-54)):
+            fail("capture BMP dimensions/format mismatch")
+        hasher=hashlib.sha256(header);remaining=expected-54
+        while remaining>0:
+            chunk=stream.read(min(65536,remaining))
+            if not chunk: fail("truncated capture BMP")
+            hasher.update(chunk);remaining-=len(chunk)
+        if stream.read(1) or identity(os.fstat(stream.fileno()))!=identity(start):
+            fail("changed capture bytes")
+    after=local_file(root,name).lstat()
+    if not stat.S_ISREG(after.st_mode) or identity(after)!=identity(before): fail("changed capture path")
+    return {**result,"captureVerified":True,"captureReceipt":{**receipt,"sha256":hasher.hexdigest()}}
 
 
 class AppTail:
@@ -788,7 +849,9 @@ def supervise(args):
                         validate_action_fields(op,req)
                         if req.pop("generation") != active["receipt"]["generation"]:
                             fail("stale generation")
-                        result={**app_request(active,op,req), "generation":active["receipt"]["generation"], "run":str(active["run"])}
+                        answer=app_request(active,op,req)
+                        if op=="capture": answer=verify_capture_response(active,req,answer)
+                        result={**answer, "generation":active["receipt"]["generation"], "run":str(active["run"])}
                     elif op == "rebuild":
                         # Compile a new immutable candidate while the old app
                         # continues to serve. Only successful readiness commits.
@@ -866,6 +929,8 @@ def command(args):
         payload.update(fields)
     if args.command in ("action","capture"):
         fields={"frame":args.frame,"fingerprint":args.fingerprint,"generation":args.generation}
+        if args.command=="capture" and args.verified:
+            fields["verified"]=True
         if args.command=="action":
             fields.update({key:getattr(args,key) for key in ("id","ordinal","x","y","action","value") if getattr(args,key) is not None})
         if args.command=="action" and args.action=="set-value" and "value" in fields:
@@ -901,6 +966,8 @@ def main():
             control.add_argument("--role")
             control.add_argument("--offset",type=int,default=0)
             control.add_argument("--limit",type=int,default=32)
+        if name=="capture":
+            control.add_argument("--verified",action="store_true",help="require exact frame-bound BMP receipt and streamed SHA-256")
         if name=="action":
             control.add_argument("--x",type=int)
             control.add_argument("--y",type=int)
