@@ -19,6 +19,10 @@ Use the public package entry (`import gui;`). For the v0.7.0 release, declare `g
 - Splitter: `splitter_create`, `splitter_draw`, `splitter_begin`, `splitter_update`, `splitter_cancel`. Begin only on matching primary-down and actual focused native window. `pointer_focused` is read-only. Process update before shutdown; rollback on lost focus/grab or Escape, commit delivered release coordinate. Never simulate focus in application code.
 - Layout: use `tracks_axis`, `rows_uniform`/`rows_variable`, viewport scroll handles, `dock_*`, `events_*`, `cache_*`, `text_*` for their respective geometry/state. Preserve stable IDs and owner methods; do not return borrowed class/list elements across edits or frames.
 
+## Checked API reference
+
+Generate the [bilingual checked API reference](../../../docs/api-reference.md) using the explicitly reviewed compiler. Query the ignored local `build/api-reference/search.json` by exact name/ID to avoid broad source reads. Root and Dev entries are separate. Family-curated guidance is not per-signature semantic completion; structural-only entries do not establish a supported workflow.
+
 ## Verify narrowly
 
 Run the affected test file in VM and native from the repository root with PowerShell 7. The resolver requires current syntax support and uses the user-wide Wang on PATH by default. An explicit `-WangExe` takes precedence over `WANG_EXE`. Invalid pins stop the check.

@@ -2,7 +2,7 @@
 
 原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/metal_host.wang`（macOS，不经 OpenGL）。Windows x64 也可显式选择 `src/dx12_host.wang` 的 Direct3D 12 后端。控件通过宿主接口绘制。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
 
-[Agent skill / Agent 开发指南](.agents/skills/wang-gui/SKILL.md)
+[Agent skill / Agent 开发指南](.agents/skills/wang-gui/SKILL.md) · [Generated API reference / 双语 API 参考](docs/api-reference.md)
 
 ## 使用
 

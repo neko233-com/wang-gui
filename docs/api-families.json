@@ -1,0 +1,201 @@
+{
+  "format": "wang-gui-api-families/1",
+  "families": [
+    {
+      "id": "offscreen",
+      "members": [
+        "wang-gui::capture_next",
+        "wang-gui::is_offscreen",
+        "wang-gui::offscreen",
+        "wang-gui::offscreen_supported"
+      ],
+      "en": "Native offscreen supports bounded Metal (macOS arm64) and D3D12 (Windows x64), max 2048×1536 and 2,097,152 pixels. No OS window or input. Check support first; capture_next schedules an app-owned relative BMP before present. Explicitly close each surface; Linux GPU is not verified.",
+      "zh-CN": "原生无窗口渲染限 macOS arm64 Metal、Windows x64 D3D12，最大 2048×1536、2,097,152 像素。先检查支持；capture_next 在 present 前登记应用自有相对 BMP 路径，分别关闭各表面。不涉及系统窗口或输入，Linux GPU 尚未验证。"
+    },
+    {
+      "id": "grid",
+      "members": [
+        "wang-gui::grid_anchor_offset",
+        "wang-gui::grid_cell",
+        "wang-gui::grid_hit_index",
+        "wang-gui::grid_layout",
+        "wang-gui::grid_register",
+        "wang-gui::grid_reveal_offset"
+      ],
+      "en": "Responsive row-major geometry, logical count ≤2^30, admitted visible/overscan cells ≤4096. Iterate only the admitted range and use stable caller IDs when registering clipped hits. Gaps/padding/partial tails/truncated cells do not hit; reveal and resize anchor are explicit. No per-item allocation or directory scan.",
+      "zh-CN": "响应式行优先网格，逻辑数量≤2^30，可见及预加载单元≤4096。仅遍历实际准入范围，登记裁剪命中时使用调用方稳定 ID。间距、边缘、尾部空位和截断单元不命中；显式定位及保持尺寸变化锚点。不分配全部项目或扫描文件夹。"
+    },
+    {
+      "id": "selection",
+      "members": [
+        "wang-gui::SelectionControl",
+        "wang-gui::SelectionRemap",
+        "wang-gui::SelectionRemap.AddItem",
+        "wang-gui::SelectionRemap.AddSpan",
+        "wang-gui::SelectionRemap.Clear",
+        "wang-gui::selection_all",
+        "wang-gui::selection_clear",
+        "wang-gui::selection_contains",
+        "wang-gui::selection_control",
+        "wang-gui::selection_create",
+        "wang-gui::selection_edit_range",
+        "wang-gui::selection_mapping",
+        "wang-gui::selection_page",
+        "wang-gui::selection_rebase",
+        "wang-gui::selection_rebase_items",
+        "wang-gui::selection_remap",
+        "wang-gui::selection_remap_clear",
+        "wang-gui::selection_remap_item",
+        "wang-gui::selection_remap_span",
+        "wang-gui::selection_resize_prefix",
+        "wang-gui::selection_select",
+        "wang-gui::selection_span",
+        "wang-gui::selection_span_at",
+        "wang-gui::selection_span_count"
+      ],
+      "en": "Sparse intervals on exact immutable order revision, ≤2^30 logical items and ≤1024 spans. Select-all uses one span; pages ≤128. Prefix resize retains surviving prefix; reorder requires complete bounded caller identity mapping ≤4096 or explicit canonical mapped spans plus removed count. Stale/fragmented/invalid remaps refuse without change.",
+      "zh-CN": "基于精确不可变顺序版本的稀疏区间，逻辑项≤2^30、区间≤1024，全选只需一个区间，分页≤128。前缀缩放保留存续前缀；重排需调用方提供≤4096个完整身份映射或明确规范区间与移除数。过期、碎片过多及非法映射拒绝且不变更。"
+    },
+    {
+      "id": "asset-browser",
+      "members": [
+        "wang-gui::AssetBrowserControl",
+        "wang-gui::asset_browser_control",
+        "wang-gui::asset_browser_count",
+        "wang-gui::asset_browser_filter",
+        "wang-gui::asset_browser_grid_register",
+        "wang-gui::asset_browser_plan_rename",
+        "wang-gui::asset_browser_preflight_rename",
+        "wang-gui::asset_browser_refactor_guard",
+        "wang-gui::asset_browser_replace",
+        "wang-gui::asset_browser_resolve",
+        "wang-gui::asset_browser_row",
+        "wang-gui::asset_browser_select",
+        "wang-gui::asset_browser_validate_rename"
+      ],
+      "en": "Read-only canonical GUID page ≤4096, exact manifest and projection revisions. Stable asset:<guid> is separate from path, attachment ID and row. Rename plan validates complete ordered affected attachment IDs and exact manifest/binding revisions; metadata preflight is advisory only. No file mutation, cross-page uniqueness or two-file transaction guarantee; app owns persistence.",
+      "zh-CN": "只读规范 GUID 页≤4096，区分清单与投影版本。稳定 asset:<guid> 不等同路径、附件或行号。重命名计划验证完整有序受影响附件 ID 与精确清单/绑定版本；文件元数据预检仅供参考。不改文件、不保证跨页唯一性或双文件事务，持久化由应用负责。"
+    },
+    {
+      "id": "asset-drag",
+      "members": [
+        "wang-gui::AssetDragControl",
+        "wang-gui::asset_drag_begin",
+        "wang-gui::asset_drag_cancel",
+        "wang-gui::asset_drag_consume",
+        "wang-gui::asset_drag_control",
+        "wang-gui::asset_drag_hover",
+        "wang-gui::asset_drag_move",
+        "wang-gui::asset_drag_release"
+      ],
+      "en": "One gesture uses 1–128 canonical GUIDs, ≤64 KiB key receipt, exact source and target revisions and shared app-owned router. Focus/capture/stale state cancels. Release only stages; consume once revalidates exact target and copy/move/link permission. App owns side effects and undo; GUI never moves files or injects input.",
+      "zh-CN": "单次手势接纳1–128个规范 GUID，键回执≤64 KiB，绑定源/目标版本及应用自有路由器。失焦、丢失捕获或过期即取消。释放仅暂存，消费时再次精确核验目标与复制/移动/链接权限且不可重放。副作用及撤销归应用，GUI 不移动文件或注入输入。"
+    },
+    {
+      "id": "numeric-property",
+      "members": [
+        "wang-gui::NumericPropertyControl",
+        "wang-gui::NumericPropertySnapshot",
+        "wang-gui::numeric_property_begin",
+        "wang-gui::numeric_property_cancel",
+        "wang-gui::numeric_property_consume",
+        "wang-gui::numeric_property_control",
+        "wang-gui::numeric_property_preview",
+        "wang-gui::numeric_property_row",
+        "wang-gui::numeric_property_scrub",
+        "wang-gui::numeric_property_set_delta",
+        "wang-gui::numeric_property_set_value",
+        "wang-gui::numeric_property_snapshot",
+        "wang-gui::numeric_property_stage",
+        "wang-gui::numeric_property_summary"
+      ],
+      "en": "Fixed-point exact ordered selected IDs/values/context/property/revision, ≤128 IDs, bounds ±10^12. Mixed has no meaningful scalar. Absolute or common relative delta preserves differences, scrub clamps one shared delta with focus/capture. Stage pending; one consume yields before/after receipt, no app mutation; stale/cancel/no-op refuse. App owns formatting and undo.",
+      "zh-CN": "定点数选择绑定有序 ID/值/上下文/属性/版本，ID≤128，单位范围±10^12。混合值不能伪造单一标量；绝对或共同相对增量，后者保留差值，拖动在焦点及捕获限制下共同钳位。暂存后仅一次消费产生前后值回执，不修改应用模型；过期、取消、不变均拒绝。格式及撤销由应用负责。"
+    },
+    {
+      "id": "command-catalog",
+      "members": [
+        "wang-gui::CommandCatalogSnapshot",
+        "wang-gui::CommandControl",
+        "wang-gui::CommandSpec",
+        "wang-gui::command_cancel",
+        "wang-gui::command_catalog_snapshot",
+        "wang-gui::command_consume",
+        "wang-gui::command_control",
+        "wang-gui::command_lookup",
+        "wang-gui::command_normalize_chord",
+        "wang-gui::command_palette_row",
+        "wang-gui::command_prepare_palette",
+        "wang-gui::command_prepare_shortcut",
+        "wang-gui::command_search",
+        "wang-gui::command_shortcut",
+        "wang-gui::command_spec"
+      ],
+      "en": "Immutable ≤4096 commands/1 MiB input, ≤16 ordered active scopes. One normalized Ctrl/Alt/Shift/Meta chord with explicit platform Primary; same-scope conflicts reject and a disabled local shadows fallback. AND ranked search pages ≤64. Stable command:<id> rows, disabled no hit. Stage then consume exact session/context/catalog/scope/record/chord once; app owns allowlisted dispatch. No global hotkeys, callback or eval.",
+      "zh-CN": "不可变目录≤4096条/1 MiB，显式有序活动作用域≤16。单一规范 Ctrl/Alt/Shift/Meta 组合键与平台 Primary；同作用域冲突拒绝，禁用局部命令屏蔽后备。AND 排序查询每页≤64。稳定 command:<id> 行，禁用行无命中。暂存后一次消费精确会话/上下文/目录/作用域/记录/按键，应用自主白名单派发；无全局热键、回调或 eval。"
+    },
+    {
+      "id": "gpu-material",
+      "members": [
+        "wang-gui::alpha_tri",
+        "wang-gui::glass_material",
+        "wang-gui::glass_snapshot_count",
+        "wang-gui::label_mask_sized"
+      ],
+      "en": "Glass samples one immutable rendered GPU backdrop per frame; draw content before first pane, do not stack sampled glass. Metal/CGL sampled and glyph-mask verified, use explicit readable solid fallback when unsupported or reduced transparency. Alpha triangle uses straight alpha 0–255 and 24-bit RGB, zero no-op, existing opaque path unchanged; Metal/CGL/DX12 verified.",
+      "zh-CN": "玻璃每帧只采样一次不可变已绘制背景；首个玻璃前绘制内容，不叠加采样玻璃。Metal/CGL 已验证采样和字形遮罩；不支持或减少透明度时显式使用可读不透明后备。透明三角形采用直通 alpha 0–255 与24位 RGB，零值无操作，不影响已有不透明路径；Metal/CGL/DX12已验证。"
+    },
+    {
+      "id": "dev-session",
+      "members": [
+        "wang-gui-dev::Control",
+        "wang-gui-dev::Open",
+        "wang-gui-dev::ReadWindowsPrivateToken",
+        "wang-gui-dev::Request",
+        "wang-gui-dev::Session",
+        "wang-gui-dev::Session.Address",
+        "wang-gui-dev::Session.Close",
+        "wang-gui-dev::Session.Fingerprint",
+        "wang-gui-dev::Session.Frame",
+        "wang-gui-dev::Session.IsOpen",
+        "wang-gui-dev::Session.Poll",
+        "wang-gui-dev::Session.Reply"
+      ],
+      "en": "Opt-in separate local loopback Dev package, app-owned instance/token, current frame and exact fingerprint. Poll admitted requests then route explicit application actions; publish actual state and reply. No arbitrary evaluation, external listen or physical input claim. Windows private token reader checks owner-only ACL and held regular single-link file; other hosts refuse this Windows-specific API. Release must not import Dev.",
+      "zh-CN": "独立可选本地回环 Dev 包，绑定应用实例、令牌、当前帧与精确指纹。轮询准入请求后显式应用派发，发布真实状态并回复。不支持任意求值、公开监听或物理输入。Windows 私有令牌读取校验所有者专属 ACL 与持有单链接普通文件；其他宿主拒绝此 Windows 专用 API。Release 不导入 Dev。"
+    },
+    {
+      "id": "dev-publication",
+      "members": [
+        "wang-gui-dev::Semantic",
+        "wang-gui-dev::SemanticCapability",
+        "wang-gui-dev::SemanticLink",
+        "wang-gui-dev::SemanticNumeric",
+        "wang-gui-dev::Session.Publish",
+        "wang-gui-dev::Session.PublishActionContext",
+        "wang-gui-dev::Session.PublishContext",
+        "wang-gui-dev::Session.PublishNumericContext",
+        "wang-gui-dev::Session.PublishSemanticContext",
+        "wang-gui-dev::Session.PublishStableActionContext",
+        "wang-gui-dev::Session.PublishStableContext",
+        "wang-gui-dev::Session.PublishStableNumericContext",
+        "wang-gui-dev::Session.PublishStableSemanticContext",
+        "wang-gui-dev::Session.PublishStableTreeContext",
+        "wang-gui-dev::Session.PublishTreeContext"
+      ],
+      "en": "Publish clipped visible controls and bounded caller context; exact ID/ordinal role/label/state/action and optional parent tree. Reject invalid/duplicate/cyclic links and stale requests. Stable variants compare complete validated typed snapshot, not hash shortcuts. Explicit non-sensitive set-text, toggle, logical focus and interoperable integer slider step/current only; no arbitrary OS input. Read-only query-batch 1–16 selectors, aggregate128 rows/64 KiB; no action.",
+      "zh-CN": "发布裁剪可见控件及有界调用方上下文，精确 ID/序号、角色、标签、状态和动作，可选父链接树。非法、重复、循环链接及过期请求拒绝。Stable 变体验证完整类型快照再比较，不以哈希替代。只接受明确非敏感文本、勾选、逻辑焦点及可互操作整数滑条步长/当前值，不注入系统输入。只读批查询1–16选择器，总128行/64 KiB，无动作。"
+    },
+    {
+      "id": "dev-capture",
+      "members": [
+        "wang-gui-dev::Session.CaptureCurrent",
+        "wang-gui-dev::Session.CaptureNameAvailable",
+        "wang-gui-dev::Session.EnableVerifiedCapture",
+        "wang-gui-dev::Session.ReplyCapture"
+      ],
+      "en": "Opt in before first frame. Confirm pending exact frame/fingerprint, fresh owned relative BMP name and actual drawn GPU state, then reply with verified receipt. No arbitrary path or inference of pixel equality from metadata; stale/changed-redraw/reused name refuses. Supervisor additionally validates private BMP identity/header/size and streams SHA-256.",
+      "zh-CN": "首帧前启用，确认待捕获精确帧/指纹、全新应用自有相对 BMP 文件名、实际 GPU 绘制状态后回复验证回执。不得任意路径或仅凭语义推断像素一致；过期、重绘变化、文件名复用均拒绝。监督器另行检查私有 BMP 身份、头部、尺寸并流式计算 SHA-256。"
+    }
+  ]
+}
