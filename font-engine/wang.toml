@@ -1,0 +1,5 @@
+[package]
+name = "wang-gui-font-engine"
+version = "0.1.0"
+entry = "src/FontEngine.wang"
+description = "Typed stock0 custom font face, shaping and hinted device glyph cache"

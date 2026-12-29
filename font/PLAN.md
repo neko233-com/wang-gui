@@ -9,3 +9,5 @@
 - [ ] Explicit fallback chain, complex-script shaping/direction/ligatures/combining marks/variation coordinates, bounded glyph/cluster output and metrics; report unsupported glyph/format instead of hidden OS fallback.
 - [ ] Immutable content/face/physical size/phase/style/variation/render/fallback cache generations, atomic font switch after validation, old atlas/resources retained until old renderer frame retires, deterministic eviction, invalid/stale/failed switch leaves previous valid generation. Separate shape/layout cache keys.
 - [ ] Exact compatible atlas packing and batched glyph quads for CPU/no-GPU and Metal/D3D12/WARP, actual pixel-quality/hint comparison and full cold/warm text/atlas/batch profiling; no inferred hardware parity.
+
+- [x] Follow-up actual core39880b12 Apple arm64 font-only stock0 + independent pure `font-engine/` wrapper as scoped: existing licensed Sans/Serif custom face, held digest, explicit observed fallback and immutable caches. No GPU/mixed/all-platform or complex-context signoff. [Actual](../font-engine/README.md).

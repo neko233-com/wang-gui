@@ -1,4 +1,6 @@
-# Official stock0 font engine (staged design, not yet Wang provider)
+# Official stock0 font engine (historical design and independent proof)
+
+Follow-up: core [39880b12](https://github.com/neko233-com/wang-mig/blob/39880b125e12553bc15225dfc279e18118bbf984/docs/font-stock-provider.md) now ships actual typed Apple arm64 font-only stock0. The implementation uses exact derived thread owner, bounded sequential upload, tighter HB/custom allocator, verified native CFF/TTF and direct TTC. Its current API/remaining limitations are recorded in the core doc and [optional pure GUI wrapper](../font-engine/README.md); the proposal below is historical where superseded. Actual GPU/font mix and renderer frame switch remain separate.
 
 ## Exact independently executed maintainer feasibility
 

@@ -414,3 +414,5 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   canonical2560×1440 manifest08a1d695…, nativea18df842 only libSystem,
   independent actual Mac and Win isolated view receipts; integrated native
   backing/present provider pending. [WGCP/1](presentation/README.md).
+
+- [x] Independent optional `font-engine` actual Apple stock0 held custom-font wrapper (core39880b12): typed WFI/WFS/WFM, bounded immutable shaped-run/glyph cache, device phase/hint, actual U+25AD7 declared Sans fallback from Serif, missing both explicit, invalid candidate preserves old exact mask, VM/native2/2. Renderer custom atlas/frame switch, mixed Metal/other platform and complex context remain distinct. [Scope](font-engine/README.md).

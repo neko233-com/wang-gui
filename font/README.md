@@ -179,3 +179,5 @@ expected. Other fonts, full shaping, hinting and atomic custom-font
 switch are hard gates listed in [PLAN.md](PLAN.md), not silently supported.
 
 The next [official font-provider design and independent static prototype receipt](ProviderDesign.md) records actual two-font/TTC explicit-memory/OT/hint evidence from verified upstream source, exact release and remaining bounded typed `CWANG=0` integration gates. It is not a GUI package native bridge or consumer dependency.
+
+Follow-up core39880b12 now provides actual Apple arm64 stock0 font-only typed engine, and independent [font-engine](../font-engine/README.md) wrapper adds optional custom faces and explicit owned shape/mask cache. The original pure pinned package above remains separate. GPU mixed/complex fallback/atlas frame gates remain explicit.
