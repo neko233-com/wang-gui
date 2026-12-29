@@ -1,0 +1,72 @@
+// Read-only lexical asset manifest page, using Wang Fs GUID ownership/index
+// contract. No directory traversal, file moves, UUID generation or sidecars.
+import fs;
+@Version("1")
+
+pub class Asset { Ok:bool; Code:string; ManifestRevision:int64; ProjectionRevision:int64; ManifestOrdinal:int32; VisibleIndex:int32; Guid:string; Key:string; SemanticId:string; Selected:bool; }
+pub class Update { Ok:bool; Code:string; At:int32; Other:int32; }
+class Projection { Visible:List<int32>; Positions:List<int32>; }
+pub class Browser {
+    Ok:bool; Code:string; ErrorAt:int32; ErrorOther:int32;
+    ManifestRevision:int64; ProjectionRevision:int64; MaxFiles:int32; MaxInputBytes:int32; MaxKeyBytes:int32;
+    Base:string; Query:string; SelectedGuid:string; Index:fs.VirtualAssetIndex; View:Projection;
+    fn Filter(query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{
+        if(!self.Ok||manifest!=self.ManifestRevision||projection!=self.ProjectionRevision||nextProjection<=projection||!ValidQuery(query)){return false;}
+        const q=query.ToLower();const view=Project(self.Index,q);self.Query=q;self.View=view;self.ProjectionRevision=nextProjection;return true;
+    }
+    fn Replace(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->Update{
+        if(!self.Ok||manifest!=self.ManifestRevision||projection!=self.ProjectionRevision||nextManifest<=manifest||nextProjection<=projection){return Failure("stale_manifest_or_projection",-1,-1);}
+        const updated=fs.index_virtual_assets(base,members,guids,self.MaxFiles,self.MaxInputBytes,self.MaxKeyBytes);
+        if(!updated.ok){return Failure(updated.code,updated.at,updated.other);}
+        const view=Project(updated,self.Query);var chosen=self.SelectedGuid;if(chosen!=""&&!updated.lookup_guid(chosen).ok){chosen="";}
+        self.Index=updated;self.View=view;self.Base=base;self.SelectedGuid=chosen;self.ManifestRevision=nextManifest;self.ProjectionRevision=nextProjection;return Success();
+    }
+    fn Select(raw:string,revision:int64)->bool{
+        if(!self.Ok||revision!=self.ManifestRevision){return false;}
+        if(raw==""){self.SelectedGuid="";return true;}const lookup=self.Index.lookup_guid(raw);
+        if(!lookup.ok){return false;}self.SelectedGuid=lookup.guid;return true;
+    }
+}
+fn Success()->Update{return new Update{Ok:true,Code:"",At:-1,Other:-1};}
+fn Failure(code:string,at:int32,other:int32)->Update{return new Update{Ok:false,Code:code,At:at,Other:other};}
+fn ValidQuery(q:string)->bool{
+    const raw=q.AsBytes();if(raw.Len()>256){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
+}
+fn Project(index:fs.VirtualAssetIndex,query:string)->Projection{
+    const visible:List<int32> = List.New();const positions:List<int32> = List.New();
+    if(index.ok){for i in 0..index.keys.Len(){
+        const key=index.keys.Get(i);const guid=index.guids.Get(i);var position:int32=-1;
+        if(query==""||key.ToLower().Contains(query)||guid.Contains(query)){position=visible.Len();visible.Push(i);}
+        positions.Push(position);
+    }}return new Projection{Visible:visible,Positions:positions};
+}
+pub fn create(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->Browser{
+    // Fs factory performs the authoritative lexical/duplicate ID/path budget admission.
+    const empty:List<string> = List.New();var index=fs.index_virtual_assets(".",empty,empty,0,1,0);var code="invalid_revision";var ok=false;
+    if(manifest>=0&&projection>=0){index=fs.index_virtual_assets(base,members,guids,maxFiles,maxInputBytes,maxKeyBytes);code=index.code;ok=index.ok;}
+    return new Browser{Ok:ok,Code:code,ErrorAt:index.at,ErrorOther:index.other,ManifestRevision:manifest,ProjectionRevision:projection,MaxFiles:maxFiles,MaxInputBytes:maxInputBytes,MaxKeyBytes:maxKeyBytes,Base:base,Query:"",SelectedGuid:"",Index:index,View:Project(index,"")};
+}
+fn Missing(b:Browser,code:string)->Asset{return new Asset{Ok:false,Code:code,ManifestRevision:b.ManifestRevision,ProjectionRevision:b.ProjectionRevision,ManifestOrdinal:-1,VisibleIndex:-1,Guid:"",Key:"",SemanticId:"",Selected:false};}
+fn Record(b:Browser,at:int32)->Asset{
+    if(!b.Ok||at<0||at>=b.Index.keys.Len()||at>=b.View.Positions.Len()){return Missing(b,"invalid_index");}
+    const guid=b.Index.guids.Get(at);return new Asset{Ok:true,Code:"",ManifestRevision:b.ManifestRevision,ProjectionRevision:b.ProjectionRevision,ManifestOrdinal:at,VisibleIndex:b.View.Positions.Get(at),Guid:guid,Key:b.Index.keys.Get(at),SemanticId:"asset:"+guid,Selected:b.SelectedGuid==guid};
+}
+pub fn count(b:Browser,manifest:int64,projection:int64)->int32{
+    if(!b.Ok||manifest!=b.ManifestRevision||projection!=b.ProjectionRevision){return -1;}return b.View.Visible.Len();
+}
+pub fn row(b:Browser,visibleIndex:int64,manifest:int64,projection:int64)->Asset{
+    if(!b.Ok){return Missing(b,"invalid_index");}if(manifest!=b.ManifestRevision){return Missing(b,"stale_manifest");}if(projection!=b.ProjectionRevision){return Missing(b,"stale_projection");}
+    if(visibleIndex<0||visibleIndex>=b.View.Visible.Len()){return Missing(b,"not_found");}return Record(b,b.View.Visible.Get(visibleIndex as int32));
+}
+pub fn resolve(b:Browser,raw:string,revision:int64)->Asset{
+    if(!b.Ok){return Missing(b,"invalid_index");}if(revision!=b.ManifestRevision){return Missing(b,"stale_manifest");}
+    const found=b.Index.lookup_guid(raw);if(!found.ok){return Missing(b,found.code);}return Record(b,found.at);
+}
+// Exact read-only guard useful before planning a refactor; file operations
+// belong to the project owner and must recheck before committing, not this model.
+pub fn refactor_guard(b:Browser,raw:string,expectedRevision:int64,expectedKey:string)->Asset{
+    const found=resolve(b,raw,expectedRevision);if(!found.Ok){return found;}if(found.Key!=expectedKey){return Missing(b,"path_mismatch");}return found;
+}
+pub fn filter(b:Browser,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return b.Filter(query,manifest,projection,nextProjection);}
+pub fn replace(b:Browser,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->Update{return b.Replace(base,members,guids,manifest,projection,nextManifest,nextProjection);}
+pub fn select(b:Browser,raw:string,revision:int64)->bool{return b.Select(raw,revision);}

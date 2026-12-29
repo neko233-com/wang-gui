@@ -9,6 +9,7 @@ import "text_flow.wang" as tf;
 import "virtual_list.wang" as vl;
 import "VirtualGrid.wang" as grid;
 import "AssetSelection.wang" as selection;
+import "AssetBrowser.wang" as assets;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
@@ -597,6 +598,21 @@ pub fn selection_rebase_items(s:selection.Selection,items:List<selection.Mapping
 pub fn selection_span_count(s:selection.Selection,revision:int64)->int32{return selection.span_count(s,revision);}
 pub fn selection_span_at(s:selection.Selection,index:int32,revision:int64)->selection.Span{return selection.span_at(s,index,revision);}
 pub fn selection_page(s:selection.Selection,offset:int64,limit:int32,revision:int64)->selection.Page{return selection.page(s,offset,limit,revision);}
+
+// AssetBrowser: one bounded read-only Fs GUID manifest/projection page.
+pub class AssetBrowserControl { Model:assets.Browser; }
+pub fn asset_browser_control(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->AssetBrowserControl{return new AssetBrowserControl{Model:assets.create(base,members,guids,manifest,projection,maxFiles,maxInputBytes,maxKeyBytes)};}
+pub fn asset_browser_count(b:AssetBrowserControl,manifest:int64,projection:int64)->int32{return assets.count(b.Model,manifest,projection);}
+pub fn asset_browser_row(b:AssetBrowserControl,index:int64,manifest:int64,projection:int64)->assets.Asset{return assets.row(b.Model,index,manifest,projection);}
+pub fn asset_browser_filter(b:AssetBrowserControl,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return assets.filter(b.Model,query,manifest,projection,nextProjection);}
+pub fn asset_browser_replace(b:AssetBrowserControl,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->assets.Update{return assets.replace(b.Model,base,members,guids,manifest,projection,nextManifest,nextProjection);}
+pub fn asset_browser_resolve(b:AssetBrowserControl,guid:string,manifest:int64)->assets.Asset{return assets.resolve(b.Model,guid,manifest);}
+pub fn asset_browser_select(b:AssetBrowserControl,guid:string,manifest:int64)->bool{return assets.select(b.Model,guid,manifest);}
+pub fn asset_browser_refactor_guard(b:AssetBrowserControl,guid:string,manifest:int64,expectedKey:string)->assets.Asset{return assets.refactor_guard(b.Model,guid,manifest,expectedKey);}
+pub fn asset_browser_grid_register(v:Ui,b:AssetBrowserControl,g:grid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
+    if(g.Count!=assets.count(b.Model,manifest,projection)){return false;}
+    const at=assets.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}return grid_register(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
+}
 
 // retained.wang
 pub fn cache_create()->rt.Cache{return rt.create();}

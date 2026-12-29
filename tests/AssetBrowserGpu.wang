@@ -1,0 +1,55 @@
+// Actual no-window GPU and Dev agent lookup for a tiny caller-owned atlas.
+// The external harness moves only the synthetic file; the browser never writes.
+import "../src/gui.wang" as gui;
+import "../dev/src/Dev.wang" as dev;
+import fs;
+import os;
+@Version("1")
+const Atlas:string="f123456789abcdef0123456789abcdef";
+const Icon:string="00000000000000000000000000000001";
+class Attachment { Id:string; AssetGuid:string; Region:int64; }
+fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
+fn Paint(s:dev.Session,v:gui.Ui,b:gui.AssetBrowserControl,left:Attachment,right:Attachment,capture:string)->bool{
+    const manifest=b.Model.ManifestRevision;const projection=b.Model.ProjectionRevision;
+    const a=gui.asset_browser_resolve(b,left.AssetGuid,manifest);const d=gui.asset_browser_resolve(b,right.AssetGuid,manifest);Assert(a.Ok&&d.Ok&&a.Key==d.Key&&a.Guid==d.Guid&&left.Id!=right.Id);
+    const tex=gui.texture_for(v,a.Key);Assert(tex.width==2&&tex.height==1);
+    const count=gui.asset_browser_count(b,manifest,projection);var width:int64=150;if(projection>1){width=100;}
+    const g=gui.grid_layout(count,48,32,8,6,4,4,width,65,0,0,8);
+    gui.begin(v);gui.box(v,0,0,320,200,0x17191c);gui.box(v,8,8,width,65,0x25282c);gui.clip(v,8,8,width,65);
+    for i in g.Start..g.Stop{
+        const row=gui.asset_browser_row(b,i,manifest,projection);const c=gui.grid_cell(g,i);if(row.Ok&&c.Visible){var color:int64=0x46515b;if(row.Selected){color=0x285f99;}gui.box(v,8+c.ClipX,8+c.ClipY,c.ClipWidth,c.ClipHeight,color);gui.label_sized(v,8+c.X,8+c.Y,48,18,"Asset",0xffffff,color);Assert(gui.asset_browser_grid_register(v,b,g,i,manifest,projection,8,8));}
+    }
+    gui.clip(v,0,0,0,0);gui.box(v,176,10,125,26,0x334455);gui.label_sized(v,176,10,125,26,"Filter atlas",0xffffff,0x334455);gui.hit(v,"action:filter-atlas",176,10,125,26);
+    gui.box(v,176,40,125,26,0x334455);gui.label_sized(v,176,40,125,26,"Reload manifest",0xffffff,0x334455);gui.hit(v,"action:reload-manifest",176,40,125,26);
+    // Two visible independent attachment IDs share one loaded source texture.
+    gui.regions_begin(v,tex,true);gui.region(v,tex,left.Region,0,1,1,20,90,100,70);gui.region(v,tex,right.Region,0,1,1,140,90,100,70);gui.regions_end(v);
+    gui.hit(v,left.Id,20,90,100,70);gui.hit(v,right.Id,140,90,100,70);
+    if(capture!=""){gui.capture_next(v,capture);}gui.present(v);Assert(gui.release_texture_for(v,tex));
+    const controls:List<dev.Control> = List.New();const metadata:List<dev.Semantic> = List.New();
+    for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var label=hit.id;var role="button";var activate=true;
+        if(hit.id.StartsWith("asset:")){const row=gui.asset_browser_resolve(b,hit.id.Substr(6,hit.id.Len()-6),manifest);Assert(row.Ok);label=row.Key;role="listitem";if(row.Selected){states.Push("selected");}activate=false;}
+        if(hit.id==left.Id||hit.id==right.Id){role="canvas";label=hit.id+" / asset:"+a.Guid;activate=false;}
+        metadata.Push(new dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});
+    }
+    const context=Json.Object();Json.Set(context,"manifest",Json.FromI64(manifest));Json.Set(context,"projection",Json.FromI64(projection));Json.Set(context,"atlasGuid",Json.FromString(a.Guid));Json.Set(context,"wingPath",Json.FromString(a.Key));Json.Set(context,"tailPath",Json.FromString(d.Key));
+    if(manifest==2){Json.Set(context,"staleGuard",Json.FromString(gui.asset_browser_refactor_guard(b,Atlas,1,"Assets/Atlas.png").Code));Json.Set(context,"pathGuard",Json.FromString(gui.asset_browser_refactor_guard(b,Atlas,2,"Assets/Atlas.png").Code));}
+    return s.PublishStableSemanticContext(v.width,v.height,controls,metadata,Json.Stringify(context));
+}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(gui.offscreen_supported(320,200,backend));const token=fs.read_text("token");const s=dev.Open(args.Get(1),token,args.Get(2));Assert(s.IsOpen()&&s.EnableVerifiedCapture());
+    const b=gui.asset_browser_control("Assets",Items(["Icon.png","Atlas.png"]),Items([Icon,Atlas]),1,1,16,4096,4096);Assert(b.Model.Ok&&gui.asset_browser_select(b,Atlas,1));
+    const left=new Attachment{Id:"attachment:wing",AssetGuid:Atlas,Region:0};const right=new Attachment{Id:"attachment:tail",AssetGuid:Atlas,Region:1};
+    const v=gui.offscreen(320,200,backend);gui.poll(v);Assert(gui.is_offscreen(v));Assert(Paint(s,v,b,left,right,""));Io.Println("ready "+s.Address());
+    var captures:int32=0;const deadline=Time.NowUs()+30000000;
+    while(Time.NowUs()<deadline){const r=s.Poll();if(r.Ready){
+        if(r.Operation=="action"&&r.Id=="action:filter-atlas"){Assert(gui.asset_browser_filter(b,"atlas",1,1,2));Assert(Paint(s,v,b,left,right,""));Assert(s.Reply(true,"ok","filtered"));}
+        else if(r.Operation=="action"&&r.Id=="action:reload-manifest"){
+            // Harness has moved only the fixed synthetic file. Guard the old
+            // identity/path and admit a new explicitly supplied same-GUID page.
+            Assert(gui.asset_browser_refactor_guard(b,Atlas,1,"Assets/Atlas.png").Ok);Assert(!fs.exists("Assets/Atlas.png")&&fs.exists("Assets/Moved/Atlas.png"));
+            const updated=gui.asset_browser_replace(b,"Assets",Items(["Moved/Atlas.png","Icon.png"]),Items([Atlas,Icon]),1,2,2,3);Assert(updated.Ok);
+            Assert(gui.asset_browser_refactor_guard(b,Atlas,2,"Assets/Moved/Atlas.png").Ok);Assert(Paint(s,v,b,left,right,""));Assert(s.Reply(true,"ok","reloaded"));
+        }else if(r.Operation=="capture"){captures+=1;const name="Atlas"+ToString(captures)+".bmp";Assert(s.CaptureNameAvailable(name));Assert(Paint(s,v,b,left,right,name));Assert(s.CaptureCurrent());Assert(s.ReplyCapture(name,"atlas-frame"));}
+        else if(r.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();gui.shutdown(v);return;}else{Assert(false);}
+    }Time.SleepMs(1);}s.Close();gui.shutdown(v);Assert(false);
+}
