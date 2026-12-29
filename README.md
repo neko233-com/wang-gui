@@ -25,6 +25,10 @@ gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.6.0" }
 
 Reusable bounded horizontal/vertical splitter geometry, exact hit/resize cursor, native focus gate, release-coordinate commit and rollback on focus/capture loss. Scoped VM/native 7/7 per lane; actual M4 Metal/CGL separator pixel readback and unfocused refusal passed. Focused physical drag remains unverified. [Splitter API and limits](docs/components.md#splitter-control).
 
+### Stable tree rows / 层级虚拟列表（main）
+
+`tree_*` provides stable-ID hierarchy projection, expansion/filter ancestor paths, selection/rebuild preservation, visible-row navigation and clipped native row rendering. Synthetic 1001-node model rendered only **4** rows and **5** clipped hits; actual Metal/CGL BMP pixel proof, focused VM/native 7/7 each. [Tree API and bounds](docs/components.md#tree-rows). Large collections should be paged above the explicit per-tree cap.
+
 ### v0.6.0 Metal 场景
 
 Metal 宿主支持带深度的离屏场景。渲染到独立目标后，可在原生窗口的 UI 绘制中合成，也可显式读回 RGB 对象 ID。接口覆盖固定索引网格、逐帧顶点流、视口、裁剪和局部 BGRA 读回。 [接口及验证](docs/platforms.md#native-metal-host-srcmetal_hostwang-macos)

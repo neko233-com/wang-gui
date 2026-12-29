@@ -11,6 +11,7 @@ import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
 import "Splitter.wang" as split;
+import "TreeRows.wang" as tree;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -379,6 +380,21 @@ pub fn timeline_zoom(a:timeAxis.Axis,newSpan:int64,anchorPixel:int64)->bool{retu
 pub fn timeline_ticks(a:timeAxis.Axis,minPixels:int64,maxTicks:int64)->timeAxis.TickPlan{return timeAxis.ticks(a,minPixels,maxTicks);}
 pub fn timeline_snap(a:timeAxis.Axis,unit:int64,spacing:int64)->int64{return timeAxis.snap(a,unit,spacing);}
 
+// Stable tree rows: build/project independently of GPU or native windows.
+pub fn tree_create()->tree.Tree{return tree.create();}
+pub fn tree_reset(t:tree.Tree,keepState:bool){tree.reset(t,keepState);}
+pub fn tree_add(t:tree.Tree,id:string,parentId:string,label:string,icon:string,expandedDefault:bool)->bool{return tree.add(t,id,parentId,label,icon,expandedDefault);}
+pub fn tree_expand(t:tree.Tree,id:string,expanded:bool)->bool{return tree.expand(t,id,expanded);}
+pub fn tree_select(t:tree.Tree,id:string)->bool{return tree.select(t,id);}
+pub fn tree_prepare(t:tree.Tree,query:string)->bool{return tree.prepare(t,query);}
+pub fn tree_count(t:tree.Tree)->int64{return tree.count(t);}
+pub fn tree_row(t:tree.Tree,index:int64)->tree.Row{return tree.row(t,index);}
+pub fn tree_position(t:tree.Tree,id:string)->int64{return tree.position(t,id);}
+pub fn tree_move_selection(t:tree.Tree,deltaRows:int64)->bool{return tree.move_selection(t,deltaRows);}
+pub fn tree_reveal(t:tree.Tree,id:string)->bool{return tree.reveal(t,id);}
+pub fn tree_window(t:tree.Tree,offsetPx:int64,viewportPx:int64,rowHeight:int64,maxRows:int64)->tree.Window{return tree.window(t,offsetPx,viewportPx,rowHeight,maxRows);}
+pub fn tree_reveal_offset(t:tree.Tree,id:string,offsetPx:int64,viewportPx:int64,rowHeight:int64)->int64{return tree.reveal_offset(t,id,offsetPx,viewportPx,rowHeight);}
+
 // Git consumers import the package entry only. Keep the same argument order as
 // the individual modules so headless code can share their data directly.
 
@@ -594,6 +610,43 @@ pub fn timeline_ruler(v:Ui,a:timeAxis.Axis,x:int64,y:int64,h:int64,minPixels:int
     }
     return true;
 }
+// Optional bounded renderer. The model is not rebuilt here; only the
+// admitted viewport rows receive paint, text raster and stable-ID hit areas.
+pub class TreeDrawResult { ok:bool; first:int64; end:int64; rendered:int64; offset:int64; total:int64; truncated:bool; }
+pub fn tree_draw(v:Ui,t:tree.Tree,offsetPx:int64,x:int64,y:int64,w:int64,h:int64,rowHeight:int64,indent:int64,hitPrefix:string,fg:int64,bg:int64,selectedBg:int64,muted:int64)->TreeDrawResult{
+    const result=new TreeDrawResult{ok:false,first:0,end:0,rendered:0,offset:0,total:0,truncated:false};
+    if(w<48 || w>2048 || h<1 || h>8192 || rowHeight<16 || rowHeight>40 || indent<0 || indent>64 || hitPrefix=="" || hitPrefix.Len()>128){return result;}
+    const page=tree.window(t,offsetPx,h,rowHeight,512);
+    if(!page.ok){return result;}
+    result.first=page.first;result.end=page.end;result.offset=page.offset;result.total=page.total;result.truncated=page.truncated;
+    box(v,x,y,w,h,bg);
+    const scroll=vp.scroll();
+    if(!vp.configure(scroll,w,h,w,page.total,"hidden","scroll")){return result;}
+    vp.seek(scroll,0,page.offset);
+    if(!push_view(v,scroll,x,y,w,h,w,page.total,"hidden","scroll")){return result;}
+    var i=page.first;const iconSize=Math.Imin(16,rowHeight-4);const textHeight=Math.Imin(24,rowHeight-2);
+    while(i<page.end){
+        const row=tree.row(t,i);
+        if(!row.ok){pop_view(v);return result;}
+        const top=i*rowHeight;var color=bg;
+        if(row.selected){color=selectedBg;}box(v,0,top,w,rowHeight,color);
+        hit(v,hitPrefix+"row/"+row.id,0,top,w,rowHeight);
+        const left=Math.Imin((row.depth as int64)*indent,w-42);
+        const iy=top+(rowHeight-iconSize)/2;
+        if(row.hasChildren){
+            var caret="caret-right";if(row.expanded){caret="caret-down";}
+            draw_icon(v,left+2,iy,iconSize,caret,muted);
+            hit(v,hitPrefix+"toggle/"+row.id,left,top,iconSize+4,rowHeight);
+        }
+        if(row.icon!=""){draw_icon(v,left+iconSize+4,iy,iconSize,row.icon,fg);}
+        const tx=left+2*iconSize+6;const textWidth=w-tx-2;
+        var ink=fg;if(t.pattern!="" && !row.matched && !row.selected){ink=muted;}
+        if(textWidth>0 && !label_sized(v,tx,top+(rowHeight-textHeight)/2,textWidth,textHeight,row.label,ink,color)){pop_view(v);return result;}
+        result.rendered+=1;i+=1;
+    }
+    pop_view(v);result.ok=true;return result;
+}
+
 // Small, deterministic asset-free icons in an explicit square. All geometry
 // goes through the ordinary GPU primitives, origin and clipping. Unknown
 // icon names and out-of-range sizes are rejected before any draw.

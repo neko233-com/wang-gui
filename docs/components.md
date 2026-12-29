@@ -106,6 +106,33 @@ const bottomHeight=gui.splitter_second(split);
 
 Verified on Wang 1.0.9/macOS Apple M4: splitter geometry/lifecycle 5/5 and source boundary 2/2 per VM/native lane. Native Metal and CGL probes at 640×240 checked actual separator pixels, translated hit rectangles and resize direction, including fail-closed refusal of capture when the executor's AppKit windows were not active/key. The pure event test covers released-grab ordering, focus/grab loss, Escape and rollback using synthetic signals. Physical pointer/focus transfer and the focused native capture branch remain unverified on this non-interactive runner; the GPU probe retains that branch for an interactive run. Windows/Linux focus bindings are implemented but not exercised in this increment. No new release tag/full-regression claim.
 
+<a id="tree-rows"></a>
+
+## Stable hierarchical tree rows / 层级列表
+
+`TreeRows.wang` separates the application-owned hierarchy, the visible projection, and the viewport. Use stable string IDs (e.g. GUIDs or business IDs), not changing row indexes:
+
+```wang
+const t=gui.tree_create();
+gui.tree_add(t,"root","","Root","bone",true);
+gui.tree_add(t,"child","root","Child","slot",false);
+gui.tree_select(t,"child");
+gui.tree_prepare(t,"");
+const rows=gui.tree_window(t,0,66,22,128);
+const draw=gui.tree_draw(view,t,rows.offset,8,8,240,66,22,14,"hierarchy/",0xffffff,0x202020,0x305080,0xbbbbbb);
+```
+
+- `tree_add(t,id,parentId,label,icon,expandedDefault)` is parent-first: empty parent denotes a root, sibling order follows insertion, and interleaving different subtrees is allowed. Duplicate IDs, missing parents and excessive input are rejected before mutation. Limit 100000 nodes per projection, maximum depth 128, ID `Len()`≤256, label≤1024, icon≤32 and total accounted ID/label/lowercase/icon lengths≤33554432. These are bounded logical string units, not measured heap bytes. Split/page application data beyond the cap rather than loading enormous trees into one panel.
+- `tree_expand`, `tree_select`, `tree_reveal`, `tree_reset(t,keepState)` use IDs. Collapse and filter preserve selection; reveal opens ancestors but does not clear a filter. Reset with `keepState=true`, append the complete new hierarchy, then prepare once: retained IDs recover expansion and selection; removed selections clear after successful prepare. `keepState=false` discards old state. See `tree_row` for owned snapshots (`id`, `parent`, `label`, `icon`, `depth`, `hasChildren`, `expanded`, `storedExpanded`, `forcedOpen`, `selected`, `matched`), never keep a borrowed node reference.
+- `tree_prepare(t,query)` uses case-insensitive label substring matching (query `Len()`≤256), temporarily exposing the ancestor paths of matches without changing stored expansion. No filter skips collapsed subtrees. Repeating unchanged clean preparation does no rebuild. Projection revision, `projectionVisits` and `filterScanned` expose work; the latter counts label scans, with a separate bounded reverse propagation pass. A structural/expansion change makes prior row indexes dirty/unavailable until prepared again.
+- `tree_count` and `tree_position` read the prepared projection; hidden/dirty/missing positions return -1; invalid `tree_row` returns `ok=false`. `tree_move_selection(t,deltaRows)` navigates the visible projection and clamps endpoints. A hidden selection starts at its nearest visible ancestor if present. `tree_reveal_offset` computes the minimum scroll position needed to reveal a selected visible row.
+- `tree_window(t,offsetPx,viewportPx,rowHeight,maxRows)` returns the half-open `[first,end)` row indices, clamped offset, total extent and a `truncated` flag. It does not scan the hierarchy: viewport 0–10^6px, row 1–256px, maximum 1–4096 rows. Partial first/last rows are included. The app can draw its own row controls and use stable IDs for hits.
+- Optional `tree_draw` composes compact native rows and an isolated scroll clip. Width 48–2048px, height 1–8192px, row 16–40px, indent 0–64px, prefix nonempty ≤128 `Len()`; up to 512 viewport rows. Selected rows get their supplied background; filtering dims nonmatching ancestors. Icons use existing independent vector glyphs; unknown glyphs are skipped. Exact clipped hit IDs are `hitPrefix + "row/" + id` and `hitPrefix + "toggle/" + id`; the disclosure hit overlays its row. It never rebuilds, modifies selection, scans hidden rows, or handles key events on behalf of the application. The application can call `tree_expand`/`tree_select`/navigation, then prepare/draw again. Return `TreeDrawResult` reports `rendered`, `first/end`, `offset/total`, and `truncated`; on label failure `ok=false`, previously painted content is not rolled back, the nested view is restored.
+
+层级数据使用稳定字符串 ID；折叠或筛选不会丢失选中项，筛选临时展开匹配节点的祖先路径。模型变化时重新投影，绘制只处理视口行，不为隐藏节点创建标签或命中区。支持本地键盘选择与滚动定位组合，不依赖平台焦点模拟。
+
+Verified on Wang 1.0.9/macOS arm64 Apple M4: pure `TreeRows.wang` ownership check passed (21 functions/4 structs). Tree semantic tests 5/5 and source boundary 2/2 each VM/native, including small 1001-node model, collapsed projection visits 1, filtered label scans 1001, stable-ID reset, visible count reporting and depth/viewport boundaries. The 100000-node and logical-text caps are code limits, not large generated acceptance fixtures. Actual independent 480×180 Metal and CGL BMP probes projected 1001 rows but rendered **4** (four cached labels, **5** clipped hits including disclosure), with exact selected-row/clipping pixels and glyph readback. Row rendering did not increment the projection revision/visit counter. No giant fixture, physical input, Windows/Linux or whole-engine/full-regression claim. Standalone GUI probe ownership checks still report inherited GUI borrow-write diagnostics; the pure tree module itself is clean.
+
 ## 虚拟列表
 
 [virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。

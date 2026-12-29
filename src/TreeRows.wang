@@ -1,0 +1,199 @@
+// Stable-ID hierarchical rows. Build parent-first, project by sibling order,
+// then read only visible rows. No GPU, HWND, native callbacks or recursion.
+@Version("1")
+
+class Node {
+    id:string; label:string; lower:string; icon:string; parent:int32; depth:int32;
+    first:int32; last:int32; next:int32; expanded:bool;
+    position:int32; matched:bool; keep:bool; forcedOpen:bool;
+}
+pub class Row {
+    ok:bool; id:string; parent:string; label:string; icon:string; depth:int32;
+    hasChildren:bool; expanded:bool; storedExpanded:bool; forcedOpen:bool; selected:bool; matched:bool;
+}
+pub class Window {
+    ok:bool; first:int64; end:int64; offset:int64; total:int64; rowHeight:int64;
+    viewport:int64; truncated:bool;
+}
+pub class Tree {
+    nodes:List<Node>; byId:Map<string,int32>; savedOpen:Map<string,bool>;
+    visible:List<int32>; rootFirst:int32; rootLast:int32; textUnits:int64;
+    selected:string; query:string; pattern:string; dirty:bool; rebuilding:bool;
+    revision:int64; projectionVisits:int64; filterScanned:int64;
+
+    fn Reset(keepState:bool){
+        const saved:Map<string,bool> = Map.New();
+        if(keepState){
+            var i:int32=0;
+            while(i<self.nodes.Len()){
+                const n=self.nodes.Get(i);saved.Set(n.id,n.expanded);i+=1;
+            }
+        }else{self.selected="";}
+        const index:Map<string,int32> = Map.New();
+        self.savedOpen=saved;self.byId=index;self.nodes.Clear();self.visible.Clear();
+        self.rootFirst=-1;self.rootLast=-1;self.textUnits=0;self.dirty=true;self.rebuilding=keepState;
+        self.projectionVisits=0;self.filterScanned=0;
+    }
+
+    fn Add(id:string,parent:string,label:string,icon:string,expandedDefault:bool)->bool{
+        if(id=="" || id.Len()>256 || parent.Len()>256 || label.Len()>1024 || icon.Len()>32 || self.nodes.Len()>=100000 || self.byId.Has(id)){return false;}
+        var p:int32= -1;var depth:int32=0;
+        if(parent!=""){
+            if(!self.byId.Has(parent)){return false;}
+            p=self.byId.Get(parent);depth=self.nodes.Get(p).depth+1;
+            if(depth>128){return false;}
+        }
+        const lower=label.ToLower();
+        const cost=(id.Len() as int64)+(label.Len() as int64)+(lower.Len() as int64)+(icon.Len() as int64);
+        if(cost>33554432-self.textUnits){return false;}
+        var opened=expandedDefault;
+        if(self.rebuilding && self.savedOpen.Has(id)){opened=self.savedOpen.Get(id);}
+        const i=self.nodes.Len();
+        self.nodes.Push(new Node{id:id,label:label,lower:lower,icon:icon,parent:p,depth:depth,
+            first:-1,last:-1,next:-1,expanded:opened,position:-1,matched:false,keep:false,forcedOpen:false});
+        self.byId.Set(id,i);self.textUnits+=cost;
+        if(p<0){
+            if(self.rootLast<0){self.rootFirst=i;}else{self.nodes.Get(self.rootLast).next=i;}
+            self.rootLast=i;
+        }else{
+            const owner=self.nodes.Get(p);
+            if(owner.last<0){owner.first=i;}else{self.nodes.Get(owner.last).next=i;}
+            owner.last=i;
+        }
+        self.dirty=true;return true;
+    }
+
+    fn Expand(id:string,expanded:bool)->bool{
+        if(!self.byId.Has(id)){return false;}
+        const n=self.nodes.Get(self.byId.Get(id));
+        if(n.expanded!=expanded){n.expanded=expanded;self.dirty=true;}
+        return true;
+    }
+
+    fn Prepare(query:string)->bool{
+        if(query.Len()>256){return false;}
+        if(!self.dirty && self.query==query){return true;}
+        self.query=query;self.pattern=query.ToLower();
+        // Only previously visible rows need position invalidation.
+        var i:int32=0;
+        while(i<self.visible.Len()){self.nodes.Get(self.visible.Get(i)).position=-1;i+=1;}
+        self.visible.Clear();self.projectionVisits=0;self.filterScanned=0;
+        const filtering=self.pattern!="";
+        if(filtering){
+            // Parent indexes precede every child. One reset and one reverse
+            // pass mark matching rows and all ancestors, independent of how
+            // siblings and subtrees were interleaved during construction.
+            i=0;
+            while(i<self.nodes.Len()){
+                const n=self.nodes.Get(i);n.matched=n.lower.IndexOf(self.pattern)>=0;
+                n.keep=n.matched;n.forcedOpen=false;i+=1;self.filterScanned+=1;
+            }
+            i=self.nodes.Len()-1;
+            while(i>=0){
+                const n=self.nodes.Get(i);
+                if(n.keep && n.parent>=0){const parent=self.nodes.Get(n.parent);parent.keep=true;parent.forcedOpen=true;}
+                i-=1;
+            }
+        }
+        // Iterative preorder traversal skips collapsed subtrees when no
+        // filter is active. In a filtered view, only matching paths descend.
+        i=self.rootFirst;
+        while(i>=0){
+            self.projectionVisits+=1;
+            const n=self.nodes.Get(i);
+            const include=!filtering || n.keep;
+            if(include){
+                n.position=self.visible.Len();self.visible.Push(i);
+                if(n.first>=0 && ((!filtering && n.expanded) || (filtering && n.forcedOpen))){i=n.first;continue;}
+            }
+            var next=n.next;var p=n.parent;
+            while(next<0 && p>=0){const parent=self.nodes.Get(p);next=parent.next;p=parent.parent;}
+            i=next;
+        }
+        if(self.rebuilding){
+            const empty:Map<string,bool> = Map.New();self.savedOpen=empty;self.rebuilding=false;
+            if(self.selected!="" && !self.byId.Has(self.selected)){self.selected="";}
+        }
+        self.dirty=false;
+        if(self.revision==9223372036854775807){self.revision=1;}else{self.revision+=1;}
+        return true;
+    }
+
+    fn Select(id:string)->bool{
+        if(id!="" && !self.byId.Has(id)){return false;}
+        self.selected=id;return true;
+    }
+
+    fn MoveSelection(delta:int64)->bool{
+        if(self.dirty || self.visible.Len()==0 || delta==0){return false;}
+        var at=position(self,self.selected);
+        if(at<0 && self.byId.Has(self.selected)){
+            var p=self.nodes.Get(self.byId.Get(self.selected)).parent;
+            while(p>=0 && at<0){const n=self.nodes.Get(p);at=n.position as int64;p=n.parent;}
+        }
+        const last=(self.visible.Len()-1) as int64;
+        if(at<0){if(delta>0){at=0;}else{at=last;}}
+        else{at+=Math.Imax(-at,Math.Imin(last-at,delta));}
+        self.selected=self.nodes.Get(self.visible.Get(at as int32)).id;return true;
+    }
+
+    fn Reveal(id:string)->bool{
+        if(!self.byId.Has(id)){return false;}
+        var p=self.nodes.Get(self.byId.Get(id)).parent;
+        while(p>=0){const n=self.nodes.Get(p);if(!n.expanded){n.expanded=true;self.dirty=true;}p=n.parent;}
+        return true;
+    }
+}
+
+pub fn create()->Tree{
+    const index:Map<string,int32> = Map.New();const saved:Map<string,bool> = Map.New();
+    return new Tree{nodes:List.New(),byId:index,savedOpen:saved,visible:List.New(),rootFirst:-1,rootLast:-1,
+        textUnits:0,selected:"",query:"",pattern:"",dirty:true,rebuilding:false,revision:0,projectionVisits:0,filterScanned:0};
+}
+pub fn reset(t:Tree,keepState:bool){t.Reset(keepState);}
+pub fn add(t:Tree,id:string,parent:string,label:string,icon:string,expandedDefault:bool)->bool{return t.Add(id,parent,label,icon,expandedDefault);}
+pub fn expand(t:Tree,id:string,expanded:bool)->bool{return t.Expand(id,expanded);}
+pub fn select(t:Tree,id:string)->bool{return t.Select(id);}
+pub fn prepare(t:Tree,query:string)->bool{return t.Prepare(query);}
+pub fn reveal(t:Tree,id:string)->bool{return t.Reveal(id);}
+pub fn count(t:Tree)->int64{if(t.dirty){return -1;}return t.visible.Len() as int64;}
+pub fn position(t:Tree,id:string)->int64{
+    if(t.dirty || !t.byId.Has(id)){return -1;}
+    return t.nodes.Get(t.byId.Get(id)).position as int64;
+}
+fn empty_row()->Row{
+    return new Row{ok:false,id:"",parent:"",label:"",icon:"",depth:0,hasChildren:false,expanded:false,storedExpanded:false,forcedOpen:false,selected:false,matched:false};
+}
+pub fn row(t:Tree,index:int64)->Row{
+    if(t.dirty || index<0 || index>=t.visible.Len()){return empty_row();}
+    const n=t.nodes.Get(t.visible.Get(index as int32));var parent="";
+    if(n.parent>=0){parent=t.nodes.Get(n.parent).id;}
+    const filtering=t.pattern!="";
+    return new Row{ok:true,id:n.id,parent:parent,label:n.label,icon:n.icon,depth:n.depth,hasChildren:n.first>=0,
+        expanded:(filtering && n.forcedOpen)||(!filtering && n.expanded),storedExpanded:n.expanded,
+        forcedOpen:filtering && n.forcedOpen,selected:n.id==t.selected,matched:filtering && n.matched};
+}
+// Navigation is over the prepared visible projection, never a hidden node.
+// A filtered/collapsed selection starts at its revealed ancestor if any.
+pub fn move_selection(t:Tree,delta:int64)->bool{return t.MoveSelection(delta);}
+
+pub fn window(t:Tree,offset:int64,viewport:int64,rowHeight:int64,maxRows:int64)->Window{
+    const w=new Window{ok:false,first:0,end:0,offset:0,total:0,rowHeight:rowHeight,viewport:viewport,truncated:false};
+    if(t.dirty || viewport<0 || viewport>1000000 || rowHeight<1 || rowHeight>256 || maxRows<1 || maxRows>4096){return w;}
+    w.total=(t.visible.Len() as int64)*rowHeight;
+    w.offset=Math.Imax(0,Math.Imin(Math.Imax(0,w.total-viewport),offset));w.ok=true;
+    if(viewport==0 || w.total==0){return w;}
+    w.first=w.offset/rowHeight;
+    const bottom=w.offset+Math.Imin(viewport,w.total-w.offset);
+    const end=(bottom+rowHeight-1)/rowHeight;
+    w.end=Math.Imin(end,w.first+maxRows);w.truncated=w.end<end;return w;
+}
+pub fn reveal_offset(t:Tree,id:string,offset:int64,viewport:int64,rowHeight:int64)->int64{
+    const w=window(t,offset,viewport,rowHeight,1);
+    const at=position(t,id);
+    if(!w.ok || at<0 || viewport<=0){return -1;}
+    const top=at*rowHeight;const bottom=top+rowHeight;var next=w.offset;
+    if(rowHeight>=viewport || top<w.offset){next=top;}
+    else if(bottom>w.offset+viewport){next=bottom-viewport;}
+    return Math.Imax(0,Math.Imin(Math.Imax(0,w.total-viewport),next));
+}

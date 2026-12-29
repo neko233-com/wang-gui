@@ -14,3 +14,5 @@
 
 - [x] 1.8 Implement bounded captured separator geometry/lifecycle, strict native focus gate, exact registered hits and Mac GPU readback; synthetic lifecycle verified and non-interactive native focus refusal observed.
 - [ ] 1.9 Interactive native focus-transfer/physical pointer capture proof and focused splitter drag on supported hosts.
+
+- [x] 1.10 Implement stable-ID parent-first tree projection, preserved expansion/selection, filtered ancestor paths, keyboard navigation math and bounded virtual row painting; pure ownership check, Mac VM/native, actual Metal/CGL (1001 projected / 4 rendered / 5 hits) passed.
