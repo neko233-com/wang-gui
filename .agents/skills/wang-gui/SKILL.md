@@ -1,0 +1,30 @@
+---
+name: wang-gui
+description: Build or extend native Wang GPU interfaces, editor panels, virtual tree rows, docking, timelines and captured splitters with the wang-gui package. Use for Wang-native UI composition and scoped GUI verification; not for web UI or other host toolkits.
+---
+
+# Wang GUI
+
+Use the public package entry (`import gui;`). Pin an exact reviewed Git commit in the consumer `wang.lock`; current canonical `const`/`var` and PascalCase annotations need a compatible Wang compiler. See [README](../../../README.md) and [component contracts](../../../docs/components.md) for exact argument types and bounds. Do not use a private native host module to bypass the package entry or add a C/C++/Rust/JS host bridge.
+
+## Compose an editor
+
+- Per window: `window_backend` or `window`, `poll`, process input, `begin` → draw → `present`, `shutdown`. `origin`, `clip`, `push_view`/`pop_view` apply physical pixel transforms; hits are clipped, topmost registration wins. Keep one balanced frame and view stack.
+- Dense chrome: `label_sized`, `button_sized`, `draw_icon` provide compact text/buttons and asset-free geometric icons; standard `label`/`button` defaults remain available. Text sizing scales the existing raster; do not claim new text shaping/IME functionality.
+- Hierarchy: keep a `gui.TreeControl` in a session field via `tree_control()`. Pass `.model` to `tree_add`, `tree_prepare`, `tree_expand`, `tree_select`, `tree_window`, `tree_row`, `tree_draw`. Stable string IDs survive filter/collapse/rebuild; do not save row indexes across projection changes. `tree_draw` emits exact `prefix+"row/"+id` / `prefix+"toggle/"+id` hits; app owns dispatch and selection.
+- Timeline: `timeline_axis`, `timeline_view`, `timeline_pixel`, `timeline_unit`, `timeline_zoom`, `timeline_pan`, `timeline_ticks`, `timeline_snap`, `timeline_ruler` use caller-selected integer units. The app owns keyframes and playback.
+- Splitter: `splitter_create`, `splitter_draw`, `splitter_begin`, `splitter_update`, `splitter_cancel`. Begin only on matching primary-down and actual focused native window. `pointer_focused` is read-only. Process update before shutdown; rollback on lost focus/grab or Escape, commit delivered release coordinate. Never simulate focus in application code.
+- Layout: use `tracks_axis`, `rows_uniform`/`rows_variable`, viewport scroll handles, `dock_*`, `events_*`, `cache_*`, `text_*` for their respective geometry/state. Preserve stable IDs and owner methods; do not return borrowed class/list elements across edits or frames.
+
+## Verify narrowly
+
+With the adjacent compatible Wang CLI (`WANG` below), run the affected test file in VM and native:
+
+```sh
+"$WANG" test tests/TreeRows.test.wang -j 1 --strict
+"$WANG" test tests/TreeRows.test.wang --native -j 1 --strict
+"$WANG" test tests/source.test.wang -j 1 --strict
+"$WANG" test tests/source.test.wang --native -j 1 --strict
+```
+
+Use `wang check` on the actual named package consumer with ownership enabled. The standalone whole GUI ownership remediation and platform sign-off are separate from a clean pure module or focused test. For rendering changes, build the corresponding `*Gpu.wang` probe with `build-bin --backend native --no-plugins`, run Metal/CGL (Mac) or an available real host, and assert actual pixel readback. Use an owned temporary working directory and relative capture file for native FS scope; clean only your artifacts. Unfocused runners can validate geometry/refusal, not physical focus/drag. No full regression or external push unless the user-specified stage requires it.

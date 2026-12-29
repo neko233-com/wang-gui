@@ -2,6 +2,8 @@
 
 原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/metal_host.wang`（macOS，不经 OpenGL），其余源码与控件不直接调用系统库。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
 
+[Agent skill / Agent 开发指南](.agents/skills/wang-gui/SKILL.md)
+
 ## 使用
 
 **Current main / 当前 main:** canonical `const` / `var`, PascalCase annotations required. The legacy immutable `let` syntax and `@version` annotations were migrated without changing APIs. Consumers using the current compiler must use `branch = "main"` and commit the generated `wang.lock` (exact commit); the historical v0.6.0 tag remains unchanged and needs the legacy compiler. Focused package/source checks each passed VM 4/4 and native 4/4 combined on macOS arm64; original hello window rendered a 760×500 GPU BMP. Inherited strict ownership diagnostics remain (563 observed); no strict or full-regression claim.
