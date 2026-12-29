@@ -432,15 +432,18 @@ pub fn replay(v:Ui,cache:rt.Cache,id:int64)->bool{
     }
     return true;
 }
-fn label_texture(v:Ui,w:int64,s:string,fg:int64,bg:int64)->gpu.Image{
+fn paint_label(v:Ui,x:int64,y:int64,w:int64,h:int64,source:int64,s:string,fg:int64,bg:int64)->bool{
     var i:int32=0;
     while(i<v.labels.Len()){
         const item=v.labels.Get(i);
-        if(item.fg==fg && item.bg==bg && item.image.w==w && item.text==s){return item.image;}
+        if(item.fg==fg && item.bg==bg && item.image.w==source && item.text==s){
+            gpu.blit(v.host,item.image,x+v.origin_x,y+v.origin_y,w,h);
+            return true;
+        }
         i+=1;
     }
-    const img=gpu.label(v.host,s,w,fg,bg);
-    if(img.id==0){return img;}
+    const img=gpu.label(v.host,s,source,fg,bg);
+    if(img.id==0){return false;}
     const slot=new Cached{text:s,fg:fg,bg:bg,image:img};
     if(v.labels.Len()<320){v.labels.Push(slot);}
     else{
@@ -449,12 +452,12 @@ fn label_texture(v:Ui,w:int64,s:string,fg:int64,bg:int64)->gpu.Image{
         v.labels.Set(index,slot);
         v.next=(v.next+1)%320;
     }
-    return img;
+    gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,h);
+    return true;
 }
 pub fn label(v:Ui,x:int64,y:int64,w:int64,s:string,fg:int64,bg:int64){
     if(w<=0 || s.Len()==0){return;}
-    const img=label_texture(v,w,s,fg,bg);
-    gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,24);
+    paint_label(v,x,y,w,24,w,s,fg,bg);
 }
 // Keep the same font aspect ratio: a smaller row samples the existing
 // 24px raster texture at a proportionally larger source width. This avoids
@@ -469,10 +472,7 @@ pub fn label_sized(v:Ui,x:int64,y:int64,w:int64,h:int64,s:string,fg:int64,bg:int
     const source=label_source_width(w,h);
     if(source==0){return false;}
     if(s.Len()==0){return true;}
-    const img=label_texture(v,source,s,fg,bg);
-    if(img.id==0){return false;}
-    gpu.blit(v.host,img,x+v.origin_x,y+v.origin_y,w,h);
-    return true;
+    return paint_label(v,x,y,w,h,source,s,fg,bg);
 }
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
     const a=x+v.origin_x;const b=y+v.origin_y;
