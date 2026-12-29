@@ -1,0 +1,17 @@
+import "../src/Kerning.wang" as kern;
+import binary;
+@Version("1")
+fn W(b:bytes,p:int32,n:int64){binary.write_be(b,p,2,n);}
+@Test
+fn ExactPairSetAndCoverage(){
+    const b=Bytes.New(24);W(b,0,1);W(b,2,12);W(b,4,4);W(b,8,1);W(b,10,18);W(b,12,1);W(b,14,1);W(b,16,34);W(b,18,1);W(b,20,55);binary.write_signed_be(b,22,2,-18);
+    const pair=kern.PairSubtable(b,0,34,55);Assert(pair.Ok&&pair.Matched);AssertEq(pair.Adjustment,-18);Assert(!kern.PairSubtable(b,0,35,55).Matched);Assert(!kern.PairSubtable(b,0,34,54).Matched);
+    Assert(!kern.PairSubtable(b.Slice(0,23),0,34,55).Ok);W(b,4,5);Assert(!kern.PairSubtable(b,0,34,55).Ok);
+}
+@Test
+fn ExactClassPairAndRange(){
+    const b=Bytes.New(46);W(b,0,2);W(b,2,24);W(b,4,4);W(b,8,30);W(b,10,38);W(b,12,2);W(b,14,2);binary.write_signed_be(b,22,2,-76);
+    W(b,24,1);W(b,26,1);W(b,28,53);W(b,30,1);W(b,32,53);W(b,34,1);W(b,36,1);W(b,38,1);W(b,40,80);W(b,42,1);W(b,44,1);
+    const pair=kern.PairSubtable(b,0,53,80);Assert(pair.Ok&&pair.Matched);AssertEq(pair.Adjustment,-76);const miss=kern.PairSubtable(b,0,53,81);Assert(miss.Ok&&miss.Matched);AssertEq(miss.Adjustment,0);
+    W(b,44,2);Assert(!kern.PairSubtable(b,0,53,80).Ok);Assert(!kern.PairSubtable(b,0,-1,80).Ok);
+}

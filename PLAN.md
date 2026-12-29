@@ -187,3 +187,22 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   paint SHA 676a03db76d307bbdb9d74e4261b15e6816eacb4e49710eac9dc4d74da172ed5
   130 commands/0 hits. Small/debug glyph bridge only; not texture atlas,
   full-frame software render, actual GPU pixels, full shaping or OS parity.
+
+- [x] Exact pinned Noto horizontal GPOS kern type2 pair formats1/2, xAdvance
+  only, bounded raw table and validated indexed reads. Explicit scalar-wrap
+  `LayoutScalars` LF/empty lines, per-line widths and exact baseline positions;
+  no word/locale shaping/bidi. Actual stock0 Apple and VM AV−18 To−76,
+  line widths1608/0/1165, hhea line advance1448; focused2/2 each. Pinned
+  glyph headers contain zero composite glyphs, unsupported other fonts not
+  silently substituted. Full shaping/composites remain open.
+
+- [x] Earlier pure installed updater Apple fixed-slot capacity blocker
+  superseded by exact scalable compiler SHA
+  4cbf3d6fc4c6be2be0097baa5301ec66750ab8fe5ea922af9f2a20d4e21d5295.
+  Original unchanged DryRunConsumer v3 exact locked GUI a2cf066 + installer
+  cb365370: native 419KiB Mach-O SHA
+  7a2712c80ff7657f3308a3aadcfb3c72add9328fed8866f1e2239edaf0beffdd;
+  empty PATH/fresh HOME/CWANG=0 same actual VM WGDL/hit/dialog digests and
+  four enabled actions, `ReplacementOnRestart`. Previously unsupported
+  updater native tests now 5/5. No real signature trust/install/download,
+  GPU rendering or window shown; official typed GUI provider still open.

@@ -68,3 +68,22 @@ no hosted/VM bundle fallback. Wait scalable stock linker. No actual GPU,
 verification, download, file mutation or installation claim. Reproduce
 with examples/DryRunConsumer.wang as src/Main.wang and the two exact
 manifest/lock files in a new owned ordinary package.
+
+### Apple scalable stock0 follow-up
+
+The unchanged `examples/DryRunConsumer.wang` exact v3 locks (GUI
+`a2cf06607acd40e45d482858a822c458a0b07142`, installer
+`cb3653704d43c15dfbd3b08244ef902e03239963`) passed previously unsupported
+Apple native compilation with immutable scalable compiler SHA256
+`4cbf3d6fc4c6be2be0097baa5301ec66750ab8fe5ea922af9f2a20d4e21d5295`.
+Source SHA256 905a12d8ffe21aab1510241549682b9b740ff2e271d7a95301c759b983bfacfb,
+lock SHA256 9733bb682f87c640c71d9ab7287f7dba02a2a60a8b720774a1e35cb935fe5073.
+Native Mach-O 419 KiB SHA256
+7a2712c80ff7657f3308a3aadcfb3c72add9328fed8866f1e2239edaf0beffdd,
+actual `env -i HOME=<fresh> PATH='' CWANG=0` execution produced identical
+WGDL `9a97e7b4742fec58187795ca7d2adcf151c9541bfd89aa1a263f788306b05538`,
+hits `37360ff1283a35874f6617ac4a20d869db11262b9d1b0b947d8ccf7a4531e037`,
+dialog `4a1a0be928a665a6c6600751a335643e9afdf2be2560982ecab7362b538fee21`,
+`ReplacementOnRestart 4`. Focused updater native5/5, no unsupported tests.
+This is actual pure dry-run model/command packet, not a trusted offer or
+installed GUI/update. No real install, restart, mutation or download.

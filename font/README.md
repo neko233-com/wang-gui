@@ -75,3 +75,29 @@ OwnGlyphPaint on actual pinned font produces exact VM/Apple stock0 native
 WGDL 676a03db76d307bbdb9d74e4261b15e6816eacb4e49710eac9dc4d74da172ed5,
 130 commands/0 hits. Efficient GPU atlas and actual displayed parity
 remain distinct future provider work.
+
+## Bounded horizontal line layout and kerning
+
+`Face.LayoutScalars(text,maxWidthUnits,kerning)` (root `own_font_layout`)
+returns owned glyph IDs, scalar, line, baseline X and advance in exact font
+units, line widths and hhea line advance. Width 1..1,000,000 units, ≤256
+scalars including explicit LF, ≤1024 UTF-8 bytes. Greedy scalar wrapping
+keeps spaces and empty/trailing lines, resets pair adjustment on line
+breaks; oversized individual glyph fails. This is scalar-break layout,
+not locale line-breaking, word wrapping, shaping, bidi or fallback.
+`MeasureScalars` retains its original unkerned single-line contract.
+Opt-in kerning uses the same pinned 41,080-byte GPOS (one bounded held
+read per layout): exact `kern` feature pair-position type 2 formats 1/2,
+xAdvance of first glyph only, no optional palt/vkrn/mark features. Unsupported
+lookup/value format fails closed. Coverage/classes and pair offsets are
+range-checked; no claim of general arbitrary-font validation. Existing
+pinned Noto's all 30,898 glyph headers contain no composite outline; other
+fonts/composites remain unsupported rather than substitute system glyphs.
+
+Actual `font/examples/NotoLineLayout.wang`, same compiler f53016..., VM
+and Apple stock0 native output identical: AV −18, To −76, `A中\n\nAV`
+line widths 1608/0/1165, line advance 1448 font units. Independently read
+pinned GPOS pair values confirm −18 and −76. Native executable SHA
+93d5f9d25aa66f99bd9d5eb166b0f997df82cd85510d4de549cc6bf4daf2bd4e.
+Focused synthetic pair formats1/2 and truncated/out-of-range guards VM/native
+2/2 each; source guard6/6. No GPU, full Unicode or shaping claim.

@@ -1,0 +1,14 @@
+import "../src/Font.wang" as font;
+@Version("1")
+fn main(){
+    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);
+    const raw=face.LayoutScalars("AV",10000,false);const kerned=face.LayoutScalars("AV",10000,true);Assert(raw.Ok&&kerned.Ok);
+    AssertEq(raw.Glyphs[1].XUnits,608);AssertEq(kerned.Glyphs[1].XUnits,590);AssertEq(raw.LineWidths[0]-kerned.LineWidths[0],18);
+    const to=face.LayoutScalars("To",10000,true);const toPlain=face.LayoutScalars("To",10000,false);Assert(to.Ok&&toPlain.Ok);AssertEq(toPlain.LineWidths[0]-to.LineWidths[0],76);
+    const split=face.LayoutScalars("AV",608,true);Assert(split.Ok);AssertEq(split.LineWidths.Len(),2);AssertEq(split.Glyphs[1].Line,1);AssertEq(split.Glyphs[1].XUnits,0);
+    const mixed=face.LayoutScalars("A中\n\nAV",1700,true);Assert(mixed.Ok);AssertEq(mixed.LineWidths.Len(),3);AssertEq(mixed.LineWidths[0],1608);AssertEq(mixed.LineWidths[1],0);AssertEq(mixed.Glyphs[1].XUnits,608);AssertEq(mixed.Glyphs[2].Line,2);AssertEq(mixed.Glyphs[3].XUnits,590);Assert(mixed.LineAdvanceUnits>0);
+    const trailing=face.LayoutScalars("A\n",1700,true);Assert(trailing.Ok);AssertEq(trailing.LineWidths.Len(),2);AssertEq(trailing.LineWidths[1],0);
+    Assert(!face.LayoutScalars("中",999,true).Ok);Assert(!face.LayoutScalars("Á",1700,true).Ok);Assert(!face.LayoutScalars("A\r\n",1700,true).Ok);Assert(!face.LayoutScalars("🙂",1700,true).Ok);Assert(!face.LayoutScalars("AV",0,true).Ok);
+    Assert(face.Close());Assert(!face.LayoutScalars("A",1700,true).Ok);
+    Io.Println("Noto line layout AV -18 To -76 mixed "+ToString(mixed.LineWidths[0])+"/"+ToString(mixed.LineWidths[1])+"/"+ToString(mixed.LineWidths[2])+" lineAdvance="+ToString(mixed.LineAdvanceUnits));
+}

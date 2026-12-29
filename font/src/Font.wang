@@ -4,12 +4,16 @@ import binary;
 import utf8;
 import "Glyph.wang" as glyph;
 import "NotoPin.wang" as pin;
+import "Kerning.wang" as kern;
 @Version("1")
 const FontSize:int64=10559284;
 const ChunkSize:int64=262144;
 const WholeSha:string="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
 class Table { Tag:string;Offset:int64;Length:int64; }
 pub class Metrics { Ok:bool;Code:string;Glyph:int32;Advance:int64;LeftBearing:int64;Units:int64;Ascender:int64;Descender:int64;LineGap:int64; }
+pub class LayoutGlyph { Scalar:int32;Glyph:int32;Line:int32;XUnits:int64;AdvanceUnits:int64; }
+pub class Layout { Ok:bool;Code:string;Glyphs:[LayoutGlyph];LineWidths:[int64];Units:int64;LineAdvanceUnits:int64;Kerning:bool; }
+fn BadLayout(code:string)->Layout{return new Layout{Ok:false,Code:code,Glyphs:[],LineWidths:[],Units:0,LineAdvanceUnits:0,Kerning:false};}
 pub class Measure { Ok:bool;Code:string;Scalars:int32;AdvanceUnits:int64;Units:int64; }
 fn BadMetrics(code:string)->Metrics{return new Metrics{Ok:false,Code:code,Glyph:0,Advance:0,LeftBearing:0,Units:0,Ascender:0,Descender:0,LineGap:0};}
 fn BadMeasure(code:string)->Measure{return new Measure{Ok:false,Code:code,Scalars:0,AdvanceUnits:0,Units:0};}
@@ -122,6 +126,25 @@ pub class Face{
         var at:int32=0;var count:int32=0;var sum:int64=0;while(at<raw.Len()){const scalar=utf8.read(raw,at);if(!LayoutScalar(scalar.point)||scalar.size<=0||count>=256){return BadMeasure("unsupported_scalar_layout");}
             const m=self.Metrics(scalar.point);if(!m.Ok){return BadMeasure(m.Code);}sum+=m.Advance;count+=1;at+=scalar.size;}
         return new Measure{Ok:true,Code:"",Scalars:count,AdvanceUnits:sum,Units:self.Units};
+    }
+    // Horizontal scalar layout, exact font units. Greedy scalar breaks, explicit LF.
+    // No shaping, bidi, word-boundary algorithm, hinting or fallback fonts.
+    pub fn LayoutScalars(text:string,maxWidthUnits:int64,kerning:bool)->Layout{
+        if(!self.Ok||maxWidthUnits<1||maxWidthUnits>1000000){return BadLayout("invalid_layout_width_or_face");}
+        const raw=text.AsBytes();if(raw.Len()>1024||utf8.first_error(raw)>=0){return BadLayout("invalid_text");}
+        var table=Bytes.New(0);if(kerning){table=self.ReadTable("GPOS",0,41080);if(table.Len()!=41080){return BadLayout("unsupported_kerning");}}
+        var at:int32=0;var count:int32=0;var line:int32=0;var x:int64=0;var previous:int32=0;
+        var rows:[LayoutGlyph]=[];var widths:[int64]=[];
+        while(at<raw.Len()){
+            const scalar=utf8.read(raw,at);if(scalar.size<=0||count>=256){return BadLayout("scalar_limit");}at+=scalar.size;count+=1;
+            if(scalar.point==10){widths.Push(x);line+=1;x=0;previous=0;continue;}
+            if(!LayoutScalar(scalar.point)){return BadLayout("unsupported_scalar_layout");}const m=self.Metrics(scalar.point);if(!m.Ok){return BadLayout(m.Code);}
+            var adjustment:int64=0;if(kerning&&previous!=0){const pair=kern.PinnedHorizontalPair(table,previous,m.Glyph);if(!pair.Ok){return BadLayout("invalid_kerning_table");}adjustment=pair.Adjustment;}
+            if(m.Advance>maxWidthUnits){return BadLayout("glyph_exceeds_line_width");}
+            if(previous!=0&&x+adjustment+m.Advance>maxWidthUnits){widths.Push(x);line+=1;x=0;previous=0;adjustment=0;}
+            if(x+adjustment<0||x+adjustment+m.Advance<0){return BadLayout("invalid_kerning_advance");}
+            x+=adjustment;rows.Push(new LayoutGlyph{Scalar:scalar.point,Glyph:m.Glyph,Line:line,XUnits:x,AdvanceUnits:m.Advance});x+=m.Advance;previous=m.Glyph;
+        }widths.Push(x);return new Layout{Ok:true,Code:"",Glyphs:rows,LineWidths:widths,Units:self.Units,LineAdvanceUnits:self.Ascender-self.Descender+self.LineGap,Kerning:kerning};
     }
     pub fn Outline(cp:int32)->glyph.Outline{
         const g=self.GlyphIndex(cp);if(g<=0){return new glyph.Outline{Ok:false,Code:"missing_glyph",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}

@@ -1,0 +1,50 @@
+// Bounded GPOS horizontal xAdvance-only pairs for the pinned Noto face.
+import binary;
+@Version("1")
+pub class Pair { Ok:bool;Matched:bool;Adjustment:int64; }
+fn Bad()->Pair{return new Pair{Ok:false,Matched:false,Adjustment:0};}
+fn Miss()->Pair{return new Pair{Ok:true,Matched:false,Adjustment:0};}
+fn Hit(n:int64)->Pair{return new Pair{Ok:true,Matched:true,Adjustment:n};}
+fn Fits(b:bytes,p:int64,n:int64)->bool{return p>=0&&n>=0&&p<=b.Len() as int64-n;}
+fn U(b:bytes,p:int64)->int64{return binary.read_be(b,p as int32,2);}
+fn I(b:bytes,p:int64)->int64{return binary.read_signed_be(b,p as int32,2);}
+// -2 malformed, -1 not covered. No unbounded searches even for malformed data.
+fn Coverage(b:bytes,p:int64,g:int64)->int64{
+    if(!Fits(b,p,4)){return -2;}const format=U(b,p);const n=U(b,p+2);var stride:int64=2;if(format==2){stride=6;}else if(format!=1){return -2;}
+    if(n>32768||!Fits(b,p+4,n*stride)){return -2;}var lo:int64=0;var hi=n;
+    while(lo<hi){const mid=(lo+hi)/2;const at=p+4+stride*mid;var end=U(b,at);if(format==2){end=U(b,at+2);}if(end<g){lo=mid+1;}else{hi=mid;}}
+    if(lo==n){return -1;}const at=p+4+stride*lo;const start=U(b,at);if(format==1){if(start==g){return lo;}return -1;}
+    const end=U(b,at+2);if(start>end){return -2;}if(g<start||g>end){return -1;}return U(b,at+4)+g-start;
+}
+fn Class(b:bytes,p:int64,g:int64)->int64{
+    if(!Fits(b,p,4)){return -1;}const type=U(b,p);
+    if(type==1){if(!Fits(b,p,6)){return -1;}const start=U(b,p+2);const n=U(b,p+4);if(!Fits(b,p+6,n*2)){return -1;}if(g<start||g-start>=n){return 0;}return U(b,p+6+(g-start)*2);}
+    if(type!=2){return -1;}const n=U(b,p+2);if(!Fits(b,p+4,n*6)){return -1;}var lo:int64=0;var hi=n;
+    while(lo<hi){const mid=(lo+hi)/2;if(U(b,p+4+mid*6+2)<g){lo=mid+1;}else{hi=mid;}}
+    if(lo==n){return 0;}const at=p+4+lo*6;if(U(b,at)>U(b,at+2)){return -1;}if(g<U(b,at)){return 0;}return U(b,at+4);
+}
+pub fn PairSubtable(b:bytes,p:int64,left:int64,right:int64)->Pair{
+    if(!Fits(b,p,10)||left<0||left>65535||right<0||right>65535||U(b,p+4)!=4||U(b,p+6)!=0){return Bad();}
+    const format=U(b,p);const coverage=U(b,p+2);if((format!=1&&format!=2)||coverage<10){return Bad();}const index=Coverage(b,p+coverage,left);
+    if(index== -2){return Bad();}if(index== -1){return Miss();}
+    if(format==1){const n=U(b,p+8);if(index>=n||!Fits(b,p+10,n*2)){return Bad();}const delta=U(b,p+10+index*2);if(delta<10+n*2){return Bad();}const at=p+delta;
+        if(!Fits(b,at,2)){return Bad();}const m=U(b,at);if(!Fits(b,at+2,m*4)){return Bad();}var lo:int64=0;var hi=m;
+        while(lo<hi){const mid=(lo+hi)/2;if(U(b,at+2+mid*4)<right){lo=mid+1;}else{hi=mid;}}
+        if(lo==m||U(b,at+2+lo*4)!=right){return Miss();}return Hit(I(b,at+4+lo*4));
+    }
+    if(format!=2||!Fits(b,p,16)){return Bad();}const cd1=U(b,p+8);const cd2=U(b,p+10);const n=U(b,p+12);const m=U(b,p+14);
+    if(n<1||m<1||n*m>131072||!Fits(b,p+16,n*m*2)||cd1<16||cd2<16){return Bad();}
+    const c1=Class(b,p+cd1,left);const c2=Class(b,p+cd2,right);if(c1<0||c1>=n||c2<0||c2>=m){return Bad();}return Hit(I(b,p+16+(c1*m+c2)*2));
+}
+// Only the exact pinned face is accepted by the public Face reader. Discover
+// its kern feature (one pair-position lookup); never apply palt/vkrn/mark.
+pub fn PinnedHorizontalPair(b:bytes,left:int32,right:int32)->Pair{
+    if(b.Len()!=41080||U(b,0)!=1||U(b,2)!=0){return Bad();}const features=U(b,6);const lookups=U(b,8);
+    if(!Fits(b,features,2)||!Fits(b,lookups,2)){return Bad();}const nf=U(b,features);const nl=U(b,lookups);if(nf>64||nl>64||!Fits(b,features+2,nf*6)||!Fits(b,lookups+2,nl*2)){return Bad();}
+    var index:int64=-1;for j in 0..nf{const at=features+2+j*6;if(b.Slice(at as int32,(at+4) as int32).AsString()=="kern"){
+        if(index>=0){return Bad();}const f=features+U(b,at+4);if(!Fits(b,f,6)||U(b,f)!=0||U(b,f+2)!=1){return Bad();}index=U(b,f+4);
+    }}if(index<0||index>=nl){return Bad();}const lookup=lookups+U(b,lookups+2+index*2);
+    if(!Fits(b,lookup,6)||U(b,lookup)!=2||U(b,lookup+2)!=0){return Bad();}const n=U(b,lookup+4);if(n<1||n>8||!Fits(b,lookup+6,n*2)){return Bad();}
+    for j in 0..n{const delta=U(b,lookup+6+j*2);if(delta<6+n*2){return Bad();}const pair=PairSubtable(b,lookup+delta,left as int64,right as int64);if(!pair.Ok||pair.Matched){return pair;}}
+    return Miss();
+}
