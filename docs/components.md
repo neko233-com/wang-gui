@@ -80,6 +80,32 @@ const frame=gui.timeline_unit(axis,view.host.x-20);
 
 Verified on Wang 1.0.9/macOS Apple M4: timeline geometry 4/4 and source boundary 2/2 in each VM/native lane, including 10^12 units without a giant fixture. `tests/TimelineAxisGpu.wang` passed independent 640×220 native Metal and CGL BMP checks: seven planned ticks, six visible exact tick pixels on a clipped ruler, glyphs, pointer-to-unit map, cursor and clipped hit rectangle. The first actual probe exposed line rasterization shifting a left-edge tick out of the clip; one-pixel quads fixed that. Temporary build/capture removed. Windows/Linux and full editor acceptance are not claimed.
 
+<a id="splitter-control"></a>
+
+## Captured splitter / 可拖动分隔条
+
+`Splitter.wang` owns bounded geometry and event reduction without native handles. A GUI control holds one capture session and uses the actual window focus/capture observation. The caller retains the control across frames:
+
+```wang
+const split=gui.splitter_create(true, 600, 420, 240, 120, 6);
+// true means motion along Y: top/bottom panes, horizontal separator.
+gui.splitter_draw(view,split,"timeline-divider",0,0,view.width,0x404040);
+// After each gui.poll(view), on the primary-down event:
+gui.splitter_begin(view,split,"timeline-divider");
+const status=gui.splitter_update(view,split);
+const topHeight=gui.splitter_first(split);
+const bottomHeight=gui.splitter_second(split);
+```
+
+- `splitter_create(verticalMotion,total,first,minFirst,minSecond,gap)`, `splitter_configure(control,total,minFirst,minSecond,gap)` and `splitter_set(control,first)` admit 1–10^9 total pixels, nonnegative min extents and gap 1–64 pixels. First and second extents plus gap equal the total; impossible constraints are rejected without changing the previous valid layout. Configuration/set while dragging is rejected; finish or cancel before resizing. Invalid geometry reads as -1.
+- `splitter_draw(view,control,id,x,y,crossExtent,color)` paints only the separator and registers its exact clipped hit plus resize cursor. Draw after pane content; later overlapping controls can obscure the hit. `verticalMotion=false` means left/right panes and a vertical separator.
+- `splitter_begin(view,control,id)` requires the actual native focused window, primary-down (`513`), matching topmost registered hit, and no existing pointer capture. It never steals another active capture. `splitter_update` returns `idle`, `moving`, `released`, or `cancelled`. Movement is based on the original press position, clamped to min extents, and marks the window dirty. Primary-up (`514`) uses its delivered coordinate even if the host already released the grab; Escape, closing, loss of focus or loss of grab without a release restores the press extent. Use `splitter_cancel(view,control)` for explicit rollback before `shutdown`, and `splitter_dragging` to inspect state.
+- `pointer_focused(view)` is read-only: macOS observes application-active + key-window, Windows the foreground HWND, Linux X11 input focus. It neither requests focus nor changes existing capture behavior. If foreground state is unavailable, begin refuses; do not emulate focus in application code.
+
+分隔条保留拖动前尺寸，在鼠标松开时提交准确事件位置；Esc、失焦或捕获丢失回滚。物理像素、最小面板尺寸及裁剪命中均有边界验证。窗口关闭前请取消仍活动的分隔条。
+
+Verified on Wang 1.0.9/macOS Apple M4: splitter geometry/lifecycle 5/5 and source boundary 2/2 per VM/native lane. Native Metal and CGL probes at 640×240 checked actual separator pixels, translated hit rectangles and resize direction, including fail-closed refusal of capture when the executor's AppKit windows were not active/key. The pure event test covers released-grab ordering, focus/grab loss, Escape and rollback using synthetic signals. Physical pointer/focus transfer and the focused native capture branch remain unverified on this non-interactive runner; the GPU probe retains that branch for an interactive run. Windows/Linux focus bindings are implemented but not exercised in this increment. No new release tag/full-regression claim.
+
 ## 虚拟列表
 
 [virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。

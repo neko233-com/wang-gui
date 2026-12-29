@@ -10,6 +10,7 @@ import "virtual_list.wang" as vl;
 import "dock.wang" as dk;
 import "native.wang" as nat;
 import "TimelineAxis.wang" as timeAxis;
+import "Splitter.wang" as split;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
@@ -99,6 +100,65 @@ pub fn move_window(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
 pub fn capture_pointer(v:Ui)->bool{return gpu.capture_pointer(v.host);}
 pub fn release_pointer(v:Ui){gpu.release_pointer(v.host);}
 pub fn has_capture(v:Ui)->bool{return gpu.has_capture(v.host);}
+pub fn pointer_focused(v:Ui)->bool{return gpu.pointer_focused(v.host);}
+
+// One control owns one captured drag session. Keep the object across frames;
+// orientation says which coordinate changes (true = vertical motion).
+pub class SplitterControl { axis:split.Axis; owner:ptr; }
+pub fn splitter_create(verticalMotion:bool,total:int64,first:int64,minFirst:int64,minSecond:int64,gap:int64)->SplitterControl{
+    return new SplitterControl{axis:split.axis(verticalMotion,total,first,minFirst,minSecond,gap),owner:Ptr.Null()};
+}
+pub fn splitter_configure(s:SplitterControl,total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
+    if(!Ptr.IsNull(s.owner)){return false;}
+    return split.configure(s.axis,total,minFirst,minSecond,gap);
+}
+pub fn splitter_set(s:SplitterControl,first:int64)->bool{
+    if(!Ptr.IsNull(s.owner)){return false;}
+    return split.set(s.axis,first);
+}
+pub fn splitter_first(s:SplitterControl)->int64{return split.first(s.axis);}
+pub fn splitter_second(s:SplitterControl)->int64{return split.second(s.axis);}
+pub fn splitter_dragging(s:SplitterControl)->bool{return s.axis.dragging && !Ptr.IsNull(s.owner);}
+fn splitter_coordinate(v:Ui,s:SplitterControl)->int64{
+    if(s.axis.verticalMotion){return v.host.y;}return v.host.x;
+}
+// The separator has an exact clipped hit rectangle and corresponding resize
+// cursor. Draw after pane content; do not reserve an invisible larger hit.
+pub fn splitter_draw(v:Ui,s:SplitterControl,id:string,x:int64,y:int64,crossExtent:int64,color:int64)->bool{
+    if(!split.valid(s.axis) || id=="" || crossExtent<1 || crossExtent>1000000000 || x< -1000000000 || y< -1000000000 || x>1000000000 || y>1000000000){return false;}
+    var sx=x;var sy=y;var w=s.axis.gap;var h=crossExtent;
+    if(s.axis.verticalMotion){sy+=s.axis.first;w=crossExtent;h=s.axis.gap;}
+    else{sx+=s.axis.first;}
+    box(v,sx,sy,w,h,color);hit(v,id,sx,sy,w,h);resize_zone(v,sx,sy,w,h,s.axis.verticalMotion);return true;
+}
+pub fn splitter_begin(v:Ui,s:SplitterControl,id:string)->bool{
+    if(id=="" || v.key!=513 || v.target!=id || v.close || !Ptr.IsNull(s.owner) || has_capture(v) || !pointer_focused(v) || !split.valid(s.axis)){return false;}
+    var index:int32=v.hits.Len()-1;var matched=false;
+    while(index>=0){
+        const area=v.hits.Get(index);
+        if(contains(area,v.host.x,v.host.y)){matched=area.id==id;break;}
+        index-=1;
+    }
+    if(!matched || !capture_pointer(v)){return false;}
+    if(!split.begin(s.axis,splitter_coordinate(v,s))){release_pointer(v);return false;}
+    s.owner=v.host.hwnd;v.dirty=true;return true;
+}
+pub fn splitter_cancel(v:Ui,s:SplitterControl)->bool{
+    if(Ptr.IsNull(s.owner) || s.owner!=v.host.hwnd){return false;}
+    const restored=split.cancel(s.axis);release_pointer(v);s.owner=Ptr.Null();v.dirty=true;return restored;
+}
+// Apply the final release coordinate before checking capture, because several
+// native hosts release their grab while delivering primary mouse-up. Loss of
+// focus, Escape, closure or a grab lost without mouse-up cancels the layout.
+pub fn splitter_update(v:Ui,s:SplitterControl)->string{
+    if(Ptr.IsNull(s.owner) || s.owner!=v.host.hwnd){return "idle";}
+    const result=split.event(s.axis,v.key,splitter_coordinate(v,s),!v.close && pointer_focused(v),has_capture(v));
+    if(result=="released" || result=="cancelled"){
+        release_pointer(v);s.owner=Ptr.Null();v.dirty=true;
+    }else if(result=="moving"){v.dirty=true;}
+    return result;
+}
+
 pub fn dock_create()->dk.Tree{return dk.create();}
 pub fn dock_valid(t:dk.Tree,id:int64)->bool{return dk.valid(t,id);}
 pub fn dock_index(t:dk.Tree,id:int64)->int32{return dk.index(t,id);}

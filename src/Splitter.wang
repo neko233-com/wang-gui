@@ -1,0 +1,73 @@
+// One bounded separator on one physical-pixel axis. Geometry owns no window
+// or platform handle; the GUI facade adapts it to a captured pointer.
+@Version("1")
+
+pub class Axis {
+    ok:bool; verticalMotion:bool; total:int64; first:int64; minFirst:int64; minSecond:int64; gap:int64;
+    dragging:bool; pressPixel:int64; pressFirst:int64;
+}
+fn bounds(total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
+    return total>=1 && total<=1000000000 && minFirst>=0 && minFirst<=1000000000
+        && minSecond>=0 && minSecond<=1000000000 && gap>=1 && gap<=64 && minFirst+minSecond+gap<=total;
+}
+pub fn valid(a:Axis)->bool{
+    return a.ok && bounds(a.total,a.minFirst,a.minSecond,a.gap)
+        && a.first>=a.minFirst && a.first<=a.total-a.minSecond-a.gap;
+}
+fn clamp(a:Axis,first:int64)->int64{return Math.Imax(a.minFirst,Math.Imin(a.total-a.minSecond-a.gap,first));}
+fn coordinate(pixel:int64)->bool{return pixel>= -1000000000 && pixel<=1000000000;}
+
+pub fn axis(verticalMotion:bool,total:int64,first:int64,minFirst:int64,minSecond:int64,gap:int64)->Axis{
+    const a=new Axis{ok:false,verticalMotion:verticalMotion,total:0,first:0,minFirst:0,minSecond:0,gap:0,dragging:false,pressPixel:0,pressFirst:0};
+    if(configure(a,total,minFirst,minSecond,gap)){set(a,first);}
+    return a;
+}
+// Impossible constraints or a mid-drag geometry change are rejected without
+// mutating the previous layout. Cancel/finish the drag before reconfiguring.
+pub fn configure(a:Axis,total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
+    if(a.dragging || !bounds(total,minFirst,minSecond,gap)){return false;}
+    a.total=total;a.minFirst=minFirst;a.minSecond=minSecond;a.gap=gap;
+    a.first=clamp(a,a.first);a.ok=true;return true;
+}
+pub fn set(a:Axis,first:int64)->bool{
+    if(!valid(a) || a.dragging){return false;}
+    a.first=clamp(a,first);return true;
+}
+pub fn first(a:Axis)->int64{if(!valid(a)){return -1;}return a.first;}
+pub fn second(a:Axis)->int64{if(!valid(a)){return -1;}return a.total-a.first-a.gap;}
+pub fn begin(a:Axis,pixel:int64)->bool{
+    if(!valid(a) || a.dragging || !coordinate(pixel)){return false;}
+    a.dragging=true;a.pressPixel=pixel;a.pressFirst=a.first;return true;
+}
+pub fn move(a:Axis,pixel:int64)->bool{
+    if(!valid(a) || !a.dragging || !coordinate(pixel) || !coordinate(a.pressPixel)
+        || a.pressFirst<a.minFirst || a.pressFirst>a.total-a.gap-a.minSecond){return false;}
+    a.first=clamp(a,a.pressFirst+pixel-a.pressPixel);return true;
+}
+pub fn finish(a:Axis,pixel:int64)->bool{
+    if(!move(a,pixel)){return false;}
+    a.dragging=false;return true;
+}
+pub fn cancel(a:Axis)->bool{
+    if(!a.dragging){return false;}
+    const restore=valid(a) && a.pressFirst>=a.minFirst && a.pressFirst<=a.total-a.gap-a.minSecond;
+    if(restore){a.first=a.pressFirst;}
+    a.dragging=false;return restore;
+}
+// Pure event reduction; the native GUI adapter supplies actual focus/grab
+// observations. Primary release is consumed even when a host drops capture
+// as part of delivering it, but a lost focus always rolls back.
+pub fn event(a:Axis,code:int64,pixel:int64,focused:bool,captured:bool)->string{
+    if(!a.dragging){return "idle";}
+    if(!focused || code==27){cancel(a);return "cancelled";}
+    if(code==514){
+        if(finish(a,pixel)){return "released";}
+        cancel(a);return "cancelled";
+    }
+    if(!captured){cancel(a);return "cancelled";}
+    if(code==512){
+        if(move(a,pixel)){return "moving";}
+        cancel(a);return "cancelled";
+    }
+    return "idle";
+}

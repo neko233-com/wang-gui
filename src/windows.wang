@@ -276,6 +276,24 @@ pub fn has_capture(win:Host)->bool{
     if(is_linux()){return !win.closed && win.captured;}
     return !Ptr.IsNull(win.hwnd) && Ptr.CallPtr(u("GetCapture"))==win.hwnd;
 }
+// Read-only focus observation used by captured editor controls; no focus
+// transfer, no native callbacks and no change to existing capture semantics.
+pub fn pointer_focused(win:Host)->bool{
+    if(win.closed || Ptr.IsNull(win.hwnd)){return false;}
+    if(is_mac()){
+        const app=Ptr.CallPtr(mac_msg(),mac_class("NSApplication"),mac_sel("sharedApplication"));
+        return !Ptr.IsNull(app) && Ptr.CallI64(mac_msg(),app,mac_sel("isActive"))!=0
+            && Ptr.CallI64(mac_msg(),win.hwnd,mac_sel("isKeyWindow"))!=0;
+    }
+    if(is_linux()){
+        if(Ptr.IsNull(win.dc)){return false;}
+        const out=Ptr.Alloc(16);
+        const ok=Ptr.CallI32(x11("XGetInputFocus"),win.dc,out,Ptr.Add(out,8));
+        const same=ok!=0 && Ptr.LoadI64(out)==linux_xwin(win);
+        Ptr.Free(out);return same;
+    }
+    return Ptr.CallPtr(u("GetForegroundWindow"))==win.hwnd;
+}
 pub fn capture_pointer(win:Host)->bool{
     if(win.closed){return false;}
     if(is_mac()){win.captured=true;win.drag_samples=true;return true;}

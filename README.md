@@ -21,6 +21,10 @@ gui = { git = "https://github.com/neko233-com/wang-gui", tag = "v0.6.0" }
 
 `timeline_axis`, `timeline_view`, `timeline_pixel`, `timeline_unit`, `timeline_zoom`, `timeline_pan`, `timeline_ticks`, `timeline_snap`, and `timeline_ruler` provide bounded integer timeline geometry and a themed, clipped native ruler. Scoped geometry/source tests 6/6 per VM/native lane and actual Metal/CGL pixel readback on Apple M4. See [timeline axis](docs/components.md#timeline-axis). Application-owned animation events and keyframes are unchanged.
 
+### Captured splitter / 分隔条（main）
+
+Reusable bounded horizontal/vertical splitter geometry, exact hit/resize cursor, native focus gate, release-coordinate commit and rollback on focus/capture loss. Scoped VM/native 7/7 per lane; actual M4 Metal/CGL separator pixel readback and unfocused refusal passed. Focused physical drag remains unverified. [Splitter API and limits](docs/components.md#splitter-control).
+
 ### v0.6.0 Metal 场景
 
 Metal 宿主支持带深度的离屏场景。渲染到独立目标后，可在原生窗口的 UI 绘制中合成，也可显式读回 RGB 对象 ID。接口覆盖固定索引网格、逐帧顶点流、视口、裁剪和局部 BGRA 读回。 [接口及验证](docs/platforms.md#native-metal-host-srcmetal_hostwang-macos)

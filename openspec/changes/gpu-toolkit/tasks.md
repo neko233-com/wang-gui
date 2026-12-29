@@ -11,3 +11,6 @@
 - [x] 1.6 Add bounded compact raster labels, exact clipped button hits and asset-free vector editor icons; verify Mac VM/native and actual Metal/CGL readback. Windows/Linux and full release acceptance remain separate.
 
 - [x] 1.7 Implement bounded integer timeline view, pointer mapping, pan/zoom, nice ticks, endpoint snap and exact GPU ruler; Mac VM/native and Metal/CGL readback checked. Full editor/platform acceptance remains open.
+
+- [x] 1.8 Implement bounded captured separator geometry/lifecycle, strict native focus gate, exact registered hits and Mac GPU readback; synthetic lifecycle verified and non-interactive native focus refusal observed.
+- [ ] 1.9 Interactive native focus-transfer/physical pointer capture proof and focused splitter drag on supported hosts.

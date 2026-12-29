@@ -1,0 +1,100 @@
+// Independent native capture/focus/readback probe. Event coordinates below
+// are synthetic, while focus and capture use the actual host APIs.
+import "../src/gui.wang" as gui;
+import fs;
+import os;
+@Version("1")
+
+fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
+    const at=(54+((height-1-y)*width+x)*4) as int32;
+    return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
+}
+fn WaitFocus(v:gui.Ui)->bool{
+    var i:int32=0;
+    while(!gui.pointer_focused(v) && i<20){gui.poll(v);Time.SleepMs(20);i+=1;}
+    return gui.pointer_focused(v);
+}
+fn Draw(v:gui.Ui,horizontal:gui.SplitterControl,vertical:gui.SplitterControl){
+    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x101010);
+    gui.origin(v,10,10);
+    Assert(gui.splitter_draw(v,horizontal,"split-x",0,0,100,0x3366bb));
+    gui.origin(v,320,20);
+    Assert(gui.splitter_draw(v,vertical,"split-y",0,0,200,0xbb6633));
+    gui.origin(v,0,0);
+    AssertEq(v.hits.Len(),2);
+}
+fn Down(v:gui.Ui,id:string,x:int64,y:int64){v.key=513;v.target=id;v.host.x=x;v.host.y=y;}
+fn main(){
+    const args=os.args();AssertEq(args.Len(),2);
+    const backend=args.Get(0);const file=args.Get(1);
+    Assert(backend=="metal" || backend=="d3d12" || backend=="default");
+    var requested=backend;if(backend=="default"){requested="";}
+    const v=gui.window_backend("Wang GUI split probe",640,240,false,requested);
+    gui.poll(v);const focused=WaitFocus(v);Assert(v.width>=540 && v.height>=160);
+    if(backend!="default"){AssertEq(gui.backend(v),backend);}
+    const h=gui.splitter_create(false,300,100,50,60,6);
+    const a=gui.splitter_create(true,120,60,30,20,5);
+    Draw(v,h,a);
+    const hx=v.hits.Get(0);const hy=v.hits.Get(1);
+    Assert(hx.x==110 && hx.y==10 && hx.w==6 && hx.h==100);
+    Assert(hy.x==320 && hy.y==80 && hy.w==200 && hy.h==5);
+    AssertEq(gui.resize_hint(v.zones,v.hits,111,20),1);
+    AssertEq(gui.resize_hint(v.zones,v.hits,330,81),2);
+    gui.present(v);
+    var mode="native-focus-unavailable-fail-closed";
+    if(focused){
+        Down(v,"split-x",109,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        gui.hit(v,"overlay",110,10,6,100);
+        Down(v,"split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        // Remove only the synthetic overlay, keeping the registered split hit.
+        v.hits.Remove(v.hits.Len()-1);
+        Down(v,"split-x",112,20);Assert(gui.splitter_begin(v,h,"split-x"));
+        Assert(gui.has_capture(v));Assert(gui.splitter_dragging(h));
+        v.key=512;v.host.x=190;AssertEq(gui.splitter_update(v,h),"moving");AssertEq(gui.splitter_first(h),178);
+        v.host.x=999;AssertEq(gui.splitter_update(v,h),"moving");AssertEq(gui.splitter_first(h),234);
+        // CGL/X11 release capture before delivering primary mouse-up. Final
+        // coordinate must still be routed to the original active splitter.
+        gui.release_pointer(v);v.key=514;v.host.x=132;
+        AssertEq(gui.splitter_update(v,h),"released");AssertEq(gui.splitter_first(h),120);
+        Assert(!gui.has_capture(v) && !gui.splitter_dragging(h));
+        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        v.key=512;v.host.y=100;AssertEq(gui.splitter_update(v,a),"moving");AssertEq(gui.splitter_first(a),78);
+        v.key=27;AssertEq(gui.splitter_update(v,a),"cancelled");AssertEq(gui.splitter_first(a),60);
+        Assert(!gui.has_capture(v));
+        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        v.key=512;v.host.y=100;AssertEq(gui.splitter_update(v,a),"moving");
+        gui.release_pointer(v);v.key=0;AssertEq(gui.splitter_update(v,a),"cancelled");AssertEq(gui.splitter_first(a),60);
+        Down(v,"split-y",340,82);Assert(gui.splitter_begin(v,a,"split-y"));
+        v.key=512;v.host.y=105;AssertEq(gui.splitter_update(v,a),"moving");AssertEq(gui.splitter_first(a),83);
+        // A real second native window becomes key. Even on a host with a manual
+        // capture flag, loss of actual focus rolls back the previous pane size.
+        const other=gui.window_backend("Wang GUI focus transfer",220,120,false,requested);
+        gui.poll(other);
+        if(WaitFocus(other) && !gui.pointer_focused(v)){
+            v.key=0;AssertEq(gui.splitter_update(v,a),"cancelled");AssertEq(gui.splitter_first(a),60);
+            Assert(!gui.has_capture(v));mode="native-capture-release-focus-transfer";
+        }else{
+            Assert(gui.splitter_cancel(v,a));mode="native-capture-release-focus-transfer-unavailable";
+        }
+        gui.shutdown(other);
+    }else{
+        // Non-interactive runners do not own foreground/key focus. Verify the
+        // real focus gate refuses a synthetic matching click; don't bypass it.
+        Down(v,"split-x",112,20);Assert(!gui.splitter_begin(v,h,"split-x"));
+        Assert(!gui.splitter_dragging(h) && !gui.has_capture(v));
+        Assert(gui.splitter_set(h,120));
+    }
+    Draw(v,h,a);
+    v.capture_path=file;gui.present(v);
+    const width=v.width;const height=v.height;const tag=gui.backend(v);gui.shutdown(v);
+    const frame=fs.read_byte_buf(file);AssertEq(frame.Len() as int64,54+width*height*4);
+    AssertEq(Pixel(frame,width,height,129,20),0x101010);
+    AssertEq(Pixel(frame,width,height,130,20),0x3366bb);
+    AssertEq(Pixel(frame,width,height,135,20),0x3366bb);
+    AssertEq(Pixel(frame,width,height,136,20),0x101010);
+    AssertEq(Pixel(frame,width,height,340,79),0x101010);
+    AssertEq(Pixel(frame,width,height,340,80),0xbb6633);
+    AssertEq(Pixel(frame,width,height,340,84),0xbb6633);
+    AssertEq(Pixel(frame,width,height,340,85),0x101010);
+    Io.Println("splitter-gpu-ok "+tag+" "+ToString(width)+"x"+ToString(height)+" "+mode);
+}
