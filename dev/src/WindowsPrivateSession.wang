@@ -1,0 +1,97 @@
+// Native Windows-only session admission. No ACL mutation, account lookup or
+// fallback. The launcher creates owner-only protected directories; the app
+// independently verifies the same fixed directory and token on held handles.
+import os;
+@Version("1")
+fn K(name:string)->ptr{return Ptr.Resolve("kernel32.dll",name);}
+fn A(name:string)->ptr{return Ptr.Resolve("advapi32.dll",name);}
+fn Wide(value:string)->ptr{
+    const c=Ptr.ToCstr(value);const n=Ptr.CallI32(K("MultiByteToWideChar"),65001,8,c,-1,0,0);
+    if(n<=0||n>32760){Ptr.Free(c);return Ptr.Null();}
+    const w=Ptr.Alloc(n*2+4);const got=Ptr.CallI32(K("MultiByteToWideChar"),65001,8,c,-1,w,n);Ptr.Free(c);
+    if(got!=n){Ptr.Free(w);return Ptr.Null();}return w;
+}
+fn BadHandle(handle:ptr)->bool{if(Ptr.IsNull(handle)){return true;}const p=Ptr.Alloc(8);Ptr.StorePtr(p,handle);const bad=Ptr.LoadI64(p)==-1;Ptr.Free(p);return bad;}
+fn Attributes(path:string)->int64{
+    const w=Wide("\\\\?\\"+path);if(Ptr.IsNull(w)){return -1;}const a=Ptr.CallI32(K("GetFileAttributesW"),w);Ptr.Free(w);return a;
+}
+fn IsDirectoryAttributes(a:int64)->bool{return a>=0&&a/16%2==1&&a/1024%2==0;}
+fn LocalPath(root:string)->string{
+    var path=root.Replace("/","\\");if(path.StartsWith("\\\\?\\")){path=path.Substr(4,path.Len()-4);}
+    const raw=path.AsBytes();if(raw.Len()<4||raw.Len()>2048||raw[1]!=58||raw[2]!=92){return "";}
+    if(!((raw[0]>=65&&raw[0]<=90)||(raw[0]>=97&&raw[0]<=122))){return "";}
+    for i in 3..raw.Len(){if(raw[i]<32||raw[i]==127||raw[i]==58||raw[i]==42||raw[i]==63||raw[i]==34||raw[i]==60||raw[i]==62||raw[i]==124){return "";}}
+    const drive=path.Substr(0,3);const w=Wide(drive);if(Ptr.IsNull(w)){return "";}
+    const kind=Ptr.CallI32(K("GetDriveTypeW"),w);const flags=Ptr.Alloc(4);const format=Ptr.Alloc(128);
+    const ok=(kind==2||kind==3)&&Ptr.CallI32(K("GetVolumeInformationW"),w,0,0,0,0,flags,format,64)!=0&&Ptr.LoadI32(flags)/8%2==1&&Ptr.LoadU8(format)==78&&Ptr.LoadU8(Ptr.Add(format,2))==84&&Ptr.LoadU8(Ptr.Add(format,4))==70&&Ptr.LoadU8(Ptr.Add(format,6))==83&&Ptr.LoadU8(Ptr.Add(format,8))==0;
+    Ptr.Free(w);Ptr.Free(flags);Ptr.Free(format);if(!ok){return "";}
+    const parts=path.Substr(3,path.Len()-3).Split("\\");var current=drive;
+    for i in 0..parts.Len(){const part=parts[i];if(part==""||part=="."||part==".."||part.EndsWith(" ")||part.EndsWith(".")){return "";}if(i>0){current+="\\";}current+=part;if(!IsDirectoryAttributes(Attributes(current))){return "";}}
+    return path;
+}
+fn TokenUser()->ptr{
+    const cell=Ptr.Alloc(8);Ptr.StorePtr(cell,Ptr.Null());
+    if(Ptr.CallI32(A("OpenProcessToken"),Ptr.CallPtr(K("GetCurrentProcess")),8,cell)==0){Ptr.Free(cell);return Ptr.Null();}
+    const token=Ptr.LoadPtr(cell);Ptr.Free(cell);const size=Ptr.Alloc(4);Ptr.StoreI32(size,0);
+    Ptr.CallI32(A("GetTokenInformation"),token,1,0,0,size);const n=Ptr.LoadI32(size);var data=Ptr.Null();
+    if(n>=16&&n<=65536){const b=Ptr.Alloc(n);if(Ptr.CallI32(A("GetTokenInformation"),token,1,b,n,size)!=0){data=b;}else{Ptr.Free(b);}}
+    Ptr.Free(size);Ptr.CallI32(K("CloseHandle"),token);return data;
+}
+fn CheckAcl(h:ptr,user:ptr,directory:bool,protected:bool)->bool{
+    const cells=Ptr.Alloc(24);Ptr.StorePtr(cells,Ptr.Null());Ptr.StorePtr(Ptr.Add(cells,8),Ptr.Null());Ptr.StorePtr(Ptr.Add(cells,16),Ptr.Null());
+    const code=Ptr.CallI32(A("GetSecurityInfo"),h,1,5,cells,0,Ptr.Add(cells,8),0,Ptr.Add(cells,16));
+    const owner=Ptr.LoadPtr(cells);const acl=Ptr.LoadPtr(Ptr.Add(cells,8));const sd=Ptr.LoadPtr(Ptr.Add(cells,16));var ok=false;
+    if(code==0&&!Ptr.IsNull(owner)&&!Ptr.IsNull(acl)&&!Ptr.IsNull(sd)&&Ptr.CallI32(A("IsValidSid"),owner)!=0&&Ptr.CallI32(A("EqualSid"),owner,user)!=0){
+        const control=Ptr.Alloc(8);const revision=Ptr.Alloc(4);const info=Ptr.Alloc(12);const aceCell=Ptr.Alloc(8);Ptr.StorePtr(aceCell,Ptr.Null());
+        if(Ptr.CallI32(A("GetSecurityDescriptorControl"),sd,control,revision)!=0&&(!protected||Ptr.LoadU8(Ptr.Add(control,1))/16%2==1)&&Ptr.CallI32(A("GetAclInformation"),acl,info,12,2)!=0&&Ptr.LoadI32(info)==1&&Ptr.CallI32(A("GetAce"),acl,0,aceCell)!=0){
+            const ace=Ptr.LoadPtr(aceCell);if(!Ptr.IsNull(ace)){
+                const flags=Ptr.LoadU8(Ptr.Add(ace,1));const length=Ptr.LoadU8(Ptr.Add(ace,2))+256*Ptr.LoadU8(Ptr.Add(ace,3));var expected:int64=0;if(directory){expected=3;}
+                if(Ptr.LoadU8(ace)==0&&length>=20&&length<=1024&&(flags==expected||(!protected&&flags==expected+16))&&Ptr.LoadI32(Ptr.Add(ace,4))==2032127){
+                    const trustee=Ptr.Add(ace,8);ok=Ptr.CallI32(A("IsValidSid"),trustee)!=0&&Ptr.CallI32(A("EqualSid"),trustee,user)!=0;
+                }
+            }
+        }
+        Ptr.Free(control);Ptr.Free(revision);Ptr.Free(info);Ptr.Free(aceCell);
+    }
+    if(!Ptr.IsNull(sd)){Ptr.CallPtr(K("LocalFree"),sd);}Ptr.Free(cells);return ok;
+}
+fn Held(path:string,user:ptr,directory:bool,protected:bool)->ptr{
+    const w=Wide("\\\\?\\"+path);if(Ptr.IsNull(w)){return Ptr.Null();}
+    var access:int64=131200;if(!directory){access+=2147483648;}
+    // Open the final component itself, no reparse following, no write/delete sharing.
+    const h=Ptr.CallPtr(K("CreateFileW"),w,access,1,0,3,35651584,0);Ptr.Free(w);
+    if(BadHandle(h)){return Ptr.Null();}
+    const info=Ptr.Alloc(56);var ok=false;
+    if(Ptr.CallI32(K("GetFileType"),h)==1&&Ptr.CallI32(K("GetFileInformationByHandle"),h,info)!=0){
+        const attr=Ptr.LoadI32(info);ok=attr>=0&&attr/1024%2==0&&((attr/16%2==1)==directory)&&(!directory||protected);
+        if(!directory){ok=ok&&Ptr.LoadI32(Ptr.Add(info,32))==0&&Ptr.LoadI32(Ptr.Add(info,36))==64&&Ptr.LoadI32(Ptr.Add(info,40))==1;}
+        if(ok){ok=CheckAcl(h,user,directory,protected);}
+    }
+    Ptr.Free(info);if(!ok){Ptr.CallI32(K("CloseHandle"),h);return Ptr.Null();}return h;
+}
+fn Close(h:ptr){if(!Ptr.IsNull(h)){Ptr.CallI32(K("CloseHandle"),h);}}
+// Return exactly the independently verified 64-byte token, read through the
+// same no-reparse, single-link file handle. Empty means refusal; never log it.
+pub fn ReadToken(root:string)->string{
+    if(os.platform()!="windows"){return "";}
+    const canonical=LocalPath(root);if(canonical==""){return "";}
+    const identity=TokenUser();if(Ptr.IsNull(identity)){return "";}const sid=Ptr.LoadPtr(identity);var result="";
+    if(!Ptr.IsNull(sid)&&Ptr.CallI32(A("IsValidSid"),sid)!=0){
+        const base=Held(canonical,sid,true,true);if(!Ptr.IsNull(base)){
+            const data=Held(canonical+"\\data",sid,true,true);const cache=Held(canonical+"\\cache",sid,true,true);const tmp=Held(canonical+"\\tmp",sid,true,true);
+            if(!Ptr.IsNull(data)&&!Ptr.IsNull(cache)&&!Ptr.IsNull(tmp)){
+                const token=Held(canonical+"\\token",sid,false,false);
+                if(!Ptr.IsNull(token)){
+                    const raw=Ptr.Alloc(68);const read=Ptr.Alloc(4);Ptr.StoreI32(Ptr.Add(raw,64),0);
+                    if(Ptr.CallI32(K("ReadFile"),token,raw,64,read,0)!=0&&Ptr.LoadI32(read)==64){
+                        var good=true;for i in 0..64{const c=Ptr.LoadU8(Ptr.Add(raw,i));if(!((c>=48&&c<=57)||(c>=97&&c<=102))){good=false;}}
+                        if(good){result=Ptr.ReadCstr(raw);}
+                    }
+                    Ptr.Free(raw);Ptr.Free(read);Close(token);
+                }
+            }
+            Close(data);Close(cache);Close(tmp);Close(base);
+        }
+    }
+    Ptr.Free(identity);return result;
+}

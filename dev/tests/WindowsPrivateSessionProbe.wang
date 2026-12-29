@@ -1,0 +1,9 @@
+// Actual native app-side private admission; emits status only, never token.
+import "../src/Dev.wang" as dev;
+import os;
+@Version("1")
+fn main(){
+    const args=os.args();AssertEq(args.Len(),2);const token=dev.ReadWindowsPrivateToken(args.Get(0));
+    if(args.Get(1)=="refuse"){AssertEq(token,"");}else{AssertEq(args.Get(1),"accept");AssertEq(token.Len(),64);AssertEq(Crypto.Sha256(token),"ffe054fe7ae0cb6dc65c3af9b61d5209f439851db43d0ba5997337df154668eb");}
+    Io.Println("windows-private-session-"+args.Get(1));
+}

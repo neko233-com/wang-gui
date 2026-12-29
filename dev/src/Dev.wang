@@ -1,7 +1,10 @@
 // Opt-in native Dev-only loopback protocol; no import from normal GUI package.
 // Caller owns the actual GUI event loop, rendering, session root and token file.
 import jsonwire;
+import "./WindowsPrivateSession.wang" as windowsprivate;
 @Version("1")
+// Independent no-mutation Windows private-session admission; empty refuses.
+pub fn ReadWindowsPrivateToken(root:string)->string{return windowsprivate.ReadToken(root);}
 pub class Control { Id:string; X:int64; Y:int64; Width:int64; Height:int64; }
 pub class Semantic { Id:string; Ordinal:int32; Role:string; Label:string; States:List<string>; CanActivate:bool; }
 pub class SemanticLink { ChildId:string; ChildOrdinal:int32; ParentId:string; ParentOrdinal:int32; }
