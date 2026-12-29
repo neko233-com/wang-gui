@@ -16,7 +16,12 @@ fn Publish(s:dev.Session,revision:int64){
     metadata.Push(new dev.Semantic{Id:"choice",Ordinal:1,Role:"tab",Label:"Other choice",States:otherStates,CanActivate:true});
     const disabledStates:List<string> = List.New();disabledStates.Push("disabled");
     metadata.Push(new dev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"Unavailable action",States:disabledStates,CanActivate:false});
-    Assert(s.PublishSemanticContext(200,120,controls,metadata,"count="+ToString(revision)));
+    const links:List<dev.SemanticLink> = List.New();
+    links.Push(new dev.SemanticLink{ChildId:"under",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
+    links.Push(new dev.SemanticLink{ChildId:"over",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
+    links.Push(new dev.SemanticLink{ChildId:"edit/汉",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
+    links.Push(new dev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
+    Assert(s.PublishTreeContext(200,120,controls,metadata,links,"count="+ToString(revision)));
     // Published metadata is an owned deep snapshot, not a live alias.
     choiceStates.Set(0,"disabled");
 }

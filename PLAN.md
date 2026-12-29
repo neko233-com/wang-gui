@@ -16,6 +16,8 @@ Track independent implementation, native evidence and platform boundaries. A scr
 
 - [x] Additive Dev-only semantic metadata (role, label, states, explicit activation capability, exact per-ID ordinal) and bounded 128-control query pages with exact frame/fingerprint on continuation; actual two independent packaged Mac native process external test passes role/ID query, immutable metadata, stale page, auth and disabled action. Pure metadata validation strict VM/native 1/1 each. Normal GUI/Release imports unchanged; application-level semantic adoption and supervisor query command separate.
 
+- [x] Optional Dev-only semantic parent links per exact ID/ordinal, linear iterative cycle validation and paged roots/direct-child `children` query. Strict VM/native 2/2 including 512-node chain, invalid links/duplicate parent/cycle; actual two native package external process test passes duplicate-parent ambiguity, exact children, parent role filter and stale pages. Paint order/action admission unchanged; no OS accessibility-tree claim.
+
 ## Remaining final gates
 
 - [x] External packaged Dev/Release supervisor: copied OpenSpine native Mac arm64 actual gate passed atomic candidate, failed rebuild retaining running old generation, fresh independent token/run on successful restart, stale generation refusal, GPU BMP capture, exact owned process cleanup, separate Release inspector/argument rejection. [Receipt and bounds](dev/README.md#candidate-safety-and-resource-limits). Windows DACL and process supervision remain unverified and fail closed.

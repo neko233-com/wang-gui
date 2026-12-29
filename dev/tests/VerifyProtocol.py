@@ -77,6 +77,19 @@ def main(binary):
             default=request(pa,"A",ta,"query",id="edit/汉")["controls"][0]
             assert default["role"]=="control" and default["label"]=="edit/汉" and default["actions"]==["activate"]
             assert request(pb,"B",ta,"query")=={"ok":False,"code":"unauthorized"}
+            roots=request(pa,"A",ta,"children",limit=1)
+            assert roots["total"]==2 and roots["nextOffset"]==1 and roots["controls"][0]["parent"] is None
+            roots2=request(pa,"A",ta,"children",offset=1,limit=1,**stamp)
+            assert roots2["controls"][0]["id"]=="choice" and roots2["controls"][0]["ordinal"]==1
+            assert request(pa,"A",ta,"children",id="choice")["code"]=="ambiguous-parent"
+            assert request(pa,"A",ta,"children",id="choice",ordinal=2)["code"]=="unknown-parent"
+            children=request(pa,"A",ta,"children",id="choice",ordinal=1)
+            assert [node["id"] for node in children["controls"]]==["edit/汉","disabled"] and children["total"]==2
+            assert all(node["parent"]=={"id":"choice","ordinal":1} for node in children["controls"])
+            assert request(pa,"A",ta,"children",id="under")["controls"][0]["id"]=="over"
+            assert request(pa,"A",ta,"children",id="choice",ordinal=1,role="button")["controls"][0]["id"]=="disabled"
+            assert request(pa,"A",ta,"children",ordinal=0)["code"]=="invalid-request"
+
 
             ambiguous = request(pa,"A",ta,"action",id="choice",**stamp)
             assert ambiguous["code"] == "ambiguous-control" and [c["ordinal"] for c in ambiguous["candidates"]] == [0,1]
@@ -94,6 +107,7 @@ def main(binary):
             assert action["ok"] and action["data"] == "choice:1:140:20"
             assert request(pa,"A",ta,"action",id="choice",ordinal=0,**stamp)["code"] == "stale-frame"
             assert request(pa,"A",ta,"query",role="tab",offset=1,limit=1,**stamp)["code"]=="stale-frame"
+            assert request(pa,"A",ta,"children",offset=1,limit=1,**stamp)["code"]=="stale-frame"
             after = request(pa,"A",ta,"inspect"); assert after["context"] == "count=1"
             assert request(pb,"B",tb,"inspect") == other
             second = request(pa,"A",ta,"action",id="edit/汉",frame=after["frame"],fingerprint=after["fingerprint"])
@@ -105,7 +119,7 @@ def main(binary):
                 frame = request(port,name,token,"inspect")
                 assert request(port,name,token,"close",frame=frame["frame"],fingerprint=frame["fingerprint"])["ok"]
                 assert proc.wait(timeout=4)==0, proc.stderr.read().decode()
-            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass")
+            print("dev-protocol-ok instances=2 split=pass auth=pass ambiguity=pass occlusion=pass stale=pass timeout=pass close=pass semantics=pass query=pass hierarchy=pass")
         finally:
             for proc in processes:
                 if proc.poll() is None:
