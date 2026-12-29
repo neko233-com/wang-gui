@@ -416,3 +416,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   backing/present provider pending. [WGCP/1](presentation/README.md).
 
 - [x] Independent optional `font-engine` actual Apple stock0 held custom-font wrapper (core39880b12): typed WFI/WFS/WFM, bounded immutable shaped-run/glyph cache, device phase/hint, actual U+25AD7 declared Sans fallback from Serif, missing both explicit, invalid candidate preserves old exact mask, VM/native2/2. Renderer custom atlas/frame switch, mixed Metal/other platform and complex context remain distinct. [Scope](font-engine/README.md).
+
+- [x] Actual shared portable WGCP/1 native validation candidate and own
+  AppKit/CoreGraphics CPU view consumed three exact stock0 Wang-emitted
+  96-byte manifests and five tiles. ASan/UBSan validation rejects
+  stale/foreign/duplicate/incomplete/nonopaque and failed allocation/copy/
+  publish without committing active state. Initial15360 and resized17600
+  RGBA pixels max0, dirty staged old unchanged, resize old cleared without
+  stretch, nonkey closed. No app GPU API, physical display or integrated
+  typed native provider claim. [Exact receipt](input/CpuWindowPresentation.md#actual-shared-wgcp-validation-and-wang-generated-view-frames).

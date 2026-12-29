@@ -98,3 +98,17 @@ strict3 modules/71 funcs/9 structs, only libSystem. Exact wire:
 Actual small owner/foreign/resize/full/zero-dirty/partial/stale/cancel/
 nonopaque/duplicates/malformed cap and exact committed cursor checks; no
 large image, actual native window not opened by this package.
+
+### Actual portable native consumer feasibility
+
+The isolated portable C WGCP validator and its own AppKit/CoreGraphics
+adapter now accept three actual stock0 Wang-emitted manifests and five
+tiles from `surface/examples/CpuWindowTiles.wang`. The candidate validated
+allocation/copy/publication callback failures, foreign/stale/duplicate/
+incomplete/nonopaque packets and resize/full/cancel under ASan/UBSan.
+Actual own nonkey CPU view readback initial15360 and resized17600 RGBA
+pixels exact, dirty candidate not visible until commit, old-size backing
+cleared without stretch. See [exact source/packet/readback receipt](
+../input/CpuWindowPresentation.md#actual-shared-wgcp-validation-and-wang-generated-view-frames).
+This is a maintainer-only isolated adapter proof, not yet a bundled typed
+Wang native window provider or physical display proof.

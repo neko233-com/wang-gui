@@ -138,3 +138,45 @@ final application; maintainer-only diagnostic not shipped runtime.
 [WGCP/1 shared CPU presentation manifest and cursor](../presentation/README.md)
 now provides exact stock0 pure app/native contract and reproducible 96-byte
 wire (VM/native4/4); actual bundled OS native ABI implementation is next.
+
+## Actual shared WGCP validation and Wang-generated view frames
+
+The same portable native validator candidate consumes WGCP/1 as emitted by
+`surface/examples/CpuWindowTiles.wang` under stock0. This isolated maintainer
+proof is not yet a compiler-bundled window provider. The pure fixture
+writes three 96-byte packets and five opaque RGBA tiles new-only. Native
+Wang executable SHA256
+`25c8bdaebd1a74b29fd3abe98b622205a5da053cdfe35c0d2b79a9d709c981b7`,
+strict6 modules/355 functions/54 structs, ownership0, libSystem only.
+
+| Manifest | Epoch / revision | Dirty tiles | Raw SHA256 |
+|---|---|---|---|
+| Initial.wgcp | 1 / 1 | 0,1 | `9bfc5c18123dbbc77f33657e9bf1165bc82b35b33e6e3370d866a5517098b9cb` |
+| Dirty.wgcp | 1 / 2 | 1 | `6ee1ad225fbe8def426d3b93657db0b21459ae03066c0b78733fb80e43f471bf` |
+| Resize.wgcp | 2 / 3 | 0,1 | `f7a2869867e8094f8e2637c05a6757565a71ca0c81fae888e753757ef2d15b56` |
+
+Owner77, exact initial160×96 and resize176×100. Five tile payload digests
+remain identical to the earlier pure Wang proof. The portable isolated C
+contract implementation (SHA256
+`238617ed95b96643a7769b727df085b11982bbc49a8c7948e4b39e2e51bb43c2`)
+validated the actual Wang packet under ASan/UBSan. Foreign/stale,
+duplicate, nonopaque, wrong length, incomplete/full/zero-dirty, cancel and
+resize checks passed. Failed allocation does not issue the revision,
+failed native copy does not mark written, and failed native publication
+does not change the active revision. The host still owns/checks the
+thread and keeps the prior active backing until successful commit.
+
+One isolated AppKit/CoreGraphics own CPU view then used that same
+portable validator and all three exact Wang manifests with their tiles.
+Native adapter SHA256
+`c1f2f3d2c63b15edae5233189f50a59d32c84ecc7665563280a628b3f9c946a1`,
+executable
+`138db32ddd45025a8eed5ee2fde9ebfc4f754147961576ac9d396dab5c7befd4`.
+Initial15360 and resized17600 RGBA pixels exact (maximum channel delta0);
+one dirty tile leaves old accepted view unchanged until commit, then
+matches all pixels. Actual resize clears old-size backing without
+stretch. Ten own draws; accessory nonkey window closed, no app GPU API
+imports, focus change or desktop capture. Readback is the own view
+memory bitmap, not a physical presentation or compositor claim. Windows
+legacy isolated DIB feasibility above remains separate; Windows use of
+shared validator and actual typed stock0 native provider are pending.
