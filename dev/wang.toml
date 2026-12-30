@@ -1,5 +1,5 @@
 [package]
 name = "wang-gui-dev"
-version = "0.7.0"
+version = "0.8.0"
 entry = "src/Dev.wang"
 description = "Opt-in bounded loopback agent inspector protocol, for Dev entrypoints only"
