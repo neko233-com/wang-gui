@@ -1,6 +1,6 @@
 // Original synthetic material probe. Real GPU framebuffer sampling; no CPU
 // blur. Captures only this scene and verifies one immutable copy per frame.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

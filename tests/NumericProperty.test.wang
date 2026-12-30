@@ -1,4 +1,4 @@
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 @Version("1")
 fn Ids(items:[string])->List<string>{const list:List<string> = List.New();for i in 0..items.Len(){list.Push(items[i]);}return list;}
 fn Values(items:[int64])->List<int64>{const list:List<int64> = List.New();for i in 0..items.Len(){list.Push(items[i]);}return list;}

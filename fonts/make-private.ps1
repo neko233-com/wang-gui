@@ -135,7 +135,7 @@ if ($Verify) {
     $build=[IO.Directory]::CreateDirectory("$PSScriptRoot/../build/private-$([guid]::NewGuid().ToString('N'))").FullName
     Push-Location -LiteralPath (Split-Path $PSScriptRoot)
     try {
-        & $Wang build-bin fonts/verify-private.wang --backend native --no-plugins -o $build
+        & $Wang build-bin fonts/VerifyPrivate.wang --backend native --no-plugins -o $build
         if ($LASTEXITCODE){throw 'Font probe build failed'}
         $probe=(Get-ChildItem -LiteralPath $build -Filter '*.exe' -File).FullName
         $result=& $probe

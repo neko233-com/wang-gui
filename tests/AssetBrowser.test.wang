@@ -1,6 +1,6 @@
-import "../src/gui.wang" as Gui;
-import "./headless.wang" as Headless;
-import "../src/viewport.wang" as Viewport;
+import "../src/Gui.wang" as Gui;
+import "./Headless.wang" as Headless;
+import "../src/Viewport.wang" as Viewport;
 @Version("1")
 const Atlas:string="f123456789abcdef0123456789abcdef";
 const Mesh:string="00000000000000000000000000000001";

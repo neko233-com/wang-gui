@@ -1,5 +1,5 @@
 // Real Metal GPU offscreen capture: no visible windows or physical input.
-import "../src/metal_host.wang" as MetalHost;
+import "../src/MetalHost.wang" as MetalHost;
 import "../dev/src/Dev.wang" as Dev;
 import OperatingSystem;
 import FileSystem;

@@ -1,0 +1,143 @@
+import "../src/TextFlow.wang" as TextFlow;
+@Version("1")
+
+fn sample()->TextFlow.Flow{
+    const f=TextFlow.create();
+    Assert(TextFlow.append(f,"A",4));
+    Assert(TextFlow.append(f,"文",8));
+    Assert(TextFlow.append(f,"é",4));
+    Assert(TextFlow.append(f,"👩‍💻",8));
+    Assert(TextFlow.append(f,"Z",4));
+    return f;
+}
+
+@Test
+fn unicode_clusters_survive_head_middle_tail_and_clip(){
+    const f=sample();
+    Assert(TextFlow.layout(f,16,0,"none","end",4));
+    AssertEq(TextFlow.line_text(f,0),"A文…");
+    Assert(f.truncated);
+    Assert(TextFlow.layout(f,16,0,"none","start",4));
+    AssertEq(TextFlow.line_text(f,0),"…👩‍💻Z");
+    Assert(TextFlow.layout(f,20,0,"none","middle",4));
+    AssertEq(TextFlow.line_text(f,0),"A文…Z");
+    AssertEq(f.lines.Get(0).width,20);
+    Assert(TextFlow.layout(f,16,0,"none","clip",4));
+    AssertEq(TextFlow.line_text(f,0),"A文é");
+    Assert(TextFlow.layout(f,28,0,"none","middle",4));
+    AssertEq(TextFlow.line_text(f,0),"A文é👩‍💻Z");
+    Assert(!f.truncated);
+}
+
+@Test
+fn hit_and_caret_follow_visible_source_boundaries(){
+    const f=sample();
+    Assert(TextFlow.layout(f,20,0,"none","middle",4));
+    AssertEq(TextFlow.hit(f,0,-1),0);
+    AssertEq(TextFlow.hit(f,0,2),1);
+    AssertEq(TextFlow.hit(f,0,7),1);
+    AssertEq(TextFlow.hit(f,0,13),2);
+    AssertEq(TextFlow.hit(f,0,14),4);
+    AssertEq(TextFlow.hit(f,0,100),5);
+    AssertEq(TextFlow.hit(f,1,0),-1);
+    Assert(!TextFlow.caret(f,3));AssertEq(f.row,-1);
+    Assert(TextFlow.caret(f,4));AssertEq(f.x,16);
+    Assert(TextFlow.caret(f,5));AssertEq(f.x,20);
+    Assert(TextFlow.layout(f,16,0,"none","clip",4));
+    AssertEq(TextFlow.hit(f,0,100),3);Assert(!TextFlow.caret(f,5));
+    Assert(TextFlow.layout(f,12,0,"cluster","end",4));
+    AssertEq(f.count,3);
+    Assert(TextFlow.caret(f,2));AssertEq(f.row,1);AssertEq(f.x,0);
+    Assert(TextFlow.caret(f,3));AssertEq(f.row,1);AssertEq(f.x,4);
+}
+
+@Test
+fn custom_word_breaks_and_line_clamping(){
+    const f=TextFlow.create();
+    Assert(TextFlow.append(f,"A",3));Assert(TextFlow.append(f," ",2));
+    Assert(TextFlow.append(f,"B",3));Assert(TextFlow.append(f,"C",3));
+    Assert(TextFlow.append_cluster(f,"D",3,true));
+    Assert(TextFlow.append(f,"E",3));Assert(TextFlow.append(f,"F",3));
+    Assert(TextFlow.layout(f,9,0,"word","end",2));
+    AssertEq(f.count,3);AssertEq(TextFlow.line_text(f,0),"A ");
+    AssertEq(TextFlow.line_text(f,1),"BCD");AssertEq(TextFlow.line_text(f,2),"EF");
+    Assert(TextFlow.layout(f,9,2,"word","end",2));
+    AssertEq(f.count,2);AssertEq(TextFlow.line_text(f,1),"BC…");Assert(f.truncated);
+    Assert(TextFlow.layout(f,9,0,"cluster","clip",2));
+    AssertEq(TextFlow.line_text(f,0),"A B");
+    Assert(TextFlow.layout(f,12,0,"word","end",2));
+    AssertEq(TextFlow.line_text(f,1),"BCD");
+}
+
+@Test
+fn empty_paragraphs_and_trailing_newline_preserve_positions(){
+    const f=TextFlow.create();
+    Assert(TextFlow.layout(f,0,0,"none","clip",1));AssertEq(f.count,1);
+    AssertEq(TextFlow.hit(f,0,0),0);
+    Assert(TextFlow.append(f,"\r\n",9));Assert(TextFlow.append(f,"a",2));
+    Assert(TextFlow.append(f,"\n",0));Assert(TextFlow.append(f,"\r",0));
+    Assert(TextFlow.layout(f,8,0,"none","end",2));AssertEq(f.count,4);
+    AssertEq(TextFlow.line_text(f,1),"a");
+    Assert(TextFlow.caret(f,0));AssertEq(f.row,0);
+    Assert(TextFlow.caret(f,1));AssertEq(f.row,1);
+    Assert(TextFlow.caret(f,2));AssertEq(f.x,2);
+    Assert(TextFlow.caret(f,4));AssertEq(f.row,3);
+    Assert(TextFlow.layout(f,8,2,"word","middle",2));
+    AssertEq(TextFlow.line_text(f,1),"a…");AssertEq(TextFlow.hit(f,1,4),4);
+    Assert(!TextFlow.caret(f,3));
+}
+
+@Test
+fn narrow_cells_make_progress_and_reuse_storage(){
+    const f=sample();
+    Assert(TextFlow.layout(f,0,0,"word","end",1));
+    AssertEq(f.count,5);AssertEq(TextFlow.line_text(f,4),"");Assert(f.truncated);
+    Assert(TextFlow.layout(f,5,0,"none","end",8));AssertEq(TextFlow.line_text(f,0),"A");
+    Assert(TextFlow.layout(f,4,0,"none","middle",4));AssertEq(TextFlow.line_text(f,0),"…");
+    Assert(!TextFlow.layout(f,-1,0,"none","clip",0));
+    Assert(!TextFlow.layout(f,1,-1,"none","clip",0));
+    Assert(!TextFlow.layout(f,1,0,"unknown","clip",0));
+    Assert(!TextFlow.layout(f,1,0,"word","unknown",0));
+    Assert(!TextFlow.append(f,"x\ny",4));Assert(!TextFlow.append(f,"",-1));
+    AssertEq(TextFlow.line_text(f,0),"…");
+    TextFlow.clear(f);AssertEq(f.count,0);AssertEq(f.length,0);
+    Assert(TextFlow.append(f,"x",1));Assert(TextFlow.layout(f,1,0,"none","end",1));
+    AssertEq(TextFlow.line_text(f,0),"x");AssertEq(f.lines.Len(),5);
+    AssertEq(f.clusters.Len(),5);
+}
+
+@Test
+fn reused_lines_reflect_new_wrap_and_hidden_paragraphs(){
+    const f=TextFlow.create();
+    Assert(TextFlow.append(f,"A",4));Assert(TextFlow.append(f,"B",4));
+    Assert(TextFlow.append(f,"\n",0));Assert(TextFlow.append(f,"C",4));
+    Assert(TextFlow.layout(f,8,0,"cluster","clip",2));
+    const first=f.lines.Get(0);
+    const second=f.lines.Get(1);
+    AssertEq(TextFlow.line_text(f,0),"AB");AssertEq(TextFlow.line_text(f,1),"C");
+    Assert(TextFlow.layout(f,6,1,"cluster","end",2));
+    Assert(first.marked);AssertEq(first.last,f.length);
+    AssertEq(first.width,6);AssertEq(TextFlow.line_text(f,0),"A…");
+    Assert(TextFlow.layout(f,4,0,"cluster","clip",2));
+    Assert(!first.marked);AssertEq(first.width,4);
+    AssertEq(second.first,1);AssertEq(TextFlow.line_text(f,1),"B");
+    AssertEq(second.display,"B");AssertEq(TextFlow.line_text(f,2),"C");
+}
+
+@Test
+fn cached_layout_invalidates_on_append_resize_marker_and_clear(){
+    const f=sample();
+    Assert(TextFlow.layout(f,28,1,"none","end",4));
+    AssertEq(TextFlow.line_text(f,0),"A文é👩‍💻Z");
+    const line=f.lines.Get(0);
+    Assert(line.cached);
+    Assert(TextFlow.layout(f,28,1,"none","end",4));Assert(line.cached);
+    Assert(TextFlow.append(f,"!",4));AssertEq(TextFlow.line_text(f,0),"");
+    Assert(TextFlow.layout(f,28,1,"none","end",4));Assert(!line.cached);
+    AssertEq(TextFlow.line_text(f,0),"A文é👩‍💻…");
+    Assert(TextFlow.layout(f,28,1,"none","end",5));
+    AssertEq(TextFlow.line_text(f,0),"A文é…");
+    Assert(TextFlow.layout(f,8,1,"none","end",5));
+    AssertEq(TextFlow.line_text(f,0),"…");
+    TextFlow.clear(f);Assert(!line.cached);AssertEq(line.display,"");
+}

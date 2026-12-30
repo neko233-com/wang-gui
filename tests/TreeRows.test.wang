@@ -1,5 +1,5 @@
-import "../src/gui.wang" as Gui;
-import "headless.wang" as Headless;
+import "../src/Gui.wang" as Gui;
+import "Headless.wang" as Headless;
 @Version("1")
 
 @Test

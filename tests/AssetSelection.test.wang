@@ -1,5 +1,5 @@
 import "../src/AssetSelection.wang" as AssetSelection;
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 @Version("1")
 class State { Selected:Gui.SelectionControl; }
 @Test

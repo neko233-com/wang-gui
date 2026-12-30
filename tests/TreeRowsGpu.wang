@@ -1,6 +1,6 @@
 // Small synthetic tree. Actual GPU readback checks visible-row rendering,
 // stable hit IDs, selection background, indentation and clipping.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

@@ -1,0 +1,141 @@
+import OperatingSystem;
+import "../src/MetalHost.wang" as MetalHost;
+@Version("1")
+
+fn Transform(matrix:ptr,z:float64) {
+    var i:int64=0;
+    while (i<16) {
+        Ptr.StoreF64(Ptr.Add(matrix,i*8),0.0);
+        i+=1;
+    }
+    Ptr.StoreF64(matrix,1.0);
+    Ptr.StoreF64(Ptr.Add(matrix,40),1.0);
+    Ptr.StoreF64(Ptr.Add(matrix,80),1.0);
+    Ptr.StoreF64(Ptr.Add(matrix,112),z);
+    Ptr.StoreF64(Ptr.Add(matrix,120),1.0);
+}
+
+@Test
+fn metal_scene_rejects_invalid_resources() {
+    const host=MetalHost.new_offscreen(0,0);
+    Assert(MetalHost.start_trace(host,"/tmp/probe.gputrace")!="");
+    Assert(!MetalHost.stop_trace(host));
+    const scene=MetalHost.new_scene(host,64,64);
+    const mesh=MetalHost.upload_mesh(host,Ptr.Null(),3,Ptr.Null(),3,2);
+    Assert(!MetalHost.scene_valid(scene));
+    Assert(!MetalHost.mesh_valid(mesh));
+    Assert(!MetalHost.begin_scene(scene,0));
+    AssertEq(MetalHost.scene_rgb(scene,0,0),-1);
+    MetalHost.close_scene(scene);
+    MetalHost.close_mesh(mesh);
+    MetalHost.close(host);
+}
+
+@Test
+fn metal_scene_depth_and_compositing() {
+    if (OperatingSystem.platform()!="macos") { return; }
+    const host=MetalHost.new_offscreen(96,64);
+    Assert(MetalHost.valid(host));
+    Assert(MetalHost.start_trace(host,"relative.gputrace")!="");
+    Assert(!MetalHost.stop_trace(host));
+    const scene=MetalHost.new_scene(host,64,64);
+    Assert(MetalHost.scene_valid(scene));
+    Assert(!MetalHost.draw_scene(host,scene,16,0,64,64));
+    const positions=Ptr.Alloc(36);
+    Ptr.StoreI32(positions,-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,8),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,12),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,16),-1090519040);
+    Ptr.StoreI32(Ptr.Add(positions,20),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,24),0);
+    Ptr.StoreI32(Ptr.Add(positions,28),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(positions,32),0x3f000000);
+    const indices=Ptr.Alloc(12);
+    Ptr.StoreI32(indices,0);
+    Ptr.StoreI32(Ptr.Add(indices,4),1);
+    Ptr.StoreI32(Ptr.Add(indices,8),3);
+    const invalid=MetalHost.upload_mesh(host,positions,3,indices,3,4);
+    Assert(!MetalHost.mesh_valid(invalid));
+    Ptr.StoreI32(Ptr.Add(indices,8),2);
+    const mesh=MetalHost.upload_mesh(host,positions,3,indices,3,4);
+    Assert(MetalHost.mesh_valid(mesh));
+    Ptr.Free(indices);
+    Ptr.Free(positions);
+
+    const matrix=Ptr.Alloc(128);
+    Assert(MetalHost.begin_scene(scene,0x102030));
+    Assert(!MetalHost.begin_scene(scene,0));
+    Transform(matrix,-0.25);
+    Assert(MetalHost.scene_mesh(scene,mesh,matrix,0xFF2000));
+    Transform(matrix,0.25);
+    Assert(MetalHost.scene_mesh(scene,mesh,matrix,0x0020FF));
+    Assert(MetalHost.end_scene(scene));
+    AssertEq(MetalHost.scene_rgb(scene,32,32),0xFF2000);
+    AssertEq(MetalHost.scene_rgb(scene,3,3),0x102030);
+    AssertEq(MetalHost.scene_rgb(scene,64,32),-1);
+
+    MetalHost.begin(host,0x101010);
+    MetalHost.clip(host,10,10,5,0);
+    Assert(!MetalHost.draw_scene(host,scene,16,0,64,64));
+    MetalHost.clip(host,0,0,0,0);
+    Assert(MetalHost.draw_scene(host,scene,16,0,64,64));
+    MetalHost.close_scene(scene);
+    MetalHost.quad(host,0,0,5,5,0x00FF00);
+    MetalHost.end(host);
+    const pixels=MetalHost.read_bgra(host);
+    const center=Ptr.Add(pixels,(32*96+48)*4);
+    AssertEq(Ptr.LoadU8(Ptr.Add(center,2)) as int64,255);
+    AssertEq(Ptr.LoadU8(center) as int64,0);
+    AssertEq(Ptr.LoadU8(Ptr.Add(pixels,1)) as int64,255);
+    MetalHost.free_pixels(pixels);
+    Ptr.Free(matrix);
+    MetalHost.close_mesh(mesh);
+    MetalHost.close_mesh(invalid);
+    MetalHost.close(host);
+}
+
+@Test
+fn metal_scene_stream_and_selection_region() {
+    if(OperatingSystem.platform()!="macos"){return;}
+    const host=MetalHost.new_offscreen(64,64);
+    Assert(MetalHost.valid(host));
+    const scene=MetalHost.new_scene(host,64,64);
+    Assert(MetalHost.scene_valid(scene));
+    const points=Ptr.Alloc(48);
+    Ptr.StoreI32(points,-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,8),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,16),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,20),-1090519040);
+    Ptr.StoreI32(Ptr.Add(points,24),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,32),0);
+    Ptr.StoreI32(Ptr.Add(points,36),0x3f000000);
+    Ptr.StoreI32(Ptr.Add(points,40),0x3f000000);
+    const indices=Ptr.Alloc(8);
+    Ptr.StoreI32(indices,0x00010000);
+    Ptr.StoreI32(Ptr.Add(indices,4),2);
+    const m=Ptr.Alloc(128);
+    const pixels=Ptr.Alloc(16);
+    Transform(m,0.0);
+
+    Assert(MetalHost.begin_overlay_scene(scene));
+    Assert(MetalHost.scene_viewport(scene,16,0,32,64));
+    Assert(MetalHost.scene_scissor(scene,24,24,16,16));
+    Assert(!MetalHost.scene_draw_stream(scene,m,0x1080ff,points,3,16,indices,3,1));
+    Assert(MetalHost.scene_draw_stream(scene,m,0x1080ff,points,3,16,indices,3,2));
+    Assert(MetalHost.end_scene(scene));
+    Assert(MetalHost.scene_read(scene,32,32,2,2,pixels));
+    AssertEq(Ptr.LoadI32(pixels)+4294967296,0xff1080ff);
+    Assert(MetalHost.scene_read(scene,20,32,1,1,pixels));
+    AssertEq(Ptr.LoadI32(pixels),0);
+    Assert(!MetalHost.scene_read(scene,63,63,2,2,pixels));
+
+    Assert(MetalHost.begin_scene(scene,0x010203));
+    Assert(MetalHost.scene_draw_stream(scene,m,0x880020,points,3,16,Ptr.Null(),3,0));
+    Assert(MetalHost.end_scene(scene));
+    AssertEq(MetalHost.scene_rgb(scene,32,32),0x880020);
+    Ptr.Free(points);Ptr.Free(indices);Ptr.Free(m);Ptr.Free(pixels);
+    MetalHost.close_scene(scene);
+    MetalHost.close(host);
+}

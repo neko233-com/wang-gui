@@ -35,8 +35,8 @@ C358A69DE3DF5F423A8946A7B03E3126FB6BA116F1130A463455B4E39E1F0742  NotoSerifSC-Re
 ```powershell
 Get-FileHash fonts/*.ttf,fonts/OFL-*.txt -Algorithm SHA256
 $w = & ./scripts/resolve-wang.ps1
-& $w test fonts/verify.test.wang -j 1
-& $w test fonts/verify.test.wang --native -j 1
+& $w test fonts/Verify.test.wang -j 1
+& $w test fonts/Verify.test.wang --native -j 1
 ```
 
 2026-12-12，Windows x64，解释器和 native 各 1/1 通过。Wang 探针调用 GDI `AddFontResourceExW(FR_PRIVATE)` 仅注册到当前进程；两款均返回 2。以 `GetTextFaceW` 核对实际家族、`GetFontData` 检查字体表、`GetGlyphIndicesW` 标记缺字；各自覆盖 95 个可打印 ASCII 与 6763 个 GB 2312 汉字，缺失均为 0。关闭 DC 并撤销私有注册，不写系统字体目录。

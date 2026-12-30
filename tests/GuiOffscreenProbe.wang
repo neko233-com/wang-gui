@@ -1,5 +1,5 @@
 // Real high-level GUI: native GPU offscreen only, no HWND/NSWindow or OS input.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import OperatingSystem;
 import FileSystem;
 @Version("1")

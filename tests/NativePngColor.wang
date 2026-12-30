@@ -1,5 +1,5 @@
 // Synthetic asymmetric RGBA swatches exercise rigid and triangle native texture paths.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import Png;
 import FileSystem;
 import OperatingSystem;

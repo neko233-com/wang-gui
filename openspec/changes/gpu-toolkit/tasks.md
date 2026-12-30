@@ -6,7 +6,7 @@
 
 - [x] 1.3 Exercise the Wang-only source and OS binding policy in interpreter and native tests, including negative examples.
 - [x] 1.4 Replace escaping GUI references with checked indices or owner operations. Exercise dock, retained, tracks, viewport, text_flow and package in VM and native.
-- [x] 1.5 Resolve read-only borrow writes in the standalone library. Wang 1.0.10 passed `wang check src/gui.wang --ownership` for v0.7.0.
+- [x] 1.5 Resolve read-only borrow writes in the standalone library. Wang 1.0.10 passed `wang check src/Gui.wang --ownership` for v0.7.0.
 
 - [x] 1.6 Add bounded compact raster labels, exact clipped button hits and asset-free vector editor icons; verify Mac VM/native and actual Metal/CGL readback. Windows/Linux and full release acceptance remain separate.
 

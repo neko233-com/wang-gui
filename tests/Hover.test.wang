@@ -1,0 +1,66 @@
+import "../src/Gui.wang" as Gui;
+import "Headless.wang" as Headless;
+@Version("1")
+
+@Test
+fn passive_hover_is_per_view_and_preserves_existing_input(){
+    const popup=Headless.view();
+    const other=Headless.view();
+    Gui.hover_samples(popup,true);
+    Assert(popup.sample_hover && !other.sample_hover);
+    AssertEq(popup.key,513);AssertEq(popup.target,"save");
+    Assert(!popup.dirty);AssertEq(popup.hits.Len(),0);AssertEq(popup.zones.Len(),0);
+    AssertEq(popup.host.x,12);AssertEq(popup.host.y,20);
+    Gui.hover_samples(popup,false);
+    Assert(!popup.sample_hover && !other.sample_hover);
+    AssertEq(popup.key,513);AssertEq(popup.target,"save");
+}
+
+@Test
+fn passive_hover_does_not_override_drag_or_resize(){
+    const v=Headless.view();
+    Gui.hit(v,"resize",10,14,4,200);
+    Gui.resize_zone(v,10,14,4,200,false);
+    Gui.drag_samples(v,true);
+    Gui.hover_samples(v,true);
+    Assert(v.host.drag_samples && v.sample_hover);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,20),1);
+    Gui.hover_samples(v,false);
+    Assert(v.host.drag_samples && !v.sample_hover);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,20),1);
+}
+
+@Test
+fn origins_are_absolute_per_view_and_leave_client_input_alone(){
+    const v=Headless.view();
+    const other=Headless.view();
+    Gui.origin(v,412,80);
+    Gui.hit(v,"row",6,12,140,28);
+    Gui.origin(v,-10,20);
+    Gui.hit(v,"scrolled",3,5,60,18);
+    Gui.origin(v,0,0);
+    Gui.hit(v,"global",1,2,3,4);
+    const a=v.hits.Get(0);const b=v.hits.Get(1);
+    Assert(a.x==418 && a.y==92 && a.w==140 && a.h==28);
+    Assert(b.x== -7 && b.y==25 && b.w==60 && b.h==18);
+    Assert(v.hits.Get(2).x==1 && v.hits.Get(2).y==2);
+    Assert(v.host.x==12 && v.host.y==20 && v.key==513 && v.target=="save");
+    Assert(other.origin_x==0 && other.origin_y==0 && other.hits.Len()==0);
+}
+
+@Test
+fn translated_separator_keeps_absolute_depth_and_bounds(){
+    const v=Headless.view();
+    Gui.origin(v,200,30);
+    Gui.hit(v,"split",12,3,4,100);
+    Gui.resize_zone(v,12,3,4,100,false);
+    Gui.origin(v,208,22);
+    Gui.hit(v,"overlay",0,20,12,8);
+    Gui.origin(v,0,0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,3),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,212,33),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,213,42),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,215,50),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,216,50),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,212,133),0);
+}

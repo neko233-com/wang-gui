@@ -1,6 +1,6 @@
 // Actual no-window GPU and Dev agent lookup for a tiny caller-owned atlas.
 // The external harness moves only the synthetic file; the browser never writes.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;

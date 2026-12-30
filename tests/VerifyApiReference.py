@@ -61,7 +61,7 @@ def main():
         raw = (ROOT / row["source"]).read_bytes()[row["start"]:row["end"]].decode()
         signature = row["signature"].removeprefix("pub ")
         assert raw.startswith(signature)
-        assert row["source"] in ("src/gui.wang", "dev/src/Dev.wang")
+        assert row["source"] in ("src/Gui.wang", "dev/src/Dev.wang")
         if row["documentation"] == "curated-family":
             assert all(row["behavior"][locale] for locale in api.LOCALES)
         else:

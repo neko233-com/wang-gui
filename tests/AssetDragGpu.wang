@@ -1,6 +1,6 @@
 // Synthetic normalized Event router inputs and real offscreen GUI/Dev output.
 // No OS pointer injection, user files or implicit asset move.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;

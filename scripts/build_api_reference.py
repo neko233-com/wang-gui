@@ -13,7 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "build" / "api-reference"
 META = ROOT / "docs" / "api-families.json"
-PACKAGES = (("wang-gui", ".", "src/gui.wang"), ("wang-gui-dev", "dev", "dev/src/Dev.wang"))
+PACKAGES = (("wang-gui", ".", "src/Gui.wang"), ("wang-gui-dev", "dev", "dev/src/Dev.wang"))
 LOCALES = ("en", "zh-CN")
 MAX_JSON = 4 * 1024 * 1024
 

@@ -2,7 +2,7 @@
 
 ## 1. Ordered projective regions
 
-- [x] 1.1 Add the public origin-aware API and Windows stream; check src/gui.wang with the adjacent release CLI.
+- [x] 1.1 Add the public origin-aware API and Windows stream; check src/Gui.wang with the adjacent release CLI.
 - [x] 1.2 Add a standalone Wang GPU probe for the contract and all rejection paths; document the API, limits and exact reproduction commands in README.
 - [x] 1.3 Run the native probe on a 1920×1080 or larger backbuffer and record renderer, sample groups and observed results.
 

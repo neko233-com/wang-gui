@@ -1,6 +1,6 @@
 // Actual no-window native command palette with external Dev queries/actions.
 // Application records only an in-memory command ID after a valid receipt.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;

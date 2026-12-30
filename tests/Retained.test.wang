@@ -1,0 +1,128 @@
+import "../src/Retained.wang" as Retained;
+@Version("1")
+
+fn update(c:Retained.Cache,id:int64,text:string)->int64{
+    var work:int64=0;
+    if(Retained.needs_layout(c,id)){
+        Assert(Retained.arrange(c,id,5,4,120,24));
+        work+=10;
+    }
+    if(Retained.needs_paint(c,id)){
+        Assert(Retained.record(c,id));
+        Assert(Retained.box(c,id,0,0,120,24,8));
+        Assert(Retained.label(c,id,2,3,116,text,9,8));
+        Assert(Retained.commit(c,id));
+        work+=1;
+    }
+    return work;
+}
+
+@Test
+fn stable_keys_skip_layout_paint_and_idle_frames(){
+    const c=Retained.create();
+    const root=Retained.add(c,0);
+    Assert(Retained.configure(c,root,1,1,120,24));
+    Assert(Retained.begin(c,1));
+    AssertEq(update(c,root,"A"),11);
+    Assert(!Retained.finish(c));
+    Assert(Retained.configure(c,root,1,1,120,24));
+    Assert(!Retained.begin(c,2));
+    Assert(Retained.request(c));
+    Assert(Retained.begin(c,3));
+    AssertEq(update(c,root,"B"),0);
+    AssertEq(c.nodes.Get(Retained.index(c,root)).x,5);
+    AssertEq(c.nodes.Get(Retained.index(c,root)).count,2);
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,root)).commands.Get(0).kind,"box");
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,root)).commands.Get(1).text,"A");
+    Assert(!Retained.finish(c));
+    Assert(Retained.configure(c,root,1,2,120,24));
+    Assert(Retained.begin(c,4));AssertEq(update(c,root,"B"),1);
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,root)).commands.Get(1).text,"B");
+    Assert(!Retained.finish(c));
+    Assert(Retained.configure(c,root,1,2,119,24));
+    Assert(Retained.begin(c,5));AssertEq(update(c,root,"C"),11);
+    Assert(!Retained.finish(c));
+    Assert(Retained.configure(c,root,2,2,119,24));
+    Assert(Retained.begin(c,6));AssertEq(update(c,root,"D"),11);
+    Assert(!Retained.finish(c));
+}
+
+@Test
+fn invalidation_reaches_ancestors_but_skips_clean_siblings(){
+    const c=Retained.create();
+    const root=Retained.add(c,0);const side=Retained.add(c,root);
+    const pane=Retained.add(c,root);const leaf=Retained.add(c,pane);
+    AssertEq(c.dirty,4);
+    Assert(Retained.begin(c,1));
+    update(c,leaf,"first");update(c,pane,"pane");update(c,side,"side");update(c,root,"root");
+    Assert(!Retained.finish(c));
+    Assert(Retained.invalidate(c,leaf,false));Assert(Retained.invalidate(c,leaf,false));
+    AssertEq(c.dirty,3);
+    Assert(Retained.begin(c,2));
+    AssertEq(update(c,side,"ignored"),0);
+    AssertEq(update(c,leaf,"next"),1);AssertEq(update(c,pane,"pane"),1);
+    AssertEq(update(c,root,"root"),1);Assert(!Retained.finish(c));
+    Assert(Retained.invalidate(c,leaf,true));
+    Assert(Retained.needs_layout(c,leaf));Assert(Retained.needs_layout(c,pane));
+    Assert(Retained.needs_layout(c,root));Assert(!Retained.needs_layout(c,side));
+    Assert(Retained.begin(c,3));
+    Assert(!Retained.record(c,leaf));
+    AssertEq(update(c,leaf,"last"),11);AssertEq(update(c,pane,"pane"),11);
+    AssertEq(update(c,root,"root"),11);
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,side)).commands.Get(1).text,"side");
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,leaf)).commands.Get(1).text,"last");
+    Assert(!Retained.finish(c));
+}
+
+@Test
+fn interrupted_recordings_retry_without_publishing_partial_commands(){
+    const c=Retained.create();const root=Retained.add(c,0);
+    Assert(Retained.begin(c,1));update(c,root,"old");Assert(!Retained.finish(c));
+    Retained.invalidate(c,root,false);
+    Assert(Retained.begin(c,2));
+    Assert(Retained.record(c,root));
+    Assert(Retained.label(c,root,0,0,50,"partial",1,2));
+    Assert(!Retained.box(c,root,0,0,-1,20,0));
+    Assert(!Retained.commit(c,root));
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,root)).commands.Get(1).text,"old");
+    Assert(Retained.finish(c));
+    Assert(Retained.begin(c,3));Assert(Retained.record(c,root));
+    Assert(Retained.invalidate(c,root,false));
+    Assert(!Retained.commit(c,root));Assert(Retained.finish(c));
+    Assert(Retained.begin(c,4));Assert(Retained.record(c,root));Assert(!Retained.record(c,root));
+    Assert(Retained.commit(c,root));AssertEq(c.nodes.Get(Retained.index(c,root)).count,0);
+    Assert(!Retained.finish(c));
+}
+
+@Test
+fn independent_clocks_coalesce_preserve_and_reject_reentry(){
+    const a=Retained.create();const b=Retained.create();
+    Assert(Retained.schedule(a,30));Assert(Retained.schedule(a,20));Assert(!Retained.schedule(a,22));
+    Assert(!Retained.begin(a,10));Assert(!Retained.begin(b,30));
+    Assert(Retained.request(a));Assert(!Retained.request(a));
+    Assert(Retained.begin(a,11));Assert(!Retained.begin(a,12));AssertEq(a.deadline,20);
+    Assert(Retained.request(a));Assert(Retained.finish(a));
+    Assert(!Retained.begin(a,9));Assert(Retained.begin(a,13));Assert(!Retained.finish(a));
+    Assert(!Retained.begin(a,19));Assert(Retained.begin(a,20));AssertEq(a.deadline,-1);
+    Assert(!Retained.finish(a));Assert(!Retained.begin(a,20));
+}
+
+@Test
+fn rebuilding_rejects_stale_handles_and_reuses_command_storage(){
+    const c=Retained.create();const id=Retained.add(c,0);
+    Assert(Retained.begin(c,0));update(c,id,"hello");Assert(!Retained.finish(c));
+    Retained.invalidate(c,id,false);Assert(Retained.begin(c,1));update(c,id,"there");Assert(!Retained.finish(c));
+    Retained.clear(c);
+    Assert(!Retained.valid(c,id));Assert(!Retained.needs_paint(c,id));Assert(!Retained.needs_layout(c,id));
+    Assert(!Retained.invalidate(c,id,true));AssertEq(Retained.add(c,id),0);
+    const fresh=Retained.add(c,0);
+    Assert(fresh!=id);AssertEq(c.nodes.Len(),1);AssertEq(c.buffers.Len(),2);
+    AssertEq(c.buffers.Get(c.scratch).commands.Len(),2);
+    AssertEq(Retained.index(c,id),-1);AssertEq(Retained.buffer_index(c,id),-1);
+    Assert(Retained.buffer_index(c,fresh)!=c.scratch);
+    AssertEq(c.buffers.Get(Retained.buffer_index(c,fresh)).commands.Get(1).text,"");
+    Assert(!Retained.configure(c,fresh,1,1,-10,2));
+    Assert(Retained.begin(c,2));Assert(!Retained.arrange(c,fresh,1,1,1,-1));
+    AssertEq(update(c,fresh,"again"),11);
+    Assert(!Retained.finish(c));AssertEq(c.buffers.Get(Retained.buffer_index(c,fresh)).commands.Get(1).text,"again");
+}

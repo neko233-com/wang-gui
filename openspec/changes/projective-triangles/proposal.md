@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-Only wang-gui: src/gui.wang, src/windows.wang, tests/, README.md and this change. No new dependency, runtime, foreign glue or software renderer. Consumer-side projection, triangulation and asset validation remain external.
+Only wang-gui: src/Gui.wang, src/Windows.wang, tests/, README.md and this change. No new dependency, runtime, foreign glue or software renderer. Consumer-side projection, triangulation and asset validation remain external.

@@ -1,0 +1,1801 @@
+import OperatingSystem;
+fn d_k(name:string)->ptr{return Ptr.Resolve("kernel32.dll",name);}
+
+fn d_u(name:string)->ptr{return Ptr.Resolve("user32.dll",name);}
+
+fn d_g(name:string)->ptr{return Ptr.Resolve("gdi32.dll",name);}
+
+fn d_vt(obj:ptr,idx:int64)->ptr{
+    const vt=Ptr.LoadPtr(obj);
+    return Ptr.LoadPtr(Ptr.Add(vt,idx*8));
+}
+
+fn d_rel(obj:ptr){
+    if(!Ptr.IsNull(obj)){Ptr.CallI32(d_vt(obj,2),obj);}
+}
+
+fn d_retain(obj:ptr){
+    if(!Ptr.IsNull(obj)){Ptr.CallI32(d_vt(obj,1),obj);}
+}
+
+fn d_wide(s:string)->ptr{
+    const c=Ptr.ToCstr(s);
+    const size=Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,0,0);
+    const buf=Ptr.Alloc(size*2+8);
+    Ptr.CallI32(d_k("MultiByteToWideChar"),65001,0,c,-1,buf,size);
+    Ptr.Free(c);
+    return buf;
+}
+
+fn d_f32(tmp:ptr,value:float64)->int64{
+    Ptr.StoreF64(tmp,value);
+    var sign:int64=0;
+    if(Ptr.LoadI64(tmp)<0){sign=2147483648;}
+    const m=Math.Abs(value);
+    Ptr.StoreF64(tmp,m);
+    const bits=Ptr.LoadI64(tmp);
+    const exponent=bits/4503599627370496;
+    if(exponent<897){
+        const bias=926*4503599627370496;
+        Ptr.StoreI64(tmp,bias);
+        Ptr.StoreF64(tmp,m+Ptr.LoadF64(tmp));
+        return sign+Ptr.LoadI64(tmp)-bias;
+    }
+    const mantissa=bits%4503599627370496;
+    const rounded=(mantissa+268435455+mantissa/536870912%2)/536870912;
+    return sign+(exponent-896)*8388608+rounded;
+}
+
+fn d_putf(buf:ptr,off:int64,v:float64,tmp:ptr){
+    Ptr.StoreI32(Ptr.Add(buf,off),d_f32(tmp,v));
+}
+
+fn d_hexb(c:int64)->int64{
+    if(c>=48 && c<=57){return c-48;}
+    if(c>=97 && c<=102){return c-87;}
+    return 0;
+}
+
+fn d_iid(h:string)->ptr{
+    const buf=Ptr.Alloc(16);
+    const bs=h.AsBytes();
+    var w:int64=0;
+    while(w<4){
+        const i=(w*8) as int32;
+        const b0=d_hexb(bs.Get(i) as int64)*16+d_hexb(bs.Get(i+1) as int64);
+        const b1=d_hexb(bs.Get(i+2) as int64)*16+d_hexb(bs.Get(i+3) as int64);
+        const b2=d_hexb(bs.Get(i+4) as int64)*16+d_hexb(bs.Get(i+5) as int64);
+        const b3=d_hexb(bs.Get(i+6) as int64)*16+d_hexb(bs.Get(i+7) as int64);
+        Ptr.StoreI32(Ptr.Add(buf,w*4),b0+b1*256+b2*65536+b3*16777216);
+        w+=1;
+    }
+    return buf;
+}
+
+
+fn d_utf8_char(u:int64)->string{
+    const buf=Ptr.Alloc(8);
+    Ptr.StoreI32(buf,0);Ptr.StoreI32(Ptr.Add(buf,4),0);
+    var v:int32=u as int32;
+    if(u<128){v=u as int32;}
+    else if(u<2048){v=((u/64+192) + (u%64)*256) as int32;}
+    else{v=((u/4096+224) + ((u/64)%64)*256 + (u%64)*65536) as int32;}
+    Ptr.StoreI32(buf,v);
+    const out=Ptr.ReadCstr(buf);
+    Ptr.Free(buf);
+    return out;
+}
+
+fn d_hlsl_solid()->string{
+    return r#"
+cbuffer CB : register(b0) { float4 p0; float4 p1; float4 col; float4 vsz; };
+struct O { float4 pos : SV_POSITION; float4 color : COLOR; };
+O VSMain(uint id : SV_VertexID) {
+    uint m = id % 6u;
+    float2 c = float2(0.0, 0.0);
+    if (m == 1u || m == 3u) c = float2(1.0, 0.0);
+    else if (m == 2u || m == 5u) c = float2(0.0, 1.0);
+    else if (m == 4u) c = float2(1.0, 1.0);
+    float px = p0.x + c.x * p0.z;
+    float py = p0.y + c.y * p0.w;
+    O o;
+    o.pos = float4(px / vsz.x * 2.0 - 1.0, 1.0 - py / vsz.y * 2.0, 0.0, 1.0);
+    o.color = col;
+    return o;
+}
+float4 PSMain(O i) : SV_Target0 { return i.color; }
+"#;
+}
+
+fn d_hlsl_tri()->string{
+    return r#"
+cbuffer CB : register(b0) { float4 p0; float4 p1; float4 col; float4 vsz; };
+struct O { float4 pos : SV_POSITION; float4 color : COLOR; };
+O VSTriMain(uint id : SV_VertexID) {
+    float2 p = float2(p0.x, p0.y);
+    if (id == 1u) p = float2(p0.z, p0.w);
+    else if (id >= 2u) p = float2(p1.x, p1.y);
+    O o;
+    o.pos = float4(p.x / vsz.x * 2.0 - 1.0, 1.0 - p.y / vsz.y * 2.0, 0.0, 1.0);
+    o.color = col;
+    return o;
+}
+float4 PTri(O i) : SV_Target0 { return i.color; }
+"#;
+}
+
+fn d_hlsl_tex_vs()->string{
+    return r#"
+cbuffer CB : register(b0) { float4 p0; float4 p1; float4 col; float4 vsz; };
+struct O { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+O VSTex(uint id : SV_VertexID) {
+    uint m = id % 6u;
+    float2 c = float2(0.0, 0.0);
+    if (m == 1u || m == 3u) c = float2(1.0, 0.0);
+    else if (m == 2u || m == 5u) c = float2(0.0, 1.0);
+    else if (m == 4u) c = float2(1.0, 1.0);
+    float px = p0.x + c.x * p0.z;
+    float py = p0.y + c.y * p0.w;
+    O o;
+    o.pos = float4(px / vsz.x * 2.0 - 1.0, 1.0 - py / vsz.y * 2.0, 0.0, 1.0);
+    o.uv = float2(p1.x + c.x * (p1.z - p1.x), p1.y + c.y * (p1.w - p1.y));
+    o.color = float4(1.0, 1.0, 1.0, 1.0);
+    return o;
+}
+"#;
+}
+
+fn d_hlsl_tex_ps()->string{
+    return r#"
+Texture2D tex0 : register(t0);
+SamplerState smp0 : register(s0);
+struct O { float4 pos : SV_POSITION; float4 color : COLOR; float2 uv : TEXCOORD0; };
+float4 PSTex(O i) : SV_Target0 { return tex0.Sample(smp0, i.uv); }
+"#;
+}
+
+fn d_compile(entry:string,target:string,src:string,errOut:ptr)->ptr{
+    const d3dc=Ptr.Resolve("d3dcompiler_47.dll","D3DCompile");
+    const csrc=Ptr.ToCstr(src);
+    const cname=Ptr.ToCstr("Dx12Host.wang");
+    var centry=Ptr.ToCstr(entry);
+    if(entry==""){ centry=Ptr.Null(); }
+    const ctgt=Ptr.ToCstr(target);
+    const outCode=Ptr.Alloc(8);
+    const outErr=Ptr.Alloc(8);
+    Ptr.StorePtr(outCode,Ptr.Null());
+    Ptr.StorePtr(outErr,Ptr.Null());
+    const n=src.AsBytes().Len();
+    const hr=Ptr.CallI32(d3dc,csrc,n,cname,Ptr.Null(),Ptr.Null(),centry,ctgt,0,0,outCode,outErr);
+    Ptr.Free(csrc);Ptr.Free(cname);if(!Ptr.IsNull(centry)){Ptr.Free(centry);}Ptr.Free(ctgt);
+    if(hr<0){
+        const ep=Ptr.LoadPtr(outErr);
+        if(!Ptr.IsNull(ep)){
+            const es=Ptr.ReadCstr(Ptr.CallPtr(d_vt(ep,3),ep));
+            Io.Println("D3DCompile error ("+target+"/"+entry+"): "+es);
+            d_rel(ep);
+        }
+        Ptr.Free(outCode);Ptr.Free(outErr);
+        return Ptr.Null();
+    }
+    const blob=Ptr.LoadPtr(outCode);
+    Ptr.Free(outCode);Ptr.Free(outErr);
+    return blob;
+}
+
+fn d_scene_shader()->string{
+    return r#"
+cbuffer Scene : register(b0) { column_major float4x4 clipFromObject; float4 color; };
+float4 SceneVertex(float3 position : POSITION) : SV_Position {
+    return mul(clipFromObject, float4(position, 1.0));
+}
+float4 ClearVertex(uint id : SV_VertexID) : SV_Position {
+    float2 position = id == 0u ? float2(-1.0, -1.0) : (id == 1u ? float2(3.0, -1.0) : float2(-1.0, 3.0));
+    return float4(position, 1.0, 1.0);
+}
+float4 SceneFragment() : SV_Target0 { return color; }
+"#;
+}
+
+fn d_scene_root(device:ptr)->ptr{
+    const args=Ptr.Alloc(32);
+    Ptr.StoreI32(args,1); // 32BIT_CONSTANTS
+    Ptr.StoreI32(Ptr.Add(args,16),20);
+    const desc=Ptr.Alloc(40);
+    Ptr.StoreI32(desc,1);
+    Ptr.StorePtr(Ptr.Add(desc,8),args);
+    Ptr.StoreI32(Ptr.Add(desc,32),1); // ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+    const out=Ptr.Alloc(8);
+    const errors=Ptr.Alloc(8);
+    const status=Ptr.CallI32(Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature"),desc,1,out,errors);
+    const blob=Ptr.LoadPtr(out);
+    d_rel(Ptr.LoadPtr(errors));
+    Ptr.Free(errors);Ptr.Free(args);Ptr.Free(desc);
+    var result=Ptr.Null();
+    if(status==0 && !Ptr.IsNull(blob)){
+        const iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
+        Ptr.StorePtr(out,Ptr.Null());
+        const bytes=Ptr.CallPtr(d_vt(blob,3),blob);
+        const size=Ptr.CallI64(d_vt(blob,4),blob);
+        if(Ptr.CallI32(d_vt(device,16),device,0,bytes,size,iid,out)==0){result=Ptr.LoadPtr(out);}
+        Ptr.Free(iid);
+    }
+    d_rel(blob);Ptr.Free(out);
+    return result;
+}
+
+fn d_scene_pso(device:ptr,root:ptr,vs:ptr,ps:ptr,clear:bool)->ptr{
+    const desc=Ptr.Alloc(656);
+    Ptr.StorePtr(desc,root);
+    Ptr.StorePtr(Ptr.Add(desc,8),Ptr.CallPtr(d_vt(vs,3),vs));
+    Ptr.StoreI64(Ptr.Add(desc,16),Ptr.CallI64(d_vt(vs,4),vs));
+    Ptr.StorePtr(Ptr.Add(desc,24),Ptr.CallPtr(d_vt(ps,3),ps));
+    Ptr.StoreI64(Ptr.Add(desc,32),Ptr.CallI64(d_vt(ps,4),ps));
+    // Opaque, exact RGB24 output for both visible geometry and object IDs.
+    Ptr.StoreI32(Ptr.Add(desc,136),2);Ptr.StoreI32(Ptr.Add(desc,140),1);Ptr.StoreI32(Ptr.Add(desc,144),1);
+    Ptr.StoreI32(Ptr.Add(desc,148),2);Ptr.StoreI32(Ptr.Add(desc,152),1);Ptr.StoreI32(Ptr.Add(desc,156),1);
+    Ptr.StoreI32(Ptr.Add(desc,164),15);
+    Ptr.StoreI32(Ptr.Add(desc,448),-1);
+    Ptr.StoreI32(Ptr.Add(desc,452),3);
+    Ptr.StoreI32(Ptr.Add(desc,456),1);
+    Ptr.StoreI32(Ptr.Add(desc,476),1);
+    const depth=Ptr.Add(desc,496);
+    Ptr.StoreI32(depth,1);Ptr.StoreI32(Ptr.Add(depth,4),1);
+    var comparison:int64=4; // LESS_EQUAL
+    if(clear){comparison=8;}
+    Ptr.StoreI32(Ptr.Add(depth,8),comparison);
+    Ptr.StoreI32(Ptr.Add(depth,16),65535);
+    var face:int64=20;
+    while(face<=36){
+        Ptr.StoreI32(Ptr.Add(depth,face),1);Ptr.StoreI32(Ptr.Add(depth,face+4),1);
+        Ptr.StoreI32(Ptr.Add(depth,face+8),1);Ptr.StoreI32(Ptr.Add(depth,face+12),8);
+        face+=16;
+    }
+    const element=Ptr.Alloc(32);
+    const semantic=Ptr.ToCstr("POSITION");
+    if(!clear){
+        Ptr.StorePtr(element,semantic);
+        Ptr.StoreI32(Ptr.Add(element,12),6); // R32G32B32_FLOAT
+        Ptr.StorePtr(Ptr.Add(desc,552),element);
+        Ptr.StoreI32(Ptr.Add(desc,560),1);
+    }
+    Ptr.StoreI32(Ptr.Add(desc,572),3); // TRIANGLE
+    Ptr.StoreI32(Ptr.Add(desc,576),1);
+    Ptr.StoreI32(Ptr.Add(desc,580),87); // BGRA8_UNORM
+    Ptr.StoreI32(Ptr.Add(desc,612),40); // D32_FLOAT
+    Ptr.StoreI32(Ptr.Add(desc,616),1);
+    const iid=d_iid("f3305a7624f66f4ca828ace948622445");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,10),device,desc,iid,out);
+    var pipeline=Ptr.Null();
+    if(status==0){pipeline=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(semantic);Ptr.Free(element);Ptr.Free(desc);
+    return pipeline;
+}
+
+pub class Dx12Image { tex:ptr; w:int64; h:int64; device:ptr; srvGpu:int64; slot:int64; pub fn dispose() { if(!Ptr.IsNull(self.tex)){ d_rel(self.tex); self.tex=Ptr.Null(); } } }
+class Dx12Draw {
+    kind:int64;
+    x0:float64; y0:float64; x1:float64; y1:float64; x2:float64; y2:float64;
+    u0:float64; v0:float64; u1:float64; v1:float64;
+    r:float64; g:float64; b:float64; a:float64;
+    srvGpu:int64;
+    clip:bool; cx:int64; cy:int64; cw:int64; ch:int64;
+}
+pub class Dx12Host {
+    win:ptr; device:ptr; queue:ptr; swap:ptr;
+    alloc:ptr; list:ptr; fence:ptr; ev:ptr; execArr:ptr; fenceVal:int64;
+    rtHeap:ptr; srvHeap:ptr; rtvInc:int64; srvInc:int64;
+    cpuRtv:int64; cpuSrv:int64; gpuSrv:int64;
+    offTex:ptr; bb0:ptr; bb1:ptr; offState:int64;
+    psoColor:ptr; psoTri:ptr; psoTex:ptr; rootSig:ptr;
+    readback:ptr; readCap:int64; nextSrv:int64;
+    hwndOwner:ptr; factory:ptr;
+    deviceLabel:string;
+    width:int64; height:int64; closed:bool; changed:bool;
+    code:int64; input:string; x:int64; y:int64; wheel:int64; wheel_rem:int64; ctrl:bool; shift:bool;
+    lbtn:bool; rbtn:bool; mbtn:bool; inStream:bool; nextStreamSrv:int64;
+    draws:List<Dx12Draw>; refsToRelease:List<ptr>;
+    clipOn:bool; clipX:int64; clipY:int64; clipW:int64; clipH:int64;
+pub fn d_init_root_sig()->bool{
+    const params=Ptr.Alloc(64);
+    Ptr.StoreI32(Ptr.Add(params,0),1);
+    Ptr.StoreI32(Ptr.Add(params,8),0);
+    Ptr.StoreI32(Ptr.Add(params,12),0);
+    Ptr.StoreI32(Ptr.Add(params,16),16);
+    Ptr.StoreI32(Ptr.Add(params,24),0);
+    const rng=Ptr.Alloc(20);
+    Ptr.StoreI32(rng,0);
+    Ptr.StoreI32(Ptr.Add(rng,4),1);
+    Ptr.StoreI32(Ptr.Add(rng,8),0);
+    Ptr.StoreI32(Ptr.Add(rng,12),0);
+    Ptr.StoreI32(Ptr.Add(rng,16),0);
+    Ptr.StoreI32(Ptr.Add(params,32),0);
+    Ptr.StoreI32(Ptr.Add(params,40),1);
+    Ptr.StorePtr(Ptr.Add(params,48),rng);
+    Ptr.StoreI32(Ptr.Add(params,56),5);
+    const ssd=Ptr.Alloc(52);
+    Ptr.StoreI32(ssd,21);
+    Ptr.StoreI32(Ptr.Add(ssd,4),3);
+    Ptr.StoreI32(Ptr.Add(ssd,8),3);
+    Ptr.StoreI32(Ptr.Add(ssd,12),3);
+    Ptr.StoreI32(Ptr.Add(ssd,20),1);
+    Ptr.StoreI32(Ptr.Add(ssd,24),8);
+    Ptr.StoreI32(Ptr.Add(ssd,36),2139095039);
+    Ptr.StoreI32(Ptr.Add(ssd,40),0);
+    Ptr.StoreI32(Ptr.Add(ssd,44),0);
+    Ptr.StoreI32(Ptr.Add(ssd,48),5);
+    const rsd=Ptr.Alloc(40);
+    Ptr.StoreI32(rsd,2);
+    Ptr.StorePtr(Ptr.Add(rsd,8),params);
+    Ptr.StoreI32(Ptr.Add(rsd,16),1);
+    Ptr.StorePtr(Ptr.Add(rsd,24),ssd);
+    Ptr.StoreI32(Ptr.Add(rsd,32),1);
+    const outBlob=Ptr.Alloc(8);
+    const outErr=Ptr.Alloc(8);
+    const ser=Ptr.Resolve("d3d12.dll","D3D12SerializeRootSignature");
+    const hr=Ptr.CallI32(ser,rsd,1,outBlob,outErr);
+    Ptr.Free(outErr);
+    const blob=Ptr.LoadPtr(outBlob);
+    Ptr.Free(outBlob);
+    Ptr.Free(rsd);Ptr.Free(ssd);Ptr.Free(rng);Ptr.Free(params);
+    if(hr<0 || Ptr.IsNull(blob)){return false;}
+    const bp=Ptr.CallPtr(d_vt(blob,3),blob);
+    const bl=Ptr.CallI64(d_vt(blob,4),blob);
+    const iid=d_iid("666b4ac5df72e84e8be5a946a1429214");
+    const outCell=Ptr.Alloc(8);
+    const hr2=Ptr.CallI32(d_vt(self.device,16),self.device,0,bp,bl,iid,outCell);
+    const rs=Ptr.LoadPtr(outCell);
+    d_rel(blob);
+    Ptr.Free(iid);Ptr.Free(outCell);
+    if(hr2<0 || Ptr.IsNull(rs)){return false;}
+    self.rootSig=rs;
+    return true;
+}
+fn d_make_pso(vsBlob:ptr,psBlob:ptr)->ptr{
+    const desc=Ptr.Alloc(656);
+    const vsPtr=Ptr.CallPtr(d_vt(vsBlob,3),vsBlob);
+    const vsLen=Ptr.CallI64(d_vt(vsBlob,4),vsBlob);
+    const psPtr=Ptr.CallPtr(d_vt(psBlob,3),psBlob);
+    const psLen=Ptr.CallI64(d_vt(psBlob,4),psBlob);
+    Ptr.StorePtr(desc,self.rootSig);
+    Ptr.StorePtr(Ptr.Add(desc,8),vsPtr);
+    Ptr.StoreI64(Ptr.Add(desc,16),vsLen);
+    Ptr.StorePtr(Ptr.Add(desc,24),psPtr);
+    Ptr.StoreI64(Ptr.Add(desc,32),psLen);
+    // BlendState at 120: RenderTarget[0] at 120+8=128 (straight alpha blend, write all RGBA).
+    Ptr.StoreI32(Ptr.Add(desc,128),1);
+    Ptr.StoreI32(Ptr.Add(desc,136),5);
+    Ptr.StoreI32(Ptr.Add(desc,140),6);
+    Ptr.StoreI32(Ptr.Add(desc,144),1);
+    Ptr.StoreI32(Ptr.Add(desc,148),5);
+    Ptr.StoreI32(Ptr.Add(desc,152),6);
+    Ptr.StoreI32(Ptr.Add(desc,156),1);
+    Ptr.StoreI32(Ptr.Add(desc,164),15);
+    Ptr.StoreI32(Ptr.Add(desc,448),-1);
+    Ptr.StoreI32(Ptr.Add(desc,452),3);
+    Ptr.StoreI32(Ptr.Add(desc,456),1);
+    Ptr.StoreI32(Ptr.Add(desc,476),1);
+    Ptr.StoreI32(Ptr.Add(desc,572),3);
+    Ptr.StoreI32(Ptr.Add(desc,576),1);
+    Ptr.StoreI32(Ptr.Add(desc,580),87);
+    Ptr.StoreI32(Ptr.Add(desc,616),1);
+    const outCell=Ptr.Alloc(8);
+    const iid= d_iid("f3305a7624f66f4ca828ace948622445");
+    const hr=Ptr.CallI32(d_vt(self.device,10),self.device,desc,iid,outCell);
+    Ptr.Free(iid);Ptr.Free(desc);
+    const pso=Ptr.LoadPtr(outCell);
+    Ptr.Free(outCell);
+    if(hr<0){
+        Io.Println("CreateGraphicsPipelineState failed HRESULT="+ToString(hr));
+        return Ptr.Null();
+    }
+    return pso;
+}
+
+fn valid()->bool{
+    return OperatingSystem.platform()=="windows" && !Ptr.IsNull(self.device) && !Ptr.IsNull(self.offTex) && !self.closed &&
+        (Ptr.IsNull(self.swap) || (!Ptr.IsNull(self.bb0) && !Ptr.IsNull(self.bb1)));
+}
+
+fn device_name()->string{
+    if(self.deviceLabel!=""){return self.deviceLabel;}
+    return "D3D12 GPU";
+}
+
+fn d_commit_res(hpType:int64,rd:ptr,state:int64)->ptr{
+    const hp=Ptr.Alloc(20);
+    Ptr.StoreI32(hp,hpType);
+    Ptr.StoreI32(Ptr.Add(hp,12),1);
+    Ptr.StoreI32(Ptr.Add(hp,16),1);
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const hr=Ptr.CallI32(d_vt(self.device,27),self.device,hp,0,rd,state,Ptr.Null(),iid,outCell);
+    Ptr.Free(hp);Ptr.Free(rd);Ptr.Free(iid);
+    const res=Ptr.LoadPtr(outCell);
+    Ptr.Free(outCell);
+    if(hr<0){
+        return Ptr.Null();
+    }
+    return res;
+}
+
+fn d_create_tex(w:int64,h:int64,flags:int64,state:int64)->ptr{
+    return self.d_commit_res(1,d_res_desc_tex(w,h,flags),state);
+}
+
+fn d_create_buf(byteSize:int64,hpType:int64,state:int64)->ptr{
+    return self.d_commit_res(hpType,d_res_desc_buf(byteSize),state);
+}
+
+fn d_rtv_heap()->ptr{
+    const hd=Ptr.Alloc(16);
+    Ptr.StoreI32(hd,2);
+    Ptr.StoreI32(Ptr.Add(hd,4),4);
+    Ptr.StoreI32(Ptr.Add(hd,8),0); Ptr.StoreI32(Ptr.Add(hd,12),0);
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    const hr=Ptr.CallI32(d_vt(self.device,14),self.device,hd,iid,outCell);
+    Ptr.Free(hd);Ptr.Free(iid);
+    const heap=Ptr.LoadPtr(outCell);
+    Ptr.Free(outCell);
+    if(hr<0 || Ptr.IsNull(heap)){return Ptr.Null();}
+    return heap;
+}
+
+fn d_heap_cpu(heap:ptr)->int64{
+    if(Ptr.IsNull(heap)){return 0;}
+    const out=Ptr.Alloc(8);
+    Ptr.CallVoid(d_vt(heap,9),heap,out);
+    const v=Ptr.LoadI64(out);
+    Ptr.Free(out);
+    return v;
+}
+
+fn d_heap_gpu(heap:ptr)->int64{
+    if(Ptr.IsNull(heap)){return 0;}
+    const out=Ptr.Alloc(8);
+    Ptr.CallVoid(d_vt(heap,10),heap,out);
+    const v=Ptr.LoadI64(out);
+    Ptr.Free(out);
+    return v;
+}
+
+fn d_recreate_offtex(){
+    self.d_install_offtex(self.d_create_tex(self.width,self.height,1,4));
+}
+
+fn d_install_offtex(next:ptr){
+    d_rel(self.offTex);
+    self.offTex=next;
+    self.offState=4;
+    if(!Ptr.IsNull(self.offTex)){
+        const h=Ptr.Alloc(16);
+        Ptr.StoreI32(h,87);
+        Ptr.StoreI32(Ptr.Add(h,4),4);
+        Ptr.CallVoid(d_vt(self.device,20),self.device,self.offTex,h,self.d_heap_cpu(self.rtHeap));
+        Ptr.Free(h);
+    }
+}
+
+fn d_wait_resize()->bool{
+    if(Ptr.IsNull(self.queue) || Ptr.IsNull(self.fence) || Ptr.IsNull(self.ev)){return false;}
+    self.fenceVal+=1;
+    const value=self.fenceVal;
+    if(Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,value)!=0){return false;}
+    const completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+    if(completed<0){return false;}
+    if(completed>=value){return true;}
+    if(Ptr.CallI32(d_k("ResetEvent"),self.ev)==0 || Ptr.CallI32(d_vt(self.fence,9),self.fence,value,self.ev)!=0){return false;}
+    if(Ptr.CallI32(d_k("WaitForSingleObject"),self.ev,5000)!=0){return false;}
+    return Ptr.CallI64(d_vt(self.fence,8),self.fence)>=value;
+}
+
+// The owning Win32 event dispatcher supplies the current client pixels.
+// Standalone probes can still drive this through poll().
+fn resize(w:int64,h:int64)->bool{
+    if(!self.valid() || w<1 || h<1 || w>8192 || h>8192){return false;}
+    if(w==self.width && h==self.height){return true;}
+    const next=self.d_create_tex(w,h,1,4);
+    if(Ptr.IsNull(next)){return false;}
+    if(!self.d_wait_resize()){d_rel(next);return false;}
+    if(!Ptr.IsNull(self.swap)){
+        // Forget the old frame's recorded references after the fence drains.
+        if(Ptr.CallI32(d_vt(self.alloc,8),self.alloc)!=0 ||
+           Ptr.CallI32(d_vt(self.list,10),self.list,self.alloc,self.psoColor)!=0 ||
+           Ptr.CallI32(d_vt(self.list,9),self.list)!=0){d_rel(next);return false;}
+        d_rel(self.bb0);self.bb0=Ptr.Null();
+        d_rel(self.bb1);self.bb1=Ptr.Null();
+        const status=Ptr.CallI32(d_vt(self.swap,13),self.swap,2,w,h,87,0);
+        self.d_bind_backbuffers();
+        if(status!=0 || Ptr.IsNull(self.bb0) || Ptr.IsNull(self.bb1)){d_rel(next);return false;}
+    }
+    self.d_install_offtex(next);
+    self.width=w;self.height=h;self.changed=true;
+    return true;
+}
+
+fn d_load_bb(index:int64)->ptr{
+    const outCell=Ptr.Alloc(8);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const hr=Ptr.CallI32(d_vt(self.swap,9),self.swap,index,iid,outCell);
+    Ptr.Free(iid);
+    const res=Ptr.LoadPtr(outCell);
+    Ptr.Free(outCell);
+    if(hr<0 || Ptr.IsNull(res)){return Ptr.Null();}
+    return res;
+}
+
+fn d_bind_backbuffers(){
+    d_rel(self.bb0);d_rel(self.bb1);
+    self.bb0=self.d_load_bb(0);
+    self.bb1=self.d_load_bb(1);
+    const rtvd=Ptr.Alloc(24);
+    Ptr.StoreI32(rtvd,87);
+    Ptr.StoreI32(Ptr.Add(rtvd,4),4);
+    if(!Ptr.IsNull(self.bb0)){
+        Ptr.CallVoid(d_vt(self.device,20),self.device,self.bb0,rtvd,self.cpuRtv+self.rtvInc);
+    }
+    if(!Ptr.IsNull(self.bb1)){
+        Ptr.CallVoid(d_vt(self.device,20),self.device,self.bb1,rtvd,self.cpuRtv+2*self.rtvInc);
+    }
+    Ptr.Free(rtvd);
+}
+
+fn d_reset_list(){
+    Ptr.CallI32(d_vt(self.alloc,8),self.alloc);
+    Ptr.CallI32(d_vt(self.list,10),self.list,self.alloc,self.psoColor);
+}
+
+fn d_submit_wait(){
+    Ptr.CallI32(d_vt(self.list,9),self.list);
+    Ptr.CallVoid(d_vt(self.queue,10),self.queue,1,self.execArr);
+    self.fenceVal+=1;
+    const fv=self.fenceVal;
+    Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,fv);
+    if(Ptr.CallI64(d_vt(self.fence,8),self.fence)<fv){
+        Ptr.CallI32(d_vt(self.fence,9),self.fence,fv,self.ev);
+        const wr=Ptr.CallI32(d_k("WaitForSingleObject"),self.ev,5000);
+    }
+}
+fn d_dump_infoq(dev:ptr){
+    if(Ptr.IsNull(dev)){return;}
+    const outQ=Ptr.Alloc(8);
+    const iidQ=d_iid("0ba9420787c33f48b94630a7e4e61458");
+    const hr=Ptr.CallI32(d_vt(dev,0),dev,iidQ,outQ);
+    Ptr.Free(iidQ);
+    if(hr<0){Ptr.Free(outQ);return;}
+    const q=Ptr.LoadPtr(outQ); Ptr.Free(outQ);
+    const n=Ptr.CallI64(d_vt(q,8),q);
+    var i:int64=0;
+    while(i<n && i<25){
+        const sz=Ptr.Alloc(8); Ptr.StoreI64(sz,0);
+        Ptr.CallI32(d_vt(q,5),q,i,Ptr.Null(),sz);
+        const s=Ptr.LoadI64(sz);
+        if(s>0 && s<65536){
+            const m=Ptr.Alloc(s+64);
+            Ptr.CallI32(d_vt(q,5),q,i,m,sz);
+            const dp=Ptr.LoadPtr(Ptr.Add(m,16));
+            Ptr.Free(m);
+        }
+        Ptr.Free(sz);
+        i+=1;
+    }
+    Ptr.CallI32(d_vt(q,4),q);
+    d_rel(q);
+}
+fn d_init_gpu(withWindow:bool)->bool{
+    const getDbg=Ptr.Resolve("d3d12.dll","D3D12GetDebugInterface");
+    const outD=Ptr.Alloc(8);
+    const iidDbg=d_iid("b788443446684b47b989f027448245e0");
+    const hrD=Ptr.CallI32(getDbg,iidDbg,outD);
+    if(hrD>=0){
+        const dbg=Ptr.LoadPtr(outD);
+        if(!Ptr.IsNull(dbg)){ Ptr.CallVoid(d_vt(dbg,3),dbg); d_rel(dbg); }
+    }
+    Ptr.Free(outD); Ptr.Free(iidDbg);
+    const d3d12=Ptr.Resolve("d3d12.dll","D3D12CreateDevice");
+    const iidDev=d_iid("f1199818b61d574bbe541821339b85f7");
+    const outDev=Ptr.Alloc(8);
+    var hr=Ptr.CallI32(d3d12,Ptr.Null(),45056,iidDev,outDev);
+    if(hr<0){hr=Ptr.CallI32(d3d12,Ptr.Null(),45056,iidDev,outDev);}
+    Ptr.Free(iidDev);
+    if(hr<0){
+        Ptr.Free(outDev);
+        Io.Println("D3D12CreateDevice failed hr="+ToString(hr));
+        return false;
+    }
+    self.device=Ptr.LoadPtr(outDev); Ptr.Free(outDev);
+
+    // Command queue.
+    const qd=Ptr.Alloc(16);
+    Ptr.StoreI32(qd,0);
+    const outQ=Ptr.Alloc(8);
+    const iidQ=d_iid("a670c80e7e5d224c8cfc5baae07616ed");
+    hr=Ptr.CallI32(d_vt(self.device,8),self.device,qd,iidQ,outQ);
+    Ptr.Free(qd);Ptr.Free(iidQ);
+    if(hr<0){return false;}
+    self.queue=Ptr.LoadPtr(outQ); Ptr.Free(outQ);
+
+    // Factory (IDXGIFactory4).
+    const createFac=Ptr.Resolve("dxgi.dll","CreateDXGIFactory2");
+    const iidFac=d_iid("02eac61b36ef4f46bf0c21ca39e5168a");
+    const outFac=Ptr.Alloc(8);
+    hr=Ptr.CallI32(createFac,0,iidFac,outFac);
+    Ptr.Free(iidFac);
+    if(hr<0){return false;}
+    self.factory=Ptr.LoadPtr(outFac); Ptr.Free(outFac);
+
+    // Command allocator + list (close immediately after creation).
+    const outAlloc=Ptr.Alloc(8);
+    const iidAlloc=d_iid("e4de026159af094bb999b44d73f09b24");
+    hr=Ptr.CallI32(d_vt(self.device,9),self.device,0,iidAlloc,outAlloc);
+    Ptr.Free(iidAlloc);
+    if(hr<0){return false;}
+    self.alloc=Ptr.LoadPtr(outAlloc);
+    Ptr.Free(outAlloc);
+
+    const outList=Ptr.Alloc(8);
+    const iidList=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
+    hr=Ptr.CallI32(d_vt(self.device,12),self.device,0,0,self.alloc,Ptr.Null(),iidList,outList);
+    Ptr.Free(iidList);
+    if(hr<0){return false;}
+    self.list=Ptr.LoadPtr(outList); Ptr.Free(outList);
+    Ptr.CallI32(d_vt(self.list,9),self.list);
+    self.execArr=Ptr.Alloc(8);
+    Ptr.StorePtr(self.execArr,self.list);
+
+    // Fence + Win32 event.
+    const outFen=Ptr.Alloc(8);
+    const iidFen=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
+    hr=Ptr.CallI32(d_vt(self.device,36),self.device,0,0,iidFen,outFen);
+    Ptr.Free(iidFen);
+    if(hr<0){return false;}
+    self.fence=Ptr.LoadPtr(outFen);
+    Ptr.Free(outFen);
+    self.ev=Ptr.CallPtr(d_k("CreateEventW"),0,0,0,0);
+    self.fenceVal=0;
+    // RTV heap (type=2, 4 descriptors) + CBV_SRV_UAV heap (type=0, shader visible, 1024 descriptors).
+    self.rtHeap=self.d_rtv_heap(); self.cpuRtv=self.d_heap_cpu(self.rtHeap); self.rtvInc=Ptr.CallI64(d_vt(self.device,15),self.device,2);
+    const shd=Ptr.Alloc(16);
+    Ptr.StoreI32(shd,0);
+    Ptr.StoreI32(Ptr.Add(shd,4),1024);
+    Ptr.StoreI32(Ptr.Add(shd,8),1); Ptr.StoreI32(Ptr.Add(shd,12),0);
+    const outSh=Ptr.Alloc(8);
+    const iidDh=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    hr=Ptr.CallI32(d_vt(self.device,14),self.device,shd,iidDh,outSh); 
+    Ptr.Free(shd);Ptr.Free(iidDh);
+    if(hr<0){return false;}
+    self.srvHeap=Ptr.LoadPtr(outSh);
+    Ptr.Free(outSh);
+    self.srvInc=Ptr.CallI64(d_vt(self.device,15),self.device,0); self.cpuSrv=self.d_heap_cpu(self.srvHeap);
+    self.gpuSrv=self.d_heap_gpu(self.srvHeap); // Shaders + PSOs.
+    var err=Ptr.Null();
+    const vsRect=d_compile("VSMain","vs_5_1",d_hlsl_solid(),err);
+    const psRect=d_compile("PSMain","ps_5_1",d_hlsl_solid(),err);
+    const psTri=d_compile("PTri","ps_5_1",d_hlsl_tri(),err);
+    const vsTri=d_compile("VSTriMain","vs_5_1",d_hlsl_tri(),err);
+    const vsTex=d_compile("VSTex","vs_5_1",d_hlsl_tex_vs(),err);
+    const psTex=d_compile("PSTex","ps_5_1",d_hlsl_tex_ps(),err);
+    if(Ptr.IsNull(vsRect)||Ptr.IsNull(psRect)||Ptr.IsNull(vsTri)||Ptr.IsNull(psTri)||Ptr.IsNull(vsTex)||Ptr.IsNull(psTex)){
+        return false;
+    }
+    if(!self.d_init_root_sig()){return false;} self.psoColor=self.d_make_pso(vsRect,psRect);
+    self.psoTri=self.d_make_pso(vsTri,psTri);
+    self.psoTex=self.d_make_pso(vsTex,psTex);
+    d_rel(vsRect);d_rel(psRect);d_rel(vsTri);d_rel(psTri);d_rel(vsTex);d_rel(psTex);
+    if(Ptr.IsNull(self.psoColor)||Ptr.IsNull(self.psoTri)||Ptr.IsNull(self.psoTex)){return false;}
+
+    self.d_recreate_offtex(); if(Ptr.IsNull(self.offTex)){return false;}
+
+    if(withWindow){
+        Ptr.CallI32(d_vt(self.factory,8),self.factory,self.win,1);
+        const sd=Ptr.Alloc(48);
+        Ptr.StoreI32(sd,self.width);
+        Ptr.StoreI32(Ptr.Add(sd,4),self.height);
+        Ptr.StoreI32(Ptr.Add(sd,8),87);
+        Ptr.StoreI32(Ptr.Add(sd,16),1);
+        Ptr.StoreI32(Ptr.Add(sd,24),32);
+        Ptr.StoreI32(Ptr.Add(sd,28),2);
+        Ptr.StoreI32(Ptr.Add(sd,32),0);
+        Ptr.StoreI32(Ptr.Add(sd,36),4);
+        Ptr.StoreI32(Ptr.Add(sd,40),3);
+        Ptr.StoreI32(Ptr.Add(sd,44),0);
+        const outSc=Ptr.Alloc(8);
+        hr=Ptr.CallI32(d_vt(self.factory,15),self.factory,self.queue,self.win,sd,Ptr.Null(),Ptr.Null(),outSc);
+        Ptr.Free(sd);
+        if(hr<0){
+            Ptr.Free(outSc);
+            Io.Println("CreateSwapChainForHwnd failed hr="+ToString(hr));
+            return false;
+        }
+        const sc1=Ptr.LoadPtr(outSc);
+        Ptr.Free(outSc);
+        const iidSc3=d_iid("db9bd994f8f1b04ab2367da0170edab1");
+        const outSc3=Ptr.Alloc(8);
+        hr=Ptr.CallI32(d_vt(sc1,0),sc1,iidSc3,outSc3);
+        Ptr.Free(iidSc3);
+        d_rel(sc1);
+        if(hr<0){return false;}
+        self.swap=Ptr.LoadPtr(outSc3);
+        Ptr.Free(outSc3);
+        self.d_bind_backbuffers();
+        if(Ptr.IsNull(self.bb0)||Ptr.IsNull(self.bb1)){return false;}
+    }
+    return true;
+}
+
+fn d_upload_tex(buf:ptr,w:int64,h:int64)->Dx12Image{
+    var img=new Dx12Image{tex:Ptr.Null(),w:w,h:h,device:self.device,srvGpu:0,slot:-1};
+    if(!self.valid() || w<=0 || h<=0 || Ptr.IsNull(buf)){return img;}
+    const rowPitch=((w*4+255)/256)*256;
+    const tex=self.d_create_tex(w,h,0,1024);
+    if(Ptr.IsNull(tex)){return img;}
+    const staging=self.d_create_buf(rowPitch*h,2,2755);
+    if(Ptr.IsNull(staging)){d_rel(tex);return img;}
+    const mp=Ptr.Alloc(8);
+    Ptr.StorePtr(mp,Ptr.Null());
+    const hrm=Ptr.CallI32(d_vt(staging,8),staging,0,Ptr.Null(),mp);
+    if(hrm<0){
+        Ptr.Free(mp);d_rel(staging);d_rel(tex);
+        return img;
+    }
+    const mapped=Ptr.LoadPtr(mp);
+    Ptr.Free(mp);
+    var y:int64=0;
+    while(y<h){
+        var x:int64=0;
+        while(x<w){
+            const px=Ptr.LoadI32(Ptr.Add(buf,(y*w+x)*4));
+            Ptr.StoreI32(Ptr.Add(mapped,y*rowPitch+x*4),px);
+            x+=1;
+        }
+        y+=1;
+    }
+    Ptr.CallVoid(d_vt(staging,9),staging,0,Ptr.Null());
+
+    self.d_reset_list();
+    // Fresh texture is already in COPY_DEST (1024).
+    const dstLoc=Ptr.Alloc(48);
+    const srcLoc=Ptr.Alloc(48);
+    Ptr.StorePtr(dstLoc,tex);
+    Ptr.StoreI32(Ptr.Add(dstLoc,8),0);
+    Ptr.StoreI32(Ptr.Add(dstLoc,16),0);
+    Ptr.StorePtr(srcLoc,staging);
+    Ptr.StoreI32(Ptr.Add(srcLoc,8),1);
+    Ptr.StoreI64(Ptr.Add(srcLoc,16),0);
+    Ptr.StoreI32(Ptr.Add(srcLoc,24),87);
+    Ptr.StoreI32(Ptr.Add(srcLoc,28),w);
+    Ptr.StoreI32(Ptr.Add(srcLoc,32),h);
+    Ptr.StoreI32(Ptr.Add(srcLoc,36),1);
+    Ptr.StoreI32(Ptr.Add(srcLoc,40),rowPitch);
+    Ptr.CallVoid(d_vt(self.list,16),self.list,dstLoc,0,0,0,srcLoc,Ptr.Null());
+    Ptr.Free(dstLoc);Ptr.Free(srcLoc);
+    d_barrier(self.list,tex,1024,128);
+    self.d_submit_wait();
+    d_rel(staging);
+
+    const slot=self.d_texture_slot(tex);
+    img.tex=tex;
+    img.slot=slot;
+    img.srvGpu=self.gpuSrv+slot*self.srvInc;
+    return img;
+}
+
+fn d_texture_slot(tex:ptr)->int64{
+    var slot:int64=0;
+    if(self.inStream){
+        if(self.nextStreamSrv>=999 || self.nextStreamSrv<900){self.nextStreamSrv=900;}
+        slot=self.nextStreamSrv;
+        self.nextStreamSrv+=1;
+    }else{
+        if(self.nextSrv>=800){self.nextSrv=8;}
+        slot=self.nextSrv;
+        self.nextSrv+=1;
+    }
+    const srvd=Ptr.Alloc(40);
+    Ptr.StoreI32(srvd,87);
+    Ptr.StoreI32(Ptr.Add(srvd,4),4);
+    Ptr.StoreI32(Ptr.Add(srvd,8),5768);
+    Ptr.StoreI32(Ptr.Add(srvd,20),1);
+    Ptr.CallVoid(d_vt(self.device,18),self.device,tex,srvd,self.cpuSrv+slot*self.srvInc);
+    Ptr.Free(srvd);
+    return slot;
+}
+
+fn d_scene_region(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{
+    if(!self.valid() || !scene_valid(s) || s.queue!=self.queue || s.active || !s.submitted || w<=0 || h<=0){return false;}
+    const slot=self.d_texture_slot(s.color);
+    const image=new Dx12Image{tex:s.color,w:s.width,h:s.height,device:self.device,srvGpu:self.gpuSrv+slot*self.srvInc,slot:slot};
+    // region() retains this color resource until the queued UI frame finishes.
+    self.region(image,x,y,w,h,0.0,0.0,1.0,1.0);
+    return true;
+}
+
+fn png(path:string)->Dx12Image{
+    var img=empty_image();
+    if(!self.valid()){return img;}
+    const gdi=Ptr.Resolve("gdiplus.dll","GdiplusStartup");
+    const tok=Ptr.Alloc(8);
+    const inp=Ptr.Alloc(24);
+    Ptr.StoreI32(inp,1);
+    var status=Ptr.CallI32(gdi,tok,inp,Ptr.Null());
+    Ptr.Free(inp);
+    if(status!=0){Ptr.Free(tok);return img;}
+    const tokVal=Ptr.LoadI64(tok);
+    const wp=d_wide(path);
+    const outBmp=Ptr.Alloc(8);
+    Ptr.StorePtr(outBmp,Ptr.Null());
+    status=Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipCreateBitmapFromFile"),wp,outBmp);
+    Ptr.Free(wp);
+    if(status==0){
+        const bmp=Ptr.LoadPtr(outBmp);
+        const wpBuf=Ptr.Alloc(4);const hpBuf=Ptr.Alloc(4);
+        Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipGetImageWidth"),bmp,wpBuf);
+        Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipGetImageHeight"),bmp,hpBuf);
+        const w=Ptr.LoadI32(wpBuf);const h=Ptr.LoadI32(hpBuf);
+        Ptr.Free(wpBuf);Ptr.Free(hpBuf);
+        if(w>0 && h>0 && w<=8192 && h<=8192){
+            const rect=Ptr.Alloc(16);
+            Ptr.StoreI32(rect,0);Ptr.StoreI32(Ptr.Add(rect,4),0);
+            Ptr.StoreI32(Ptr.Add(rect,8),w);Ptr.StoreI32(Ptr.Add(rect,12),h);
+            const locked=Ptr.Alloc(24);
+            const st2=Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipBitmapLockBits"),bmp,rect,1,2498570,locked);
+            if(st2==0){
+                const scan0=Ptr.LoadPtr(Ptr.Add(locked,16));
+                const stride=Ptr.LoadI32(Ptr.Add(locked,8));
+                const buf=Ptr.Alloc(w*h*4+4);
+                var y:int64=0;
+                while(y<h){
+                    var x:int64=0;
+                    while(x<w){
+                        const px=Ptr.LoadI32(Ptr.Add(scan0,y*stride+x*4));
+                        Ptr.StoreI32(Ptr.Add(buf,(y*w+x)*4),px);
+                        x+=1;
+                    }
+                    y+=1;
+                }
+                Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipBitmapUnlockBits"),bmp,locked);
+                img=self.d_upload_tex(buf,w,h);
+                Ptr.Free(buf);
+            }
+            Ptr.Free(rect);Ptr.Free(locked);
+        }
+        Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdipDisposeImage"),bmp);
+    }
+    Ptr.Free(outBmp);
+    Ptr.CallVoid(Ptr.Resolve("gdiplus.dll","GdiplusShutdown"),tokVal);
+    Ptr.Free(tok);
+    return img;
+}
+
+pub fn label(s:string,w:int64,fg:int64,bg:int64)->Dx12Image{
+    return self.label_with_font(s,w,fg,bg,Ptr.Null());
+}
+
+// A supplied HFONT belongs to the caller. GDI selects it only while this
+// label is rasterized, then restores the previous DC font.
+fn label_with_font(s:string,w:int64,fg:int64,bg:int64,supplied:ptr)->Dx12Image{
+    var out=empty_image();
+    if(!self.valid() || w<=0 || w>4096){return out;}
+    const h:int64=24;
+    const hdc=Ptr.CallPtr(d_g("CreateCompatibleDC"),0);
+    if(Ptr.IsNull(hdc)){return out;}
+    const bmi=Ptr.Alloc(44);
+    Ptr.StoreI32(bmi,40);
+    Ptr.StoreI32(Ptr.Add(bmi,4),w);
+    Ptr.StoreI32(Ptr.Add(bmi,8),0-h);
+    Ptr.StoreI32(Ptr.Add(bmi,12),32*65536+1);
+    const bitsCell=Ptr.Alloc(8);
+    const hbm=Ptr.CallPtr(d_g("CreateDIBSection"),hdc,bmi,0,bitsCell,0,0);
+    Ptr.Free(bmi);
+    if(Ptr.IsNull(hbm)){Ptr.Free(bitsCell);Ptr.CallI32(d_g("DeleteDC"),hdc);return out;}
+    const bitsPtr=Ptr.LoadPtr(bitsCell);
+    Ptr.Free(bitsCell);
+    const old=Ptr.CallPtr(d_g("SelectObject"),hdc,hbm);
+    const fgBgr=((fg%256)*65536)+((fg/256)%256)*256+(fg/65536)%256;
+    const bgBgr=((bg%256)*65536)+((bg/256)%256)*256+(bg/65536)%256;
+    const brush=Ptr.CallPtr(d_g("CreateSolidBrush"),bgBgr);
+    const rc=Ptr.Alloc(16);
+    Ptr.StoreI32(rc,0);Ptr.StoreI32(Ptr.Add(rc,4),0);
+    Ptr.StoreI32(Ptr.Add(rc,8),w);Ptr.StoreI32(Ptr.Add(rc,12),h);
+    Ptr.CallI32(d_u("FillRect"),hdc,rc,brush);
+    Ptr.Free(rc);
+    Ptr.CallVoid(d_g("DeleteObject"),brush);
+    Ptr.CallI32(d_g("SetBkMode"),hdc,1);
+    Ptr.CallI32(d_g("SetTextColor"),hdc,fgBgr);
+    var font=supplied;
+    const owns=Ptr.IsNull(font);
+    if(owns){
+        const face=d_wide("Microsoft YaHei UI");
+        font=Ptr.CallPtr(d_g("CreateFontW"),16,0,0,0,400,0,0,0,1,0,0,0,0,face);
+        Ptr.Free(face);
+    }
+    if(!Ptr.IsNull(font)){
+        const oldFont=Ptr.CallPtr(d_g("SelectObject"),hdc,font);
+        if(!Ptr.IsNull(oldFont)){
+            const ws=d_wide(s);
+            const slen=Ptr.CallI32(d_k("lstrlenW"),ws);
+            const drawn=Ptr.CallI32(d_g("TextOutW"),hdc,4,3,ws,slen)!=0;
+            Ptr.Free(ws);
+            if(drawn && Ptr.CallI32(d_g("GdiFlush"))!=0){
+                const dIB=Ptr.Alloc(w*h*4+4);
+                var i:int64=0;
+                while(i<w*h){
+                    const px=Ptr.LoadI32(Ptr.Add(bitsPtr,i*4));
+                    var low24=px%16777216;
+                    if(low24<0){low24+=16777216;}
+                    Ptr.StoreI32(Ptr.Add(dIB,i*4),low24+4278190080);
+                    i+=1;
+                }
+                out=self.d_upload_tex(dIB,w,h);
+                Ptr.Free(dIB);
+            }
+            Ptr.CallVoid(d_g("SelectObject"),hdc,oldFont);
+        }
+        if(owns){Ptr.CallVoid(d_g("DeleteObject"),font);}
+    }
+    Ptr.CallVoid(d_g("SelectObject"),hdc,old);
+    Ptr.CallVoid(d_g("DeleteObject"),hbm);
+    Ptr.CallVoid(d_g("DeleteDC"),hdc);
+    return out;
+}
+
+pub fn rgba(x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){
+    if(!self.valid() || w<=0 || h<=0){return;}
+    var d=d_mkdraw(0);
+    d.x0=x as float64;d.y0=y as float64;d.x1=w as float64;d.y1=h as float64;
+    d.r=r;d.g=g;d.b=b;d.a=a;
+    d.clip=self.clipOn;d.cx=self.clipX;d.cy=self.clipY;d.cw=self.clipW;d.ch=self.clipH;
+    self.draws.Push(d);
+}
+
+pub fn quad(x:int64,y:int64,w:int64,h:int64,rgb:int64){
+    const r=(((rgb/65536)%256) as float64)/255.0;
+    const g=(((rgb/256)%256) as float64)/255.0;
+    const b=((rgb%256) as float64)/255.0;
+    self.rgba(x,y,w,h,r,g,b,1.0);
+}
+
+pub fn begin(clearRgb:int64){
+    if(!self.valid()){return;}
+    var ri:int32=0;
+    while(ri<self.refsToRelease.Len()){
+        d_rel(self.refsToRelease.Get(ri));
+        ri+=1;
+    }
+    self.refsToRelease.Clear();
+    self.draws.Clear();
+    self.clipOn=false;
+    self.quad(0,0,self.width,self.height,clearRgb);
+}
+
+pub fn triangle_rgba(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64,opacity:float64){
+    if(!self.valid()){return;}
+    var d=d_mkdraw(1);
+    d.x0=x0 as float64;d.y0=y0 as float64;d.x1=x1 as float64;d.y1=y1 as float64;d.x2=x2 as float64;d.y2=y2 as float64;
+    d.r=(((rgb/65536)%256) as float64)/255.0;
+    d.g=(((rgb/256)%256) as float64)/255.0;
+    d.b=((rgb%256) as float64)/255.0;
+    d.a=opacity;
+    d.clip=self.clipOn;d.cx=self.clipX;d.cy=self.clipY;d.cw=self.clipW;d.ch=self.clipH;
+    self.draws.Push(d);
+}
+
+pub fn triangle(x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){self.triangle_rgba(x0,y0,x1,y1,x2,y2,rgb,1.0);}
+
+pub fn line(x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){
+    if(thickness<=0){return;}
+    const dx=(x1-x0) as float64;
+    const dy=(y1-y0) as float64;
+    const len=Math.Sqrt(dx*dx+dy*dy);
+    if(len<0.0001){return;}
+    const nx=-dy/len*(thickness as float64)/2.0;
+    const ny=dx/len*(thickness as float64)/2.0;
+    const ax=x0 as float64+nx;var ay=y0 as float64+ny;
+    const bx=x1 as float64+nx;var by=y1 as float64+ny;
+    const cx0=x0 as float64-nx;var cy0=y0 as float64-ny;
+    const dx0=x1 as float64-nx;var dy0=y1 as float64-ny;
+    self.triangle((ax) as int64,(ay) as int64,(bx) as int64,(by) as int64,(cx0) as int64,(cy0) as int64,rgb);
+    self.triangle((cx0) as int64,(cy0) as int64,(bx) as int64,(by) as int64,(dx0) as int64,(dy0) as int64,rgb);
+}
+
+pub fn clip(x:int64,y:int64,w:int64,h:int64){
+    if(w==0 || h<=0){self.clipOn=false;return;}
+    self.clipOn=true;self.clipX=x;self.clipY=y;self.clipW=w;self.clipH=h;
+}
+
+pub fn region(img:Dx12Image,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){
+    if(!self.valid() || Ptr.IsNull(img.tex) || img.device!=self.device || dw<=0 || dh<=0){return;}
+    var d=d_mkdraw(2);
+    d.x0=dx as float64;d.y0=dy as float64;d.x1=dw as float64;d.y1=dh as float64;
+    d.u0=u0;d.v0=v0;d.u1=u1;d.v1=v1;
+    d.srvGpu=img.srvGpu;
+    Ptr.CallI32(d_vt(img.tex,1),img.tex);
+    self.refsToRelease.Push(img.tex);
+    d.clip=self.clipOn;d.cx=self.clipX;d.cy=self.clipY;d.cw=self.clipW;d.ch=self.clipH;
+    self.draws.Push(d);
+}
+
+pub fn blit(img:Dx12Image,x:int64,y:int64){
+    if(Ptr.IsNull(img.tex)){return;}
+    self.region(img,x,y,img.w,img.h,0.0,0.0,1.0,1.0);
+}
+
+fn d_encode_pass(target:ptr,rtvHandle:int64,beforeState:int64,isOff:bool){
+    d_barrier(self.list,target,beforeState,4);
+    const rtvCell=Ptr.Alloc(8);
+    Ptr.StoreI64(rtvCell,rtvHandle);
+    Ptr.CallVoid(d_vt(self.list,46),self.list,1,rtvCell,0,Ptr.Null());
+    Ptr.Free(rtvCell);
+    const vp=Ptr.Alloc(24);
+    const tmp=Ptr.Alloc(8);
+    d_putf(vp,0,0.0,tmp);d_putf(vp,4,0.0,tmp);
+    d_putf(vp,8,self.width as float64,tmp);d_putf(vp,12,self.height as float64,tmp);
+    d_putf(vp,16,0.0,tmp);d_putf(vp,20,1.0,tmp);
+    Ptr.Free(tmp);
+    Ptr.CallVoid(d_vt(self.list,21),self.list,1,vp);
+    Ptr.Free(vp);
+    Ptr.CallVoid(d_vt(self.list,20),self.list,4);
+    const clr=Ptr.Alloc(16);
+    const ft=Ptr.Alloc(8);
+    d_putf(clr,0,0.06,ft);d_putf(clr,4,0.08,ft);d_putf(clr,8,0.12,ft);d_putf(clr,12,1.0,ft);
+    Ptr.Free(ft);
+    Ptr.CallVoid(d_vt(self.list,48),self.list,rtvHandle,clr,0,Ptr.Null());
+    Ptr.Free(clr);
+    Ptr.CallVoid(d_vt(self.list,30),self.list,self.rootSig);
+    const heapCell=Ptr.Alloc(8);Ptr.StorePtr(heapCell,self.srvHeap);Ptr.CallVoid(d_vt(self.list,28),self.list,1,heapCell);Ptr.Free(heapCell);
+    const cb=Ptr.Alloc(64);
+    const t2=Ptr.Alloc(8);
+    var i:int32=0;
+    while(i<self.draws.Len()){
+        const d=self.draws.Get(i);
+        if(d.kind==2){
+            Ptr.CallVoid(d_vt(self.list,25),self.list,self.psoTex);
+        }else if(d.kind==1){
+            Ptr.CallVoid(d_vt(self.list,25),self.list,self.psoTri);
+        }else{
+            Ptr.CallVoid(d_vt(self.list,25),self.list,self.psoColor);
+        }
+        if(d.kind==1){
+            d_putf(cb,0,d.x0,t2);d_putf(cb,4,d.y0,t2);d_putf(cb,8,d.x1,t2);d_putf(cb,12,d.y1,t2);
+            d_putf(cb,16,d.x2,t2);d_putf(cb,20,d.y2,t2);d_putf(cb,24,0.0,t2);d_putf(cb,28,0.0,t2);
+        }else{
+            d_putf(cb,0,d.x0,t2);d_putf(cb,4,d.y0,t2);d_putf(cb,8,d.x1,t2);d_putf(cb,12,d.y1,t2);
+            if(d.kind==2){
+                d_putf(cb,16,d.u0,t2);d_putf(cb,20,d.v0,t2);d_putf(cb,24,d.u1,t2);d_putf(cb,28,d.v1,t2);
+            }else{
+                d_putf(cb,16,0.0,t2);d_putf(cb,20,0.0,t2);d_putf(cb,24,0.0,t2);d_putf(cb,28,0.0,t2);
+            }
+        }
+        d_putf(cb,32,d.r,t2);d_putf(cb,36,d.g,t2);d_putf(cb,40,d.b,t2);d_putf(cb,44,d.a,t2);
+        d_putf(cb,48,self.width as float64,t2);d_putf(cb,52,self.height as float64,t2);
+        d_putf(cb,56,0.0,t2);d_putf(cb,60,0.0,t2);
+        Ptr.CallVoid(d_vt(self.list,36),self.list,0,16,cb,0);
+        if(d.kind==2){Ptr.CallVoid(d_vt(self.list,32),self.list,1,d.srvGpu);}
+        d_set_scissor(self.list,d,self.width,self.height);
+        var cnt:int64=6;
+        if(d.kind==1){cnt=3;}
+        Ptr.CallVoid(d_vt(self.list,12),self.list,cnt,1,0,0);        i+=1;
+    }
+    Ptr.Free(cb);Ptr.Free(t2);
+    if(!isOff){d_barrier(self.list,target,4,0);}
+}
+
+pub fn end(){
+    if(!self.valid()){return;}
+    self.d_reset_list();
+    self.d_encode_pass(self.offTex,self.cpuRtv,self.offState,true);
+    self.d_submit_wait();
+    self.offState=4;
+    if(!Ptr.IsNull(self.swap) && !Ptr.IsNull(self.win)){
+        const idx=Ptr.CallI32(d_vt(self.swap,36),self.swap);
+        var rtv=self.cpuRtv+self.rtvInc;
+        var bb=self.bb0;
+        if(idx==1){rtv=self.cpuRtv+2*self.rtvInc;bb=self.bb1;}
+        self.d_reset_list();
+        self.d_encode_pass(bb,rtv,0,false);
+        self.d_submit_wait();
+        Ptr.CallI32(d_vt(self.swap,8),self.swap,1,0);
+    }
+}
+
+fn present(){
+    self.end();
+}
+
+fn read_bgra()->ptr{
+    if(!self.valid()){return Ptr.Null();}
+    const rowPitch=((self.width*4+255)/256)*256;
+    const need=rowPitch*self.height;
+    if(need>self.readCap || Ptr.IsNull(self.readback)){
+        d_rel(self.readback);
+        self.readback=self.d_create_buf(need,3,1024);
+        self.readCap=need;
+    }
+    if(Ptr.IsNull(self.readback)){return Ptr.Null();}
+    self.d_reset_list();
+    d_barrier(self.list,self.offTex,self.offState,2048);
+    const dstLoc=Ptr.Alloc(48);
+    const srcLoc=Ptr.Alloc(48);
+    Ptr.StorePtr(dstLoc,self.readback);
+    Ptr.StoreI32(Ptr.Add(dstLoc,8),1);
+    Ptr.StoreI64(Ptr.Add(dstLoc,16),0);
+    Ptr.StoreI32(Ptr.Add(dstLoc,24),87);
+    Ptr.StoreI32(Ptr.Add(dstLoc,28),self.width);
+    Ptr.StoreI32(Ptr.Add(dstLoc,32),self.height);
+    Ptr.StoreI32(Ptr.Add(dstLoc,36),1);
+    Ptr.StoreI32(Ptr.Add(dstLoc,40),rowPitch);
+    Ptr.StorePtr(srcLoc,self.offTex);
+    Ptr.StoreI32(Ptr.Add(srcLoc,8),0);
+    Ptr.StoreI32(Ptr.Add(srcLoc,16),0);
+    Ptr.CallVoid(d_vt(self.list,16),self.list,dstLoc,0,0,0,srcLoc,Ptr.Null());
+    Ptr.Free(dstLoc);Ptr.Free(srcLoc);
+    self.d_submit_wait();
+    self.offState=2048;
+
+    const mp=Ptr.Alloc(8);
+    Ptr.StorePtr(mp,Ptr.Null());
+    const hrm=Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),mp);
+    if(hrm<0){Ptr.Free(mp);return Ptr.Null();}
+    const mapped=Ptr.LoadPtr(mp);
+    Ptr.Free(mp);
+    const size=self.width*self.height*4;
+    const out=Ptr.Alloc(size+16);
+    var y:int64=0;
+    while(y<self.height){
+        var x:int64=0;
+        while(x<self.width){
+            const px=Ptr.LoadI32(Ptr.Add(mapped,y*rowPitch+x*4));
+            Ptr.StoreI32(Ptr.Add(out,(y*self.width+x)*4),px);
+            x+=1;
+        }
+        y+=1;
+    }
+    Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());
+    return out;
+}
+
+fn capture(file:string)->bool{
+    if(!self.valid()){return false;}
+    const pixels=self.read_bgra();
+    if(Ptr.IsNull(pixels)){return false;}
+    const size=self.width*self.height*4;
+    const filebuf=Ptr.Alloc(size+64);
+    Ptr.StoreI32(filebuf,19778);
+    Ptr.StoreI32(Ptr.Add(filebuf,2),size+54);
+    Ptr.StoreI32(Ptr.Add(filebuf,10),54);
+    Ptr.StoreI32(Ptr.Add(filebuf,14),40);
+    Ptr.StoreI32(Ptr.Add(filebuf,18),self.width);
+    Ptr.StoreI32(Ptr.Add(filebuf,22),self.height);
+    Ptr.StoreI32(Ptr.Add(filebuf,26),2097153);
+    Ptr.StoreI32(Ptr.Add(filebuf,34),size);
+    var row:int64=0;
+    while(row<self.height){
+        const srcRow=self.height-1-row;
+        var col:int64=0;
+        while(col<self.width){
+            const px=Ptr.LoadI32(Ptr.Add(pixels,(srcRow*self.width+col)*4));
+            Ptr.StoreI32(Ptr.Add(filebuf,54+(row*self.width+col)*4),px);
+            col+=1;
+        }
+        row+=1;
+    }
+    const wpath=d_wide(file);
+    const hf=Ptr.CallPtr(d_k("CreateFileW"),wpath,1073741824,0,Ptr.Null(),2,128,Ptr.Null());
+    Ptr.Free(wpath);
+    var ok=false;
+    if(!Ptr.IsNull(hf) && Ptr.CallI32(d_k("GetFileType"),hf)>0){
+        const written=Ptr.Alloc(8);
+        ok=Ptr.CallI32(d_k("WriteFile"),hf,filebuf,size+54,written,Ptr.Null())!=0;
+        Ptr.Free(written);
+        Ptr.CallI32(d_k("CloseHandle"),hf);
+    }
+    Ptr.Free(filebuf);Ptr.Free(pixels);
+    return ok;
+}
+
+pub fn image_from_bgra(buf:ptr,w:int64,h:int64)->Dx12Image{
+    if(!self.valid() || Ptr.IsNull(buf) || w<=0 || h<=0){return empty_image();}
+    self.inStream=true;
+    const out=self.d_upload_tex(buf,w,h);
+    self.inStream=false;
+    return out;
+}
+
+pub fn poll(){
+    if(!self.valid() || Ptr.IsNull(self.win)){return;}
+    self.code=0;self.wheel=0;self.input="";self.changed=false;
+    var ck=Ptr.CallI32(d_u("GetAsyncKeyState"),17)%65536;if(ck<0){ck+=65536;}self.ctrl=ck>=32768;
+    var sk=Ptr.CallI32(d_u("GetAsyncKeyState"),16)%65536;if(sk<0){sk+=65536;}self.shift=sk>=32768;
+    if(Ptr.CallI32(d_u("IsWindow"),self.win)==0){self.closed=true;return;}
+    const msg=Ptr.Alloc(64);
+    const peek=d_u("PeekMessageW");
+    var guard:int32=0;
+    while(guard<128){
+        guard+=1;
+        if(Ptr.CallI32(peek,msg,self.win,0,0,1)==0){break;}
+        const kind=Ptr.LoadI32(Ptr.Add(msg,8));
+        if(kind==18 || kind==16){
+            if(kind==18 || Ptr.LoadPtr(msg)==self.win){self.closed=true;Ptr.Free(msg);return;}
+        }
+        Ptr.CallI32(d_u("TranslateMessage"),msg);
+        Ptr.CallI32(d_u("DispatchMessageW"),msg);
+        if(kind==512 || kind==513 || kind==516 || kind==519){
+            const lp=Ptr.LoadI64(Ptr.Add(msg,24));
+            var mx=lp%65536;if(mx>32767){mx-=65536;}
+            var my=(lp/65536)%65536;if(my>32767){my-=65536;}
+            self.x=mx;self.y=my;
+        }
+        if(kind==513){self.lbtn=true;self.code=513;}
+        else if(kind==514){self.lbtn=false;if(self.code==0){self.code=514;}}
+        else if(kind==516){self.rbtn=true;self.code=516;}
+        else if(kind==517){self.rbtn=false;if(self.code==0){self.code=517;}}
+        else if(kind==519){self.mbtn=true;self.code=519;}
+        else if(kind==520){self.mbtn=false;if(self.code==0){self.code=520;}}
+        else if(kind==522){
+            var delta=Ptr.LoadU8(Ptr.Add(msg,18))+256*Ptr.LoadU8(Ptr.Add(msg,19));
+            if(delta>32767){delta-=65536;}
+            self.wheel_rem+=delta;
+            self.wheel=self.wheel_rem/120;
+            self.wheel_rem-=self.wheel*120;
+            self.code=522;
+        }else if(kind==256){
+            self.code=Ptr.LoadI64(Ptr.Add(msg,16));
+        }else if(kind==258){
+            const u=Ptr.LoadI64(Ptr.Add(msg,16));
+            if(u>=32 && !self.ctrl){self.input=self.input+d_utf8_char(u);}
+        }
+    }
+    Ptr.Free(msg);
+    const cr=Ptr.Alloc(16);
+    Ptr.CallI32(d_u("GetClientRect"),self.win,cr);
+    const cw=Ptr.LoadI32(Ptr.Add(cr,8));
+    const ch=Ptr.LoadI32(Ptr.Add(cr,12));
+    Ptr.Free(cr);
+    if(cw>0 && ch>0){self.resize(cw,ch);}
+}
+
+pub fn close(){
+    if(self.closed){return;}
+    self.closed=true;
+    if(OperatingSystem.platform()!="windows"){return;}
+    // Flush pending GPU work before releasing objects.
+    if(!Ptr.IsNull(self.device) && !Ptr.IsNull(self.list) && !Ptr.IsNull(self.queue) && !Ptr.IsNull(self.fence) && !Ptr.IsNull(self.execArr)){
+        self.d_reset_list();
+        self.d_submit_wait();
+    }
+    var rci:int32=0;
+    while(rci<self.refsToRelease.Len()){
+        d_rel(self.refsToRelease.Get(rci));
+        rci+=1;
+    }
+    self.refsToRelease.Clear();
+    d_rel(self.readback);self.readback=Ptr.Null();
+    d_rel(self.bb0);self.bb0=Ptr.Null();
+    d_rel(self.bb1);self.bb1=Ptr.Null();
+    d_rel(self.offTex);self.offTex=Ptr.Null();
+    d_rel(self.swap);self.swap=Ptr.Null();
+    d_rel(self.psoColor);self.psoColor=Ptr.Null();
+    d_rel(self.psoTri);self.psoTri=Ptr.Null();
+    d_rel(self.psoTex);self.psoTex=Ptr.Null();
+    d_rel(self.rootSig);self.rootSig=Ptr.Null();
+    d_rel(self.rtHeap);self.rtHeap=Ptr.Null();
+    d_rel(self.srvHeap);self.srvHeap=Ptr.Null();
+    d_rel(self.list);self.list=Ptr.Null();
+    d_rel(self.alloc);self.alloc=Ptr.Null();
+    d_rel(self.fence);self.fence=Ptr.Null();
+    if(!Ptr.IsNull(self.ev)){Ptr.CallI32(d_k("CloseHandle"),self.ev);self.ev=Ptr.Null();}
+    if(!Ptr.IsNull(self.queue)){d_rel(self.queue);self.queue=Ptr.Null();}
+    if(!Ptr.IsNull(self.device)){d_rel(self.device);self.device=Ptr.Null();}
+    if(!Ptr.IsNull(self.factory)){d_rel(self.factory);self.factory=Ptr.Null();}
+    if(!Ptr.IsNull(self.execArr)){Ptr.Free(self.execArr);self.execArr=Ptr.Null();}
+    if(!Ptr.IsNull(self.win)){Ptr.CallI32(d_u("DestroyWindow"),self.win);self.win=Ptr.Null();}
+}
+}
+
+fn d_empty_host(w:int64,h:int64)->Dx12Host{
+    const draws:List<Dx12Draw> = List.New();
+    return new Dx12Host{win:Ptr.Null(),device:Ptr.Null(),queue:Ptr.Null(),swap:Ptr.Null(),
+        alloc:Ptr.Null(),list:Ptr.Null(),fence:Ptr.Null(),ev:Ptr.Null(),execArr:Ptr.Null(),fenceVal:0,
+        rtHeap:Ptr.Null(),srvHeap:Ptr.Null(),rtvInc:0,srvInc:0,cpuRtv:0,cpuSrv:0,gpuSrv:0,
+        offTex:Ptr.Null(),bb0:Ptr.Null(),bb1:Ptr.Null(),offState:4,
+        psoColor:Ptr.Null(),psoTri:Ptr.Null(),psoTex:Ptr.Null(),rootSig:Ptr.Null(),readback:Ptr.Null(),readCap:0,nextSrv:8,
+        hwndOwner:Ptr.Null(),factory:Ptr.Null(),deviceLabel:"",
+        width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_rem:0,ctrl:false,shift:false,lbtn:false,rbtn:false,mbtn:false,inStream:false,nextStreamSrv:900,
+        draws:draws,refsToRelease:List.New(),clipOn:false,clipX:0,clipY:0,clipW:0,clipH:0};
+}
+
+fn d_res_desc_tex(w:int64,h:int64,flags:int64)->ptr{
+    const rd=Ptr.Alloc(56);
+    Ptr.StoreI32(rd,3);
+    Ptr.StoreI64(Ptr.Add(rd,16),w);
+    Ptr.StoreI32(Ptr.Add(rd,24),h);
+    Ptr.StoreI32(Ptr.Add(rd,28),65537);
+    Ptr.StoreI32(Ptr.Add(rd,32),87);
+    Ptr.StoreI32(Ptr.Add(rd,36),1);
+    Ptr.StoreI32(Ptr.Add(rd,44),0);
+    Ptr.StoreI32(Ptr.Add(rd,48),flags);
+    return rd;
+}
+
+fn d_res_desc_buf(byteSize:int64)->ptr{
+    const rd=Ptr.Alloc(56);
+    Ptr.StoreI32(rd,1);
+    Ptr.StoreI64(Ptr.Add(rd,16),byteSize);
+    Ptr.StoreI32(Ptr.Add(rd,24),1);
+    Ptr.StoreI32(Ptr.Add(rd,28),65537);
+    Ptr.StoreI32(Ptr.Add(rd,32),0);
+    Ptr.StoreI32(Ptr.Add(rd,36),1);
+    Ptr.StoreI32(Ptr.Add(rd,44),1);
+    Ptr.StoreI32(Ptr.Add(rd,48),0);
+    return rd;
+}
+
+fn d_barrier(list:ptr,res:ptr,before:int64,after:int64){
+    if(Ptr.IsNull(res)||before==after){return;}
+    const b=Ptr.Alloc(32);
+    Ptr.StoreI32(b,0);
+    Ptr.StoreI32(Ptr.Add(b,4),0);
+    Ptr.StorePtr(Ptr.Add(b,8),res);
+    Ptr.StoreI32(Ptr.Add(b,16),-1);
+    Ptr.StoreI32(Ptr.Add(b,20),before);
+    Ptr.StoreI32(Ptr.Add(b,24),after);
+    Ptr.CallVoid(d_vt(list,26),list,1,b);
+    Ptr.Free(b);
+}
+
+fn d_scene_heap(device:ptr,kind:int64)->ptr{
+    const desc=Ptr.Alloc(16);
+    Ptr.StoreI32(desc,kind);Ptr.StoreI32(Ptr.Add(desc,4),1);
+    const iid=d_iid("1d47fb8e6c61494f90f7127bb763fa51");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,14),device,desc,iid,out);
+    var heap=Ptr.Null();
+    if(status==0){heap=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(desc);
+    return heap;
+}
+
+fn d_scene_buffer(device:ptr,size:int64,heap:int64,state:int64)->ptr{
+    const properties=Ptr.Alloc(20);
+    Ptr.StoreI32(properties,heap);
+    Ptr.StoreI32(Ptr.Add(properties,12),1);Ptr.StoreI32(Ptr.Add(properties,16),1);
+    const resource=d_res_desc_buf(size);
+    const iid=d_iid("be4264692ea75940bc795b5c98040fad");
+    const out=Ptr.Alloc(8);
+    const status=Ptr.CallI32(d_vt(device,27),device,properties,0,resource,state,Ptr.Null(),iid,out);
+    var result=Ptr.Null();
+    if(status==0){result=Ptr.LoadPtr(out);}
+    Ptr.Free(out);Ptr.Free(iid);Ptr.Free(resource);Ptr.Free(properties);
+    return result;
+}
+
+pub class Dx12Scene {
+    width:int64; height:int64;
+    device:ptr; queue:ptr; alloc:ptr; list:ptr; fence:ptr; event:ptr; value:int64;
+    color:ptr; depth:ptr; colorHeap:ptr; depthHeap:ptr; rtv:int64; dsv:int64; colorState:int64;
+    root:ptr; pipeline:ptr; clearPipe:ptr; scratch:ptr;
+    stream:ptr; mapped:ptr; streamCap:int64; streamUsed:int64; frameBytes:int64; retired:List<ptr>;
+    readback:ptr; readCap:int64;
+    active:bool; submitted:bool; waiting:bool; lost:bool;
+
+    fn make_commands()->bool{
+        const slot=Ptr.Alloc(8);
+        const allocator=d_iid("e4de026159af094bb999b44d73f09b24");
+        const graphics=d_iid("0f0d165b1bac85418ba8b3ae42a5a455");
+        const sync=d_iid("cf3d750ad8c4914badf6be5a60d95a76");
+        if(Ptr.CallI32(d_vt(self.device,9),self.device,0,allocator,slot)==0){self.alloc=Ptr.LoadPtr(slot);}
+        if(!Ptr.IsNull(self.alloc) && Ptr.CallI32(d_vt(self.device,12),self.device,0,0,self.alloc,Ptr.Null(),graphics,slot)==0){
+            self.list=Ptr.LoadPtr(slot);
+        }
+        if(Ptr.CallI32(d_vt(self.device,36),self.device,0,0,sync,slot)==0){self.fence=Ptr.LoadPtr(slot);}
+        Ptr.Free(slot);Ptr.Free(allocator);Ptr.Free(graphics);Ptr.Free(sync);
+        if(Ptr.IsNull(self.list) || Ptr.IsNull(self.fence)){return false;}
+        if(Ptr.CallI32(d_vt(self.list,9),self.list)!=0){return false;}
+        self.event=Ptr.CallPtr(d_k("CreateEventW"),Ptr.Null(),0,0,Ptr.Null());
+        return !Ptr.IsNull(self.event);
+    }
+
+    fn setup(win:Dx12Host)->bool{
+        self.device=win.device;d_retain(self.device);
+        self.queue=win.queue;d_retain(self.queue);
+        self.color=win.d_create_tex(self.width,self.height,1,4);
+        const depthDesc=d_res_desc_tex(self.width,self.height,2);
+        Ptr.StoreI32(Ptr.Add(depthDesc,32),40);
+        self.depth=win.d_commit_res(1,depthDesc,16);
+        self.colorHeap=d_scene_heap(self.device,2);
+        self.depthHeap=d_scene_heap(self.device,3);
+        if(Ptr.IsNull(self.color) || Ptr.IsNull(self.depth) || Ptr.IsNull(self.colorHeap) || Ptr.IsNull(self.depthHeap)){return false;}
+        self.rtv=win.d_heap_cpu(self.colorHeap);self.dsv=win.d_heap_cpu(self.depthHeap);
+        if(self.rtv==0 || self.dsv==0){return false;}
+        Ptr.CallVoid(d_vt(self.device,20),self.device,self.color,Ptr.Null(),self.rtv);
+        Ptr.CallVoid(d_vt(self.device,21),self.device,self.depth,Ptr.Null(),self.dsv);
+        self.root=d_scene_root(self.device);
+        if(Ptr.IsNull(self.root)){return false;}
+        const shader=d_scene_shader();
+        const vs=d_compile("SceneVertex","vs_5_1",shader,Ptr.Null());
+        const clear=d_compile("ClearVertex","vs_5_1",shader,Ptr.Null());
+        const ps=d_compile("SceneFragment","ps_5_1",shader,Ptr.Null());
+        if(!Ptr.IsNull(vs) && !Ptr.IsNull(clear) && !Ptr.IsNull(ps)){
+            self.pipeline=d_scene_pso(self.device,self.root,vs,ps,false);
+            self.clearPipe=d_scene_pso(self.device,self.root,clear,ps,true);
+        }
+        d_rel(vs);d_rel(clear);d_rel(ps);
+        if(Ptr.IsNull(self.pipeline) || Ptr.IsNull(self.clearPipe) || !self.make_commands()){return false;}
+        self.scratch=Ptr.Alloc(256);
+        return true;
+    }
+
+    fn reset(pipeline:ptr)->bool{
+        return Ptr.CallI32(d_vt(self.alloc,8),self.alloc)==0 &&
+            Ptr.CallI32(d_vt(self.list,10),self.list,self.alloc,pipeline)==0;
+    }
+
+    fn wait()->bool{
+        if(!self.waiting){return true;}
+        const completed=Ptr.CallI64(d_vt(self.fence,8),self.fence);
+        if(completed<0){self.waiting=false;return false;}
+        if(completed<self.value){
+            if(Ptr.CallI32(d_k("ResetEvent"),self.event)==0 ||
+               Ptr.CallI32(d_vt(self.fence,9),self.fence,self.value,self.event)!=0 ||
+               Ptr.CallI32(d_k("WaitForSingleObject"),self.event,5000)!=0){return false;}
+            if(Ptr.CallI64(d_vt(self.fence,8),self.fence)<self.value){return false;}
+        }
+        self.waiting=false;
+        return true;
+    }
+
+    fn queued()->bool{
+        if(Ptr.CallI32(d_vt(self.list,9),self.list)!=0){self.lost=true;return false;}
+        const lists=Ptr.Add(self.scratch,232);
+        Ptr.StorePtr(lists,self.list);
+        Ptr.CallVoid(d_vt(self.queue,10),self.queue,1,lists);
+        self.value+=1;self.waiting=true;
+        if(Ptr.CallI32(d_vt(self.queue,14),self.queue,self.fence,self.value)!=0 || !self.wait()){
+            self.lost=true;return false;
+        }
+        return true;
+    }
+
+    fn close_scene(){
+        if(self.active && !Ptr.IsNull(self.list)){Ptr.CallI32(d_vt(self.list,9),self.list);self.active=false;}
+        // If a hung device still owns queued commands, retain their resources
+        // rather than free GPU memory that might still be in use.
+        if(self.waiting && !self.wait() && Ptr.CallI32(d_vt(self.device,37),self.device)==0){return;}
+        if(!Ptr.IsNull(self.mapped)){Ptr.CallVoid(d_vt(self.stream,9),self.stream,0,Ptr.Null());}
+        d_rel(self.stream);self.stream=Ptr.Null();self.mapped=Ptr.Null();
+        var i:int32=0;
+        while(i<self.retired.Len()){d_rel(self.retired.Get(i));i+=1;}
+        self.retired.Clear();
+        d_rel(self.readback);self.readback=Ptr.Null();
+        d_rel(self.color);self.color=Ptr.Null();d_rel(self.depth);self.depth=Ptr.Null();
+        d_rel(self.colorHeap);self.colorHeap=Ptr.Null();d_rel(self.depthHeap);self.depthHeap=Ptr.Null();
+        d_rel(self.root);self.root=Ptr.Null();d_rel(self.pipeline);self.pipeline=Ptr.Null();d_rel(self.clearPipe);self.clearPipe=Ptr.Null();
+        d_rel(self.list);self.list=Ptr.Null();d_rel(self.alloc);self.alloc=Ptr.Null();d_rel(self.fence);self.fence=Ptr.Null();
+        if(!Ptr.IsNull(self.event)){Ptr.CallI32(d_k("CloseHandle"),self.event);self.event=Ptr.Null();}
+        d_rel(self.queue);self.queue=Ptr.Null();d_rel(self.device);self.device=Ptr.Null();
+        if(!Ptr.IsNull(self.scratch)){Ptr.Free(self.scratch);self.scratch=Ptr.Null();}
+        self.submitted=false;self.waiting=false;
+    }
+
+    fn viewport(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
+        const data=self.scratch;
+        const tmp=Ptr.Add(data,80);
+        d_putf(data,0,x as float64,tmp);d_putf(data,4,y as float64,tmp);
+        d_putf(data,8,w as float64,tmp);d_putf(data,12,h as float64,tmp);
+        Ptr.StoreI32(Ptr.Add(data,16),0);Ptr.StoreI32(Ptr.Add(data,20),0x3f800000);
+        Ptr.CallVoid(d_vt(self.list,21),self.list,1,data);
+        return true;
+    }
+
+    fn scissor(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.active || x<0 || y<0 || w<1 || h<1 || x>self.width-w || y>self.height-h){return false;}
+        const data=self.scratch;
+        Ptr.StoreI32(data,x);Ptr.StoreI32(Ptr.Add(data,4),y);
+        Ptr.StoreI32(Ptr.Add(data,8),x+w);Ptr.StoreI32(Ptr.Add(data,12),y+h);
+        Ptr.CallVoid(d_vt(self.list,22),self.list,1,data);
+        return true;
+    }
+
+    fn color_constants(rgb:int64,opaque:bool){
+        const data=Ptr.Add(self.scratch,64);
+        const tmp=Ptr.Add(self.scratch,80);
+        d_putf(data,0,(((rgb/65536)%256) as float64)/255.0,tmp);
+        d_putf(data,4,(((rgb/256)%256) as float64)/255.0,tmp);
+        d_putf(data,8,((rgb%256) as float64)/255.0,tmp);
+        var alpha:int64=0;
+        if(opaque){alpha=0x3f800000;}
+        Ptr.StoreI32(Ptr.Add(data,12),alpha);
+    }
+
+    fn begin_scene(rgb:int64,transparent:bool)->bool{
+        if(!scene_valid(self) || self.active || self.waiting || rgb<0 || rgb>0xffffff || !self.reset(self.clearPipe)){return false;}
+        self.active=true;self.submitted=false;self.streamUsed=0;self.frameBytes=0;
+        d_barrier(self.list,self.color,self.colorState,4);
+        self.colorState=4;
+        self.viewport(0,0,self.width,self.height);
+        self.scissor(0,0,self.width,self.height);
+        Ptr.StoreI64(self.scratch,self.rtv);
+        Ptr.StoreI64(Ptr.Add(self.scratch,8),self.dsv);
+        Ptr.CallVoid(d_vt(self.list,46),self.list,1,self.scratch,0,Ptr.Add(self.scratch,8));
+        Ptr.CallVoid(d_vt(self.list,30),self.list,self.root);
+        Ptr.CallVoid(d_vt(self.list,20),self.list,4);
+        self.color_constants(rgb,!transparent);
+        Ptr.CallVoid(d_vt(self.list,36),self.list,0,4,Ptr.Add(self.scratch,64),16);
+        // Cover every pixel with depth 1.0. This keeps all COM calls on the
+        // validated integer/pointer ABI; ClearDepthStencilView takes a mixed FLOAT.
+        Ptr.CallVoid(d_vt(self.list,12),self.list,3,1,0,0);
+        Ptr.CallVoid(d_vt(self.list,25),self.list,self.pipeline);
+        return true;
+    }
+
+    fn reserve(bytes:int64)->int64{
+        if(bytes<1 || bytes>134217728){return -1;}
+        const length=(bytes+15)/16*16;
+        if(self.frameBytes>134217728-length){return -1;}
+        if(self.streamUsed+length>self.streamCap){
+            var capacity=self.streamCap*2;
+            if(capacity<65536){capacity=65536;}
+            while(capacity<length){capacity*=2;}
+            if(capacity>134217728){capacity=134217728;}
+            const replacement=d_scene_buffer(self.device,capacity,2,2755);
+            if(Ptr.IsNull(replacement)){return -1;}
+            const slot=Ptr.Add(self.scratch,240);
+            Ptr.StorePtr(slot,Ptr.Null());
+            if(Ptr.CallI32(d_vt(replacement,8),replacement,0,Ptr.Null(),slot)!=0){d_rel(replacement);return -1;}
+            const mapped=Ptr.LoadPtr(slot);
+            if(Ptr.IsNull(mapped)){d_rel(replacement);return -1;}
+            if(!Ptr.IsNull(self.stream)){
+                Ptr.CallVoid(d_vt(self.stream,9),self.stream,0,Ptr.Null());
+                self.retired.Push(self.stream);
+            }
+            self.stream=replacement;self.mapped=mapped;self.streamCap=capacity;self.streamUsed=0;
+        }
+        const offset=self.streamUsed;
+        self.streamUsed+=length;self.frameBytes+=length;
+        return offset;
+    }
+
+    fn draw_stream(m:ptr,rgb:int64,positions:ptr,vertexCount:int64,stride:int64,indices:ptr,count:int64,indexBytes:int64)->bool{
+        if(!self.active || Ptr.IsNull(m) || Ptr.IsNull(positions) || rgb<0 || rgb>0xffffff ||
+           vertexCount<3 || vertexCount>1048576 || stride<12 || stride>4096 || count<3 || count>3145728 || count%3!=0){return false;}
+        const indexed=!Ptr.IsNull(indices);
+        if(!indexed && (indexBytes!=0 || count>vertexCount)){return false;}
+        if(indexed && indexBytes!=2 && indexBytes!=4){return false;}
+        if(indexed){
+            var i:int64=0;
+            while(i<count){
+                const slot=Ptr.Add(indices,i*indexBytes);
+                var index=Ptr.LoadU8(slot)+256*Ptr.LoadU8(Ptr.Add(slot,1));
+                if(indexBytes==4){index=Ptr.LoadI32(slot);}
+                if(index<0 || index>=vertexCount){return false;}
+                i+=1;
+            }
+        }
+        const constants=self.scratch;
+        const tmp=Ptr.Add(constants,80);
+        var at:int64=0;
+        while(at<16){
+            const component=Ptr.LoadF64(Ptr.Add(m,at*8));
+            if(!(Math.Abs(component)<=1.0e30)){return false;}
+            d_putf(constants,at*4,component,tmp);
+            at+=1;
+        }
+        self.color_constants(rgb,true);
+        const size=vertexCount*12;
+        const indexStart=(size+15)/16*16;
+        const indexSize=count*indexBytes;
+        const offset=self.reserve(indexStart+indexSize);
+        if(offset<0){return false;}
+        const copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        const dst=Ptr.Add(self.mapped,offset);
+        if(stride==12){Ptr.CallPtr(copy,dst,positions,size);}
+        else{
+            var row:int64=0;
+            while(row<vertexCount){Ptr.CallPtr(copy,Ptr.Add(dst,row*12),Ptr.Add(positions,row*stride),12);row+=1;}
+        }
+        const address=Ptr.CallI64(d_vt(self.stream,11),self.stream)+offset;
+        const vb=Ptr.Add(self.scratch,96);
+        Ptr.StoreI64(vb,address);Ptr.StoreI32(Ptr.Add(vb,8),size);Ptr.StoreI32(Ptr.Add(vb,12),12);
+        Ptr.CallVoid(d_vt(self.list,36),self.list,0,20,constants,0);
+        Ptr.CallVoid(d_vt(self.list,44),self.list,0,1,vb);
+        if(indexed){
+            Ptr.CallPtr(copy,Ptr.Add(dst,indexStart),indices,indexSize);
+            const ib=Ptr.Add(self.scratch,112);
+            Ptr.StoreI64(ib,address+indexStart);Ptr.StoreI32(Ptr.Add(ib,8),indexSize);
+            var format:int64=57;
+            if(indexBytes==4){format=42;}
+            Ptr.StoreI32(Ptr.Add(ib,12),format);
+            Ptr.CallVoid(d_vt(self.list,43),self.list,ib);
+            Ptr.CallVoid(d_vt(self.list,13),self.list,count,1,0,0,0);
+        }else{Ptr.CallVoid(d_vt(self.list,12),self.list,count,1,0,0);}
+        return true;
+    }
+
+    fn end_scene()->bool{
+        if(!self.active){return false;}
+        self.active=false;
+        d_barrier(self.list,self.color,self.colorState,128);
+        self.colorState=128;
+        if(!self.queued()){return false;}
+        var i:int32=0;
+        while(i<self.retired.Len()){d_rel(self.retired.Get(i));i+=1;}
+        self.retired.Clear();self.submitted=true;
+        return true;
+    }
+
+    fn read_scene(x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+        if(!scene_valid(self) || !self.submitted || self.active || self.waiting || Ptr.IsNull(out) ||
+           w<1 || h<1 || x<0 || y<0 || x>self.width-w || y>self.height-h){return false;}
+        const pitch=(w*4+255)/256*256;
+        const required=pitch*h;
+        if(Ptr.IsNull(self.readback) || self.readCap<required){
+            const next=d_scene_buffer(self.device,required,3,1024);
+            if(Ptr.IsNull(next)){return false;}
+            d_rel(self.readback);self.readback=next;self.readCap=required;
+        }
+        if(!self.reset(self.pipeline)){return false;}
+        d_barrier(self.list,self.color,128,2048);
+        const dst=self.scratch;
+        const src=Ptr.Add(dst,48);
+        const box=Ptr.Add(dst,96);
+        Ptr.StorePtr(dst,self.readback);Ptr.StoreI32(Ptr.Add(dst,8),1);Ptr.StoreI64(Ptr.Add(dst,16),0);
+        Ptr.StoreI32(Ptr.Add(dst,24),87);Ptr.StoreI32(Ptr.Add(dst,28),w);Ptr.StoreI32(Ptr.Add(dst,32),h);
+        Ptr.StoreI32(Ptr.Add(dst,36),1);Ptr.StoreI32(Ptr.Add(dst,40),pitch);
+        Ptr.StorePtr(src,self.color);Ptr.StoreI32(Ptr.Add(src,8),0);Ptr.StoreI32(Ptr.Add(src,16),0);
+        Ptr.StoreI32(box,x);Ptr.StoreI32(Ptr.Add(box,4),y);Ptr.StoreI32(Ptr.Add(box,8),0);
+        Ptr.StoreI32(Ptr.Add(box,12),x+w);Ptr.StoreI32(Ptr.Add(box,16),y+h);Ptr.StoreI32(Ptr.Add(box,20),1);
+        Ptr.CallVoid(d_vt(self.list,16),self.list,dst,0,0,0,src,box);
+        d_barrier(self.list,self.color,2048,128);
+        if(!self.queued()){return false;}
+        const slot=Ptr.Add(self.scratch,240);
+        Ptr.StorePtr(slot,Ptr.Null());
+        if(Ptr.CallI32(d_vt(self.readback,8),self.readback,0,Ptr.Null(),slot)!=0){return false;}
+        const bytes=Ptr.LoadPtr(slot);
+        if(Ptr.IsNull(bytes)){Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());return false;}
+        const copy=Ptr.Resolve("msvcrt.dll","memcpy");
+        var row:int64=0;
+        while(row<h){Ptr.CallPtr(copy,Ptr.Add(out,row*w*4),Ptr.Add(bytes,row*pitch),w*4);row+=1;}
+        Ptr.CallVoid(d_vt(self.readback,9),self.readback,0,Ptr.Null());
+        return true;
+    }
+}
+
+pub fn new_scene(win:Dx12Host,w:int64,h:int64)->Dx12Scene{
+    const nil=Ptr.Null();
+    const scene=new Dx12Scene{width:w,height:h,device:nil,queue:nil,alloc:nil,list:nil,fence:nil,event:nil,value:0,
+        color:nil,depth:nil,colorHeap:nil,depthHeap:nil,rtv:0,dsv:0,colorState:4,root:nil,pipeline:nil,clearPipe:nil,scratch:nil,
+        stream:nil,mapped:nil,streamCap:0,streamUsed:0,frameBytes:0,retired:List.New(),readback:nil,readCap:0,
+        active:false,submitted:false,waiting:false,lost:false};
+    if(!valid(win) || w<1 || h<1 || w>8192 || h>8192){return scene;}
+    if(!scene.setup(win)){scene.close_scene();}
+    return scene;
+}
+
+pub fn scene_valid(s:Dx12Scene)->bool{
+    return OperatingSystem.platform()=="windows" && !s.lost && !Ptr.IsNull(s.device) && !Ptr.IsNull(s.queue) &&
+        !Ptr.IsNull(s.color) && !Ptr.IsNull(s.depth) && !Ptr.IsNull(s.pipeline) && !Ptr.IsNull(s.scratch);
+}
+pub fn close_scene(s:Dx12Scene){s.close_scene();}
+pub fn begin_scene(s:Dx12Scene,rgb:int64)->bool{return s.begin_scene(rgb,false);}
+pub fn begin_overlay_scene(s:Dx12Scene)->bool{return s.begin_scene(0,true);}
+pub fn scene_viewport(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return s.viewport(x,y,w,h);}
+pub fn scene_scissor(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return s.scissor(x,y,w,h);}
+pub fn scene_draw_stream(s:Dx12Scene,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,indices:ptr,count:int64,indexBytes:int64)->bool{
+    return s.draw_stream(m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
+}
+pub fn end_scene(s:Dx12Scene)->bool{return s.end_scene();}
+pub fn scene_read(s:Dx12Scene,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{return s.read_scene(x,y,w,h,out);}
+pub fn scene_rgb(s:Dx12Scene,x:int64,y:int64)->int64{
+    if(!scene_valid(s)){return -1;}
+    const pixel=Ptr.Alloc(4);
+    var rgb:int64=-1;
+    if(s.read_scene(x,y,1,1,pixel)){
+        rgb=Ptr.LoadU8(pixel)+256*Ptr.LoadU8(Ptr.Add(pixel,1))+65536*Ptr.LoadU8(Ptr.Add(pixel,2));
+    }
+    Ptr.Free(pixel);
+    return rgb;
+}
+pub fn draw_scene(win:Dx12Host,s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->bool{return win.d_scene_region(s,x,y,w,h);}
+
+pub fn new_offscreen(w:int64,h:int64)->Dx12Host{
+    var win=d_empty_host(w,h);
+    if(OperatingSystem.platform()!="windows" || w<=0 || h<=0){return win;}
+    if(!win.d_init_gpu(false)){win.closed=true;}
+    return win;
+}
+
+pub fn open(title:string,w:int64,h:int64)->Dx12Host{
+    var win=d_empty_host(w,h);
+    if(OperatingSystem.platform()!="windows" || w<=0 || h<=0){return win;}
+    Ptr.CallI32(d_u("SetProcessDPIAware"));
+    const inst=Ptr.CallPtr(d_k("GetModuleHandleW"),0);
+    const name=d_wide("WangDx12HostWindow");
+    const wc=Ptr.Alloc(72);
+    if(Ptr.CallI32(d_u("GetClassInfoW"),inst,name,wc)==0){
+        Ptr.StoreI32(wc,3);
+        Ptr.StorePtr(Ptr.Add(wc,8),d_u("DefWindowProcW"));
+        Ptr.StorePtr(Ptr.Add(wc,24),inst);
+        Ptr.StorePtr(Ptr.Add(wc,40),Ptr.CallPtr(d_u("LoadCursorW"),0,32512));
+        Ptr.StorePtr(Ptr.Add(wc,64),name);
+        if(Ptr.CallI32(d_u("RegisterClassW"),wc)==0){
+            Io.Println("RegisterClassW DX12 failed");
+            Ptr.Free(wc);Ptr.Free(name);
+            return win;
+        }
+    }
+    const caption=d_wide(title);
+    const rect=Ptr.Alloc(16);
+    Ptr.StoreI32(rect,0);Ptr.StoreI32(Ptr.Add(rect,4),0);
+    Ptr.StoreI32(Ptr.Add(rect,8),win.width);Ptr.StoreI32(Ptr.Add(rect,12),win.height);
+    Ptr.CallI32(d_u("AdjustWindowRect"),rect,114229248,0);
+    const ww=Ptr.LoadI32(Ptr.Add(rect,8))-Ptr.LoadI32(rect);
+    const wh=Ptr.LoadI32(Ptr.Add(rect,12))-Ptr.LoadI32(Ptr.Add(rect,4));
+    Ptr.Free(rect);
+    const hwnd=Ptr.CallPtr(d_u("CreateWindowExW"),0,name,caption,114229248,80,80,ww,wh,Ptr.Null(),Ptr.Null(),inst,Ptr.Null());
+    Ptr.Free(caption);Ptr.Free(wc);Ptr.Free(name);
+    if(Ptr.IsNull(hwnd)){win.closed=true;return win;}
+    win.win=hwnd; Ptr.CallVoid(d_u("ShowWindow"),hwnd,5);
+    Ptr.CallVoid(d_u("UpdateWindow"),hwnd);
+    if(!win.d_init_gpu(true)){win.closed=true;return win;}
+    return win;
+}
+
+pub fn empty_image()->Dx12Image{
+    return new Dx12Image{tex:Ptr.Null(),w:0,h:0,device:Ptr.Null(),srvGpu:0,slot:-1};
+}
+
+fn d_mkdraw(kind:int64)->Dx12Draw{
+    return new Dx12Draw{kind:kind,x0:0.0,y0:0.0,x1:0.0,y1:0.0,x2:0.0,y2:0.0,u0:0.0,v0:0.0,u1:1.0,v1:1.0,
+        r:1.0,g:1.0,b:1.0,a:1.0,srvGpu:0,clip:false,cx:0,cy:0,cw:0,ch:0};
+}
+
+fn d_set_scissor(list:ptr,d:Dx12Draw,fullW:int64,fullH:int64){
+    const scr=Ptr.Alloc(16);
+    var x=d.cx;var y=d.cy;var w=d.cw;var h=d.ch;
+    if(!d.clip){x=0;y=0;w=fullW;h=fullH;}
+    if(x<0){w+=x;x=0;}
+    if(y<0){h+=y;y=0;}
+    if(x+w>fullW){w=fullW-x;}
+    if(y+h>fullH){h=fullH-y;}
+    if(w<0){w=0;}
+    if(h<0){h=0;}
+    Ptr.StoreI32(scr,x);
+    Ptr.StoreI32(Ptr.Add(scr,4),y);
+    Ptr.StoreI32(Ptr.Add(scr,8),x+w);
+    Ptr.StoreI32(Ptr.Add(scr,12),y+h);
+    Ptr.CallVoid(d_vt(list,22),list,1,scr);
+    Ptr.Free(scr);
+}
+
+pub fn free_pixels(p:ptr){
+    if(!Ptr.IsNull(p)){Ptr.Free(p);}
+}
+
+pub fn supports_glsl()->bool{return false;}
+
+pub fn valid(win:Dx12Host)->bool{ return win.valid(); }
+pub fn device_name(win:Dx12Host)->string{ return win.device_name(); }
+pub fn rgba(win:Dx12Host,x:int64,y:int64,w:int64,h:int64,r:float64,g:float64,b:float64,a:float64){ win.rgba(x,y,w,h,r,g,b,a); }
+pub fn quad(win:Dx12Host,x:int64,y:int64,w:int64,h:int64,rgb:int64){ win.quad(x,y,w,h,rgb); }
+pub fn begin(win:Dx12Host,clearRgb:int64){ win.begin(clearRgb); }
+pub fn triangle_rgba(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64,opacity:float64){win.triangle_rgba(x0,y0,x1,y1,x2,y2,rgb,opacity);}
+pub fn triangle(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,x2:int64,y2:int64,rgb:int64){ win.triangle(x0,y0,x1,y1,x2,y2,rgb); }
+pub fn line(win:Dx12Host,x0:int64,y0:int64,x1:int64,y1:int64,thickness:int64,rgb:int64){ win.line(x0,y0,x1,y1,thickness,rgb); }
+pub fn clip(win:Dx12Host,x:int64,y:int64,w:int64,h:int64){ win.clip(x,y,w,h); }
+pub fn region(win:Dx12Host,img:Dx12Image,dx:int64,dy:int64,dw:int64,dh:int64,u0:float64,v0:float64,u1:float64,v1:float64){ win.region(img,dx,dy,dw,dh,u0,v0,u1,v1); }
+pub fn blit(win:Dx12Host,img:Dx12Image,x:int64,y:int64){ win.blit(img,x,y); }
+pub fn end(win:Dx12Host){ win.end(); }
+pub fn present(win:Dx12Host){ win.present(); }
+pub fn read_bgra(win:Dx12Host)->ptr{ return win.read_bgra(); }
+pub fn capture(win:Dx12Host,file:string)->bool{ return win.capture(file); }
+pub fn png(win:Dx12Host,path:string)->Dx12Image{ return win.png(path); }
+pub fn label(win:Dx12Host,s:string,w:int64,fg:int64,bg:int64)->Dx12Image{ return win.label(s,w,fg,bg); }
+pub fn label_with_font(win:Dx12Host,s:string,w:int64,fg:int64,bg:int64,font:ptr)->Dx12Image{ return win.label_with_font(s,w,fg,bg,font); }
+pub fn resize(win:Dx12Host,w:int64,h:int64)->bool{ return win.resize(w,h); }
+pub fn null_host()->Dx12Host{ return d_empty_host(64,64); }
+pub fn poll(win:Dx12Host){ win.poll(); }
+pub fn close(win:Dx12Host){ win.close(); }
+pub fn dispose_image(img:Dx12Image){ img.dispose(); }

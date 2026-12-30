@@ -21,4 +21,4 @@ None.
 
 ## Impact
 
-Only wang-gui owns this change: src/gui.wang, src/windows.wang, tests, README and this change directory. Existing application-level region calls remain source-compatible. No external package, shader compiler or software fallback. Windows x64 only; consumer integration is separate.
+Only wang-gui owns this change: src/Gui.wang, src/Windows.wang, tests, README and this change directory. Existing application-level region calls remain source-compatible. No external package, shader compiler or software fallback. Windows x64 only; consumer integration is separate.

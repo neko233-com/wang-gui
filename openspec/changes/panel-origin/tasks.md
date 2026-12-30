@@ -9,6 +9,6 @@
 
 ### Windows x64 · 2026-12-13
 
-Using the sibling Wang release CLI, `check src/gui.wang` passed. `test tests` and `test tests --native` passed 11/11 each, with no skips or unsupported cases. `openspec validate --all --strict --no-interactive` passed 11/11.
+Using the sibling Wang release CLI, `check src/Gui.wang` passed. `test tests` and `test tests --native` passed 11/11 each, with no skips or unsupported cases. `openspec validate --all --strict --no-interactive` passed 11/11.
 
-The README's `origin_hwnd.wang` native probe passed on NVIDIA GeForce RTX 5070 Ti (WGL, plugins off). Pixel assertions and inspection of `build/origin/panels.bmp` showed matching clipped shapes, lines, labels, PNGs and regions at independent origins (16,16) and (222,64). A directed click at client (250,138) hit the right panel and retained its original coordinates. This is a Windows HWND result, not a cross-platform rendering claim.
+The README's `OriginHwnd.wang` native probe passed on NVIDIA GeForce RTX 5070 Ti (WGL, plugins off). Pixel assertions and inspection of `build/origin/panels.bmp` showed matching clipped shapes, lines, labels, PNGs and regions at independent origins (16,16) and (222,64). A directed click at client (250,138) hit the right panel and retained its original coordinates. This is a Windows HWND result, not a cross-platform rendering claim.

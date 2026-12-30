@@ -13,4 +13,4 @@ The fixed-function mesh pass cannot express custom material previews. Applicatio
 None.
 
 ## Impact
-Only src/gui.wang, src/windows.wang, the standalone Wang probe and documentation. Windows x64 only; no new runtime or package dependency.
+Only src/Gui.wang, src/Windows.wang, the standalone Wang probe and documentation. Windows x64 only; no new runtime or package dependency.

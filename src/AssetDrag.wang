@@ -1,7 +1,7 @@
 // Bounded stable-domain asset drag on the existing caller-owned Event router.
 // No native input injection, file operations, implicit app mutation or row IDs.
 import "AssetBrowser.wang" as AssetBrowser;
-import "events.wang" as Events;
+import "Events.wang" as Events;
 @Version("1")
 const PayloadCapacity:int32=128;
 const PayloadKeyBytes:int64=65536;

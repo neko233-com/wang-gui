@@ -31,11 +31,11 @@ Run the affected test file in VM and native from the repository root with PowerS
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w check src/gui.wang --ownership
+& $w check src/Gui.wang --ownership
 & $w test tests/TreeRows.test.wang -j 1 --strict
 & $w test tests/TreeRows.test.wang --native -j 1 --strict
-& $w test tests/source.test.wang -j 1 --strict
-& $w test tests/source.test.wang --native -j 1 --strict
+& $w test tests/Source.test.wang -j 1 --strict
+& $w test tests/Source.test.wang --native -j 1 --strict
 ```
 
 The v0.7.0 library entry passed ownership checks on Wang 1.0.10. Also run `wang check <entry> --ownership` in the consuming package. For rendering changes, build the corresponding `*Gpu.wang` probe with `build-bin --backend native --no-plugins`, run Metal/CGL (Mac) or an available real host, and assert actual pixel readback. Use an owned temporary working directory and relative capture file for native FS scope; clean only your artifacts. Unfocused runners can validate geometry/refusal, not physical focus/drag. No full regression or external push unless the user-specified stage requires it.

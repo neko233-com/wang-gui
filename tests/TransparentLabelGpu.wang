@@ -1,6 +1,6 @@
 // Original synthetic glyph mask proof. Unpainted reference stays identical
 // except glyph coverage; same raster reused across foreground colors.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

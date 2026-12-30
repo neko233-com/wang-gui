@@ -1,5 +1,5 @@
 // Synthetic independent GPU readback; contains no application assets.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

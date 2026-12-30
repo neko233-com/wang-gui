@@ -1,4 +1,4 @@
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 @Version("1")
 fn Values(items:[string])->List<string>{const out:List<string> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}

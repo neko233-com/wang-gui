@@ -1,5 +1,5 @@
 // Actual macOS CGL program compile/link/draw/release and font/window lifecycle.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 @Version("1")
 fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{

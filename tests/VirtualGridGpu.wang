@@ -1,6 +1,6 @@
 // Actual GPU-only high-level asset grid. One billion logical entries, no asset
 // allocation; bounded admitted geometry/semantic hits and tiny BMP readback.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import OperatingSystem;
 import FileSystem;
 @Version("1")

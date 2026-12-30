@@ -3,29 +3,29 @@
 把列表、文本、布局、事件和绘制缓存分别交给独立模块。应用持有状态，窗口之间不共享焦点、命令或时钟。在本库 `tests/` 目录下新建测试文件，先放入下方导入块，再按需加入带 `@Test` 的片段。其余 `gui.*` 片段用于应用，需先 `import gui;` 并由调用方提供窗口 `view`。
 
 ```wang
-import "../src/tracks.wang" as tr;
-import "../src/virtual_list.wang" as rows;
-import "../src/text_flow.wang" as tf;
-import "../src/events.wang" as e;
-import "../src/retained.wang" as rt;
+import "../src/Tracks.wang" as tr;
+import "../src/VirtualList.wang" as rows;
+import "../src/TextFlow.wang" as tf;
+import "../src/Events.wang" as e;
+import "../src/Retained.wang" as rt;
 @Version("1")
 ```
 
 ## Ownership cleanup / 所有权检查
 
-`v0.7.0` 的库入口已通过 Wang 1.0.10 的 `wang check src/gui.wang --ownership`。下文的诊断数量记录了迁移各阶段的中间结果。应用需对自己的入口单独执行所有权检查。
+`v0.7.0` 的库入口已通过 Wang 1.0.10 的 `wang check src/Gui.wang --ownership`。下文的诊断数量记录了迁移各阶段的中间结果。应用需对自己的入口单独执行所有权检查。
 
-`TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/gui.wang` reported **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
+`TimelineAxis.wang` and `Splitter.wang` now mutate only their own class state through owner methods; the public package functions and geometry behavior are unchanged. Focused standalone `wang check` passed both pure modules with ownership enabled (timeline 18 functions/3 structs; splitter 20 functions/1 struct). The previous dedicated module diagnostics were 8 and 14 borrow writes respectively, now zero. On the same local Wang 1.0.9 development toolchain, the standalone full `wang check src/Gui.wang` reported **570** inherited `E_BORROW_WRITE` diagnostics (from 592 before this increment). Timeline/splitter semantic VM/native tests passed 9/9 in each lane. This does not turn off ownership checks or sign off the entire GUI library.
 
-Next increment: `viewport.wang`, `tracks.wang` and `virtual_list.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** at that stage. Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
+Next increment: `Viewport.wang`, `Tracks.wang` and `VirtualList.wang` route existing geometry/solver/segment mutations through owning classes, preserving the public signatures, integer calculations and recycled slots. Standalone ownership diagnostics **19 → 0**, **33 → 0**, **34 → 0** respectively; full GUI check **570 → 484** at that stage. Existing viewport 4, tracks 6, virtual list 6 and package 3 tests passed **19/19 per VM/native lane**. Actual 480×180 Metal/CGL tree viewport readback still rendered 4 of 1001 logical rows and 5 clipped hits. A separate named `import gui` package consumer compiled with ownership enabled (17 modules/948 functions/56 structs) and ran `layout-consumer-ok`. The existing million-row uniform test is symbolic sizing, not a generated large file or dataset.
 
 Text flow and retained drawing cache now use their owning `Flow`/`Cache` methods for cluster/line storage, scheduling, recording, and cached text reclamation. Line updates resolve an owned index rather than mutating a borrowed line argument. Public signatures and clipping/ellipsis/caret/replay behavior remain unchanged. Standalone diagnostics **40 → 0** (text flow) and **16 → 0** (retained); full GUI **484 → 428**. Affected text flow 7, retained 5 and package 3 tests passed **15/15 per VM/native lane**. A separate named package consumer checked with ownership enabled (17 modules/959 functions/56 structs) and ran `text-cache-consumer-ok`. Native host drawing code was not changed.
 
-The event router now owns registrations, modal focus, shortcut bindings, propagation cursor and captured drag state through `Router` methods. Public `events_*` operations, event order and IDs stay unchanged. `events.wang` standalone **83 → 0** borrow-write diagnostics; full GUI **428 → 345**. Existing event 4 plus package 3 tests passed **7/7 per VM/native lane**, and a separate named package consumer checked with ownership enabled (17 modules/975 functions/56 structs) and ran `events-consumer-ok`. Synthetic router dispatch is not a physical OS input proof.
+The event router now owns registrations, modal focus, shortcut bindings, propagation cursor and captured drag state through `Router` methods. Public `events_*` operations, event order and IDs stay unchanged. `Events.wang` standalone **83 → 0** borrow-write diagnostics; full GUI **428 → 345**. Existing event 4 plus package 3 tests passed **7/7 per VM/native lane**, and a separate named package consumer checked with ownership enabled (17 modules/975 functions/56 structs) and ran `events-consumer-ok`. Synthetic router dispatch is not a physical OS input proof.
 
 ## 工具栏与网格
 
-用 [tracks](../src/tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
+用 [tracks](../src/Tracks.wang) 分配单轴空间。行列各建一个轴，取列的 `pos/size` 作 x 和宽，行的作 y 和高。下面的工具栏先留出 8 像素间距，再给操作区分配固定宽度。容器缩小时可以读取剩余的溢出量。
 
 ```wang
 @Test
@@ -162,7 +162,7 @@ Verified on Wang 1.0.9/macOS arm64 Apple M4: pure `TreeRows.wang` ownership chec
 
 ## 虚拟列表
 
-[virtual_list](../src/virtual_list.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。
+[virtual_list](../src/VirtualList.wang) 只维护行高和范围。宿主按需加载数据，按稳定业务 ID 保存选择。位置以内容顶部为零，范围均左闭右开。
 
 ```wang
 @Test
@@ -183,7 +183,7 @@ fn log_view(){
 
 ## 文本溢出与插入点
 
-向 [text_flow](../src/text_flow.wang) 传入宿主已分好的字形簇及前进宽度。示例用固定测量值，保留文件名两端。
+向 [text_flow](../src/TextFlow.wang) 传入宿主已分好的字形簇及前进宽度。示例用固定测量值，保留文件名两端。
 
 ```wang
 @Test
@@ -207,7 +207,7 @@ fn short_name(){
 
 ## 焦点、快捷键与指针
 
-[events](../src/events.wang) 用正整数作为稳定 ID。先注册父级，再注册子级。每次重建在 `begin` 和 `finish` 之间重新登记绑定。禁用状态向下继承。
+[events](../src/Events.wang) 用正整数作为稳定 ID。先注册父级，再注册子级。每次重建在 `begin` 和 `finish` 之间重新登记绑定。禁用状态向下继承。
 
 ```wang
 @Test
@@ -234,7 +234,7 @@ fn dialog(){
 
 ## 增量布局与绘制
 
-[retained](../src/retained.wang) 为每个视图缓存局部绘制命令。下例录制首帧，下一次无变化时直接跳过。
+[retained](../src/Retained.wang) 为每个视图缓存局部绘制命令。下例录制首帧，下一次无变化时直接跳过。
 
 ```wang
 @Test

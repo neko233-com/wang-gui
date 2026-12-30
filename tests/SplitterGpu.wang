@@ -1,6 +1,6 @@
 // Independent native capture/focus/readback probe. Event coordinates below
 // are synthetic, while focus and capture use the actual host APIs.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

@@ -1,6 +1,6 @@
 # wang-gui
 
-原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/metal_host.wang`（macOS，不经 OpenGL）。Windows x64 也可显式选择 `src/dx12_host.wang` 的 Direct3D 12 后端。控件通过宿主接口绘制。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
+原生 Wang GPU 界面库。库源码、事件循环、控件、文本缓存、绘制和平台入口均为 `.wang`，不加载自定义插件，不用 WebView 或其他语言的 UI 宿主。Windows x64 与 macOS arm64 已实测；Linux X11/GLX/Xft 宿主已实现但尚未硬件验证。兼容 OpenGL 宿主集中在 `src/Windows.wang`；此外新增纯 Wang 原生 Metal 宿主 `src/MetalHost.wang`（macOS，不经 OpenGL）。Windows x64 也可显式选择 `src/Dx12Host.wang` 的 Direct3D 12 后端。控件通过宿主接口绘制。API 不是 GPUI 的二进制或源码兼容层。详见 [docs/platforms.md](docs/platforms.md)。
 
 [Agent skill / Agent 开发指南](.agents/skills/wang-gui/SKILL.md) · [Generated API reference / 双语 API 参考](docs/api-reference.md)
 
@@ -53,21 +53,21 @@ Metal 宿主支持带深度的离屏场景。渲染到独立目标后，可在�
 
 该迁移阶段在 macOS arm64 验证了 dock、retained、tracks、viewport、text_flow、package 和 source 的 VM 与 native 用例，修复了 8 个借用逃逸。当时的只读借用写入问题已在后续阶段修复，见 [验收记录](PLAN.md)。升级失败时将依赖声明与锁文件一起恢复至原版本。
 
-应用使用 `import gui;`。参照 `examples/hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。每个窗口使用独立的 HWND、DC、WGL 上下文、命中区、字体纹理缓存和绘制队列。坐标统一使用物理像素。
+应用使用 `import gui;`。参照 `examples/Hello.wang` 把示例第一行改成包导入。入口 `gui.window` 返回窗口，循环调用 `poll`，有输入或需要重绘时用 `begin` → 组件 → `present`，关闭时调用 `shutdown`。每个窗口使用独立的 HWND、DC、WGL 上下文、命中区、字体纹理缓存和绘制队列。坐标统一使用物理像素。
 
 ## 多窗口和嵌套停靠
 
-[Terrain Studio 示例](examples/docking.wang) 演示独立窗口与[停靠树](docs/dock.md)。拖动页签到边缘进行水平或垂直分割，拖到中心合并，同组内可重排。拖出窗口创建浮窗，按住 Ctrl 拖动整组。拖动分隔条调整大小，Esc 取消，关闭浮窗将其内容送回主窗口。
+[Terrain Studio 示例](examples/Docking.wang) 演示独立窗口与[停靠树](docs/dock.md)。拖动页签到边缘进行水平或垂直分割，拖到中心合并，同组内可重排。拖出窗口创建浮窗，按住 Ctrl 拖动整组。拖动分隔条调整大小，Esc 取消，关闭浮窗将其内容送回主窗口。
 
 - 在同一 UI 线程为每个窗口分别调用 `poll`，再处理输入并绘制脏窗口。输入按 HWND 分派。可用 `move_window(v,x,y,w,h)` 设置屏幕位置和外框尺寸，下次轮询后读取客户区尺寸。
 - 框架在绘制提交时绑定目标上下文，可交错提交不同窗口的普通图元。纹理用 `texture_for(v,path)` 创建，`owns_texture(v,t)` 检查归属，`release_texture_for(v,t)` 拒绝释放其他窗口的纹理。旧版无窗口参数的资源接口使用当前上下文，先检查 `activate(v)` 返回值。切换窗口前结束网格、着色器和纹理绘制组。关闭前在原窗口释放应用创建的资源，每个窗口单独调用 `shutdown`。
 - 用 `dock_create` 建树，`dock_add` 注册面板，`dock_layout` 按窗口计算布局。按下时用 `drag_start` 捕获鼠标，在源窗口每次轮询后调用 `drag_update`。有新样点时依次向候选窗口调用 `drag_over`，命中即停。松开时以最终坐标执行 `drag_drop`。捕获丢失或 Esc 会取消。应用负责创建和回收原生窗口。
 - `dock_save` 和 `dock_restore` 以 WGD1 文本保存和恢复结构。应用单独保存内容和窗口位置。无效快照保留现有布局。已测试 40 组深层嵌套。
-- 自行构造后端替身时参照 [headless.wang](tests/headless.wang) 初始化 Host 的 stream 和 current。直接构造 Image 或 Program 时需记录 owner。
+- 自行构造后端替身时参照 [Headless.wang](tests/Headless.wang) 初始化 Host 的 stream 和 current。直接构造 Image 或 Program 时需记录 owner。
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w build-bin examples/docking.wang --backend native --no-plugins -o build/docking
+& $w build-bin examples/Docking.wang --backend native --no-plugins -o build/docking
 & ./build/docking/wang-gui.exe
 foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
     & $w build-bin "tests/$test.wang" --backend native --no-plugins -o "build/$test"
@@ -81,12 +81,12 @@ foreach ($test in 'multi_window_hwnd','studio_hwnd','dock_drag_hwnd') {
 - `box / tri / line / clip` 提交原生 OpenGL 几何和裁剪，`label / button` 使用字形纹理；`hit` 注册区域，按绘制逆序命中。`picture` 复用上一张 PNG 纹理。
 - `gui.origin(v,x,y)` 将后续 2D 组件原点**设为**客户区物理像素 (x,y)，不是累加。几何、文字、图片、纹理目标、裁剪、点击区和分隔条都按此平移；宽高、纹理来源、网格矩阵、鼠标事件坐标不变。原点切换不会移动先前已注册的区域或裁剪框。离开面板时显式 `gui.clip(v,0,0,0,0);` 清除裁剪，再 `gui.origin(v,0,0);` 恢复全局原点。每次 begin 和 present 也会重置原点。用 Ui 字面量构造测试数据时需初始化 origin_x / origin_y 为零。
 - `search / filter / scroll / select_index / list`：过滤后只保存原列表索引。活跃选择和键盘焦点分离。筛选或滚动不改变已选索引，重新排序数据后由调用者按业务 ID 映射回来。`list` 每次只构建一个搜索区域与可见行。
-- 平台 ABI 边界：`src/windows.wang`（Windows Win32 / WGL / GDI / GDI+，macOS AppKit / NSOpenGLView / CoreText / CoreGraphics，Linux X11 / GLX / Xft / fontconfig / gdk-pixbuf）、`src/dx12_host.wang`（Windows x64 Direct3D 12 / DXGI / D3DCompiler）与 `src/metal_host.wang`（macOS 原生 Metal：MTLDevice / MSL 运行期编译 / 管线状态 / Shared 纹理与裁剪 / CoreText 字形纹理 / CAMetalLayer `presentDrawable`）。仅字形栅格化和 PNG 解码走系统库；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX/BGRA BMP，调用者指定可信路径。
-- `windows.wang` 宿主使用 OpenGL 兼容上下文。显式的 `d3d12` 由 `dx12_host.wang` 提供，`metal_host.wang` 使用原生 Metal（`supports_glsl()` 恒为 `false`，不提供 `mesh_shader` GLSL 入口、不静默回退 OpenGL/软件）；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
+- 平台 ABI 边界：`src/Windows.wang`（Windows Win32 / WGL / GDI / GDI+，macOS AppKit / NSOpenGLView / CoreText / CoreGraphics，Linux X11 / GLX / Xft / fontconfig / gdk-pixbuf）、`src/Dx12Host.wang`（Windows x64 Direct3D 12 / DXGI / D3DCompiler）与 `src/MetalHost.wang`（macOS 原生 Metal：MTLDevice / MSL 运行期编译 / 管线状态 / Shared 纹理与裁剪 / CoreText 字形纹理 / CAMetalLayer `presentDrawable`）。仅字形栅格化和 PNG 解码走系统库；不向屏幕拷贝 CPU 合成的整帧。硬件像素格式不可用则报错，不改走软件模拟。`capture_path` 为一次性显式测试输出：写入当前 OpenGL backbuffer 的 BGRX/BGRA BMP，调用者指定可信路径。
+- `Windows.wang` 宿主使用 OpenGL 兼容上下文。显式的 `d3d12` 由 `Dx12Host.wang` 提供，`MetalHost.wang` 使用原生 Metal（`supports_glsl()` 恒为 `false`，不提供 `mesh_shader` GLSL 入口、不静默回退 OpenGL/软件）；同线程多窗口、常规键鼠，支持系统字体和进程私有字体，不含无障碍树、富文本和完整 IME 编辑器。纹理缓存最多 320 条标签。未进行多小时资源压测。
 
 ## 组合视图
 
-查看 [Wavebank 示例](examples/workbench.wang)、[组件与缓存用法](docs/components.md)和[只导入包入口的测试](tests/package.test.wang)。参考 [GPUI](https://docs.rs/gpui/latest/gpui/) 的滚动、列表和交互模型以及 [GPUI Fast](https://github.com/longbridge/gpui-fast) 的布局复用思路。这里的接口使用 Wang，宿主保留对输入和重绘时机的控制。
+查看 [Wavebank 示例](examples/Workbench.wang)、[组件与缓存用法](docs/components.md)和[只导入包入口的测试](tests/Package.test.wang)。参考 [GPUI](https://docs.rs/gpui/latest/gpui/) 的滚动、列表和交互模型以及 [GPUI Fast](https://github.com/longbridge/gpui-fast) 的布局复用思路。这里的接口使用 Wang，宿主保留对输入和重绘时机的控制。
 
 每个滚动区域创建一次 `const s=gui.scroll_handle();`。先处理输入，例如 `gui.scroll_by(s,0,-v.wheel*36);`，再在 begin 和 present 之间调用以下代码。滚动偏移为正数，内容坐标从零开始。
 
@@ -100,7 +100,7 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 
 - `push_view(v,s,x,y,w,h,contentW,contentH,modeX,modeY)` 每轴允许 visible、hidden、auto、scroll。visible 继承外层裁剪，hidden 只裁剪，auto 溢出时显示滚动条，scroll 始终显示。滚动条覆盖视口内边缘。成功入栈后即使完全不可见也需 pop。无效参数返回 false，栈保持原状。
 - `scroll_to`、`reveal(s,x,y,w,h)` 支持跳转和焦点跟随。将 `s.restX/s.restY` 交给外层 scroll_by 即可继续滚动。拖动时给 `drag_thumb(s,vertical,start)` 传滑块起点相对轨道的像素值。滚动后重新布局。视口每轴最大 10⁹ px，内容最大 2⁶⁰ px，向 GPU 只提交可见附近的元素。
-- `clip` 只替换当前范围内的裁剪。宽为零恢复当前范围。命中与光标区域都受裁剪影响。用 `push_popup(v,x,y,anchorH,w,h)` 在锚点下方打开弹层，可自动翻转并限制在窗口内。弹层应最后画，成功后以 `pop_view` 恢复。手工构造 Ui 时新增字段 `views:vp.stack()`，见 tests/headless.wang。
+- `clip` 只替换当前范围内的裁剪。宽为零恢复当前范围。命中与光标区域都受裁剪影响。用 `push_popup(v,x,y,anchorH,w,h)` 在锚点下方打开弹层，可自动翻转并限制在窗口内。弹层应最后画，成功后以 `pop_view` 恢复。手工构造 Ui 时新增字段 `views:vp.stack()`，见 tests/Headless.wang。
 - Git 用户只需 `import gui;`。文档中 tracks、virtual_list、text_flow、events、retained 的函数分别加 `tracks_`、`rows_`、`text_`、`events_`、`cache_` 前缀，参数顺序相同。例如 `gui.rows_uniform(1000000,48)`。需要呈现时用 `gui.replay(v,c,id)` 重放。缓存跳过未变更的布局和绘制命令构建，WGL 仍提交完整帧。
 
 ## 独立验证
@@ -111,9 +111,9 @@ if(gui.push_view(v,s,20,40,300,200,300,1200,"hidden","auto")){
 $w = & ./scripts/resolve-wang.ps1
 & $w test tests
 & $w test tests --native
-& $w build-bin tests/overflow_hwnd.wang --backend native --no-plugins -o build/overflow
+& $w build-bin tests/OverflowHwnd.wang --backend native --no-plugins -o build/overflow
 & ./build/overflow/wang-gui.exe "$PWD/build/overflow/frame.bmp"
-& $w build-bin examples/workbench.wang --backend native --no-plugins -o build/workbench
+& $w build-bin examples/Workbench.wang --backend native --no-plugins -o build/workbench
 & ./build/workbench/wang-gui.exe "$PWD/build/workbench/frame.bmp"
 ```
 
@@ -125,19 +125,19 @@ Windows 可用 `gui.poll_shift_alt(v,65)` 代替本次 `gui.poll(v)`，仅为本
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w run tests/context_hwnd.wang
-& $w build-bin tests/context_hwnd.wang --backend native --no-plugins -o build/context
+& $w run tests/ContextHwnd.wang
+& $w build-bin tests/ContextHwnd.wang --backend native --no-plugins -o build/context
 & ./build/context/wang-gui.exe
 ```
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w check src/gui.wang
+& $w check src/Gui.wang
 & $w test tests
 & $w test tests --native
-& $w build-bin tests/origin_hwnd.wang --backend native --no-plugins -o build/origin
+& $w build-bin tests/OriginHwnd.wang --backend native --no-plugins -o build/origin
 & ./build/origin/wang-gui.exe "$pwd/../BlackEngine/assets/branding/default/icon-32.png" "$pwd/build/origin/panels.bmp"
-& $w build-bin examples/hello.wang --backend native --no-plugins -o build/demo
+& $w build-bin examples/Hello.wang --backend native --no-plugins -o build/demo
 & ./build/demo/wang-gui.exe "$pwd/build/proof.bmp"
 openspec validate --all --strict --no-interactive
 ```
@@ -152,21 +152,21 @@ openspec validate --all --strict --no-interactive
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w build-bin examples/mesh.wang --backend native --no-plugins -o build/mesh
+& $w build-bin examples/Mesh.wang --backend native --no-plugins -o build/mesh
 & ./build/mesh/wang-gui.exe "$pwd/build/mesh.bmp"
 ```
 
 
 ## 纯 Wang 2D 合批（Windows x64）
 
-`src/gui.wang` 实现布局、控件和缓存，`src/windows.wang` 直接调用系统 Win32 / WGL。wang.toml 无外部依赖。库、示例和测试只有 Wang 源码；系统 DLL 和显卡驱动由操作系统提供，不是仓库内另写的宿主。这个边界不代表所有平台后端都已实现。
+`src/Gui.wang` 实现布局、控件和缓存，`src/Windows.wang` 直接调用系统 Win32 / WGL。wang.toml 无外部依赖。库、示例和测试只有 Wang 源码；系统 DLL 和显卡驱动由操作系统提供，不是仓库内另写的宿主。这个边界不代表所有平台后端都已实现。
 
 相邻、同图元类型的矩形、三角形或线共享一次 OpenGL begin/end，最多 4096 顶点；不按颜色排序、不拆图元。切换裁剪、贴图（含字形生成和销毁）、网格、回读或交换缓冲前结束当前批次。使用 gui.begin / gui.present 配对调用，期间不要插入原生 GL 命令。v.host.batches 是当前帧已结束的纯色批次数，不含纹理/3D，不等同于驱动实际绘制次数。
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w check examples/batch.wang
-& $w build-bin examples/batch.wang --backend native --no-plugins -o build/batch
+& $w check examples/Batch.wang
+& $w build-bin examples/Batch.wang --backend native --no-plugins -o build/batch
 & ./build/batch/wang-gui.exe "$pwd/build/batch.bmp"
 ```
 
@@ -174,7 +174,7 @@ $w = & ./scripts/resolve-wang.ps1
 
 ## 纯 Wang 边界检查
 
-在库根目录运行上述两条测试命令。`tests/source.test.wang` 自身也是 Wang，遍历 src，拒绝混入其他语言文件，检查包中没有新增依赖或构建钩子，并检查常见的外部宿主导入、控件越层绑定和非系统 DLL 调用。它按当前源码书写约定检查，不是语法解析器或安全沙箱。新增平台应同时评审新的 .wang 宿主、系统 API 清单与硬件实测，不能通过在工具脚本中生成宿主绕开检查。
+在库根目录运行上述两条测试命令。`tests/Source.test.wang` 自身也是 Wang，遍历 src，拒绝混入其他语言文件，检查包中没有新增依赖或构建钩子，并检查常见的外部宿主导入、控件越层绑定和非系统 DLL 调用。它按当前源码书写约定检查，不是语法解析器或安全沙箱。新增平台应同时评审新的 .wang 宿主、系统 API 清单与硬件实测，不能通过在工具脚本中生成宿主绕开检查。
 
 2026-12-12：新编译器下不加载插件，batch 示例在 RTX 5070 Ti 上重新回读，和修复前 BMP 的 SHA-256 均为 CA8047FFB191EA8D4D7DAD5051EC1F41E51992C632901DFF64CCE7DBC00F6A13。
 
@@ -207,8 +207,8 @@ gui.origin(v,0,0);
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w run tests/projective_hwnd.wang
-& $w build-bin tests/projective_hwnd.wang --backend native --no-plugins -o build/projective
+& $w run tests/ProjectiveHwnd.wang
+& $w build-bin tests/ProjectiveHwnd.wang --backend native --no-plugins -o build/projective
 & ./build/projective/wang-gui.exe
 ```
 
@@ -236,8 +236,8 @@ gui.regions_end(v);
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w run tests/projective_triangle_hwnd.wang
-& $w build-bin tests/projective_triangle_hwnd.wang --backend native --no-plugins -o build/projective-triangle
+& $w run tests/ProjectiveTriangleHwnd.wang
+& $w build-bin tests/ProjectiveTriangleHwnd.wang --backend native --no-plugins -o build/projective-triangle
 & ./build/projective-triangle/wang-gui.exe
 ```
 
@@ -254,7 +254,7 @@ Windows x64 独立验证（只向测试窗口和它的隐藏子窗口投递消�
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w build-bin tests/drag_samples.wang --backend native --no-plugins -o build/drag-samples
+& $w build-bin tests/DragSamples.wang --backend native --no-plugins -o build/drag-samples
 & ./build/drag-samples/wang-gui.exe
 ```
 
@@ -281,7 +281,7 @@ gui.resize_zone(v,0,bottom-1,right,6,true);
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w build-bin tests/resize_hwnd.wang --backend native --no-plugins -o build/resize-probe
+& $w build-bin tests/ResizeHwnd.wang --backend native --no-plugins -o build/resize-probe
 & ./build/resize-probe/wang-gui.exe
 ```
 
@@ -308,8 +308,8 @@ gui.end_mesh();
 
 ```powershell
 $w = & ./scripts/resolve-wang.ps1
-& $w run tests/mesh_shader_hwnd.wang
-& $w build-bin tests/mesh_shader_hwnd.wang --backend native --no-plugins -o build/mesh-shader
+& $w run tests/MeshShaderHwnd.wang
+& $w build-bin tests/MeshShaderHwnd.wang --backend native --no-plugins -o build/mesh-shader
 & ./build/mesh-shader/wang-gui.exe
 ```
 
@@ -323,7 +323,7 @@ $w = & ./scripts/resolve-wang.ps1
 
 Independent [`dev/`](dev/README.md) is a separately declared `wang-gui-dev` Git subpackage, deliberately absent from normal GUI imports. It provides bounded loopback inspect/action/capture/close with exact instance token, revision/fingerprint, per-ID ordinal and clipped/topmost rectangle validation. Apps supply actual visible hits, draw/action handlers, app-selected context and fixed capture path. Separate packaged Dev and Release entries are required; no arbitrary eval or public listener. Actual two-instance M4 packaged native external-client protocol fixture passed; normal GUI use requires no inspector import.
 
-The docking forest now routes recycling, removal, arrangement, probing and transactional restore through owner `Tree` methods and generation-bearing IDs rather than writable borrowed nodes. Standalone `src/dock.wang` strict ownership passes; all nine scoped docking tests pass in VM and native, including deep iterative nesting, stale slots and malformed snapshot rollback. Actual CGL docking example 1360×840 framebuffer readback passed on M4. At that stage full GUI diagnostics fell from 342 to 277. The subsequent UI owner pass moves view/input/frame/texture/shader, search, dock drag, and splitter mutations onto their owner receivers without changing the free API. That stage reduced remaining diagnostics to 187 inherited host writes. Final host refactor routes platform event/resource/GL mutations through owning Host/Image/Program methods; that revision passed `wang check src/gui.wang --ownership` with zero diagnostics (16 modules, 1065 functions, 57 structs). Affected search/resize/hover/splitter/dock VM/native each passed 23/23; actual Metal/CGL compact controls, splitters (unfocused fail-closed) and PNG rigid/mesh readback pass. Physical focus/drag still is not claimed. The earlier integration run passed 85/85 VM and 85/85 native across 22 test files, zero unsupported; actual M4 Metal/CGL compact, splitter, glass, transparent masks and PNG opaque/alpha probes pass, native Metal widgets 1920×953 and CGL shader compile/link/uniform draw/release pass. Linux x64 static Kiri portable headless contract passes; Windows x64 actual native headless contract and DX12 offscreen scene/depth/clip/GDI font lifecycle pass on source commit 732e2d3; Windows visible WGL/DX12 display/input and Linux GLX actual display remain pending. See [PLAN.md](PLAN.md).
+The docking forest now routes recycling, removal, arrangement, probing and transactional restore through owner `Tree` methods and generation-bearing IDs rather than writable borrowed nodes. Standalone `src/Dock.wang` strict ownership passes; all nine scoped docking tests pass in VM and native, including deep iterative nesting, stale slots and malformed snapshot rollback. Actual CGL docking example 1360×840 framebuffer readback passed on M4. At that stage full GUI diagnostics fell from 342 to 277. The subsequent UI owner pass moves view/input/frame/texture/shader, search, dock drag, and splitter mutations onto their owner receivers without changing the free API. That stage reduced remaining diagnostics to 187 inherited host writes. Final host refactor routes platform event/resource/GL mutations through owning Host/Image/Program methods; that revision passed `wang check src/Gui.wang --ownership` with zero diagnostics (16 modules, 1065 functions, 57 structs). Affected search/resize/hover/splitter/dock VM/native each passed 23/23; actual Metal/CGL compact controls, splitters (unfocused fail-closed) and PNG rigid/mesh readback pass. Physical focus/drag still is not claimed. The earlier integration run passed 85/85 VM and 85/85 native across 22 test files, zero unsupported; actual M4 Metal/CGL compact, splitter, glass, transparent masks and PNG opaque/alpha probes pass, native Metal widgets 1920×953 and CGL shader compile/link/uniform draw/release pass. Linux x64 static Kiri portable headless contract passes; Windows x64 actual native headless contract and DX12 offscreen scene/depth/clip/GDI font lifecycle pass on source commit 732e2d3; Windows visible WGL/DX12 display/input and Linux GLX actual display remain pending. See [PLAN.md](PLAN.md).
 
 ### Explicit native offscreen GUI
 

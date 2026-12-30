@@ -4,4 +4,4 @@
 - [x] 1.2 Verify window isolation, press/release boundaries, keyboard cancellation and default behavior with a local message probe.
 - [x] 1.3 Document capture ownership and run existing interpreted and native suites.
 
-Windows x64 native smoke: `tests/drag_samples.wang`, 300 posted moves, child boundary, Escape and both signed extremes, `Drag samples HWND PASS`. Existing suites: 5/5 interpreted, 5/5 native.
+Windows x64 native smoke: `tests/DragSamples.wang`, 300 posted moves, child boundary, Escape and both signed extremes, `Drag samples HWND PASS`. Existing suites: 5/5 interpreted, 5/5 native.

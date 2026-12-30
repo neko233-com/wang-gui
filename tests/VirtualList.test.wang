@@ -1,0 +1,102 @@
+import "../src/VirtualList.wang" as VirtualList;
+@Version("1")
+
+@Test
+fn uniform_million_visible_and_prefetch(){
+    const r=VirtualList.uniform(1000000,20);
+    Assert(r.ok);AssertEq(r.total,20000000);
+    VirtualList.view(r,12000000,100,40);
+    AssertEq(r.first,600000);AssertEq(r.end,600005);
+    AssertEq(r.start,599998);AssertEq(r.stop,600007);
+    VirtualList.view(r,12000001,100,40);
+    AssertEq(r.first,600000);AssertEq(r.end,600006);
+    AssertEq(r.start,599998);AssertEq(r.stop,600008);
+    AssertEq(VirtualList.top(r,r.first)-r.offset,-1);
+    AssertEq(VirtualList.at(r,-1),-1);AssertEq(VirtualList.at(r,r.total),-1);
+    AssertEq(VirtualList.top(r,1000000),r.total);
+    Assert(!VirtualList.measure(r,1,30));AssertEq(r.nodes.Len(),0);
+}
+
+@Test
+fn variable_measurements_retain_the_partial_anchor(){
+    const r=VirtualList.variable(12,10);
+    VirtualList.view(r,45,25,6);
+    Assert(VirtualList.measure(r,1,18));
+    AssertEq(r.offset,53);AssertEq(r.first,4);AssertEq(r.end,7);
+    AssertEq(r.start,3);AssertEq(r.stop,8);
+    Assert(VirtualList.measure(r,4,3));
+    AssertEq(r.offset,50);AssertEq(r.first,4);AssertEq(r.end,8);
+    AssertEq(VirtualList.at(r,50),4);AssertEq(VirtualList.at(r,51),5);
+    Assert(VirtualList.measure(r,9,4));AssertEq(r.offset,50);
+    AssertEq(VirtualList.top(r,10),95);AssertEq(r.total,115);
+    Assert(VirtualList.resize(r,6));AssertEq(r.total,61);AssertEq(r.offset,36);
+    Assert(VirtualList.resize(r,12));AssertEq(r.total,121);
+    AssertEq(VirtualList.top(r,10),101);
+}
+
+@Test
+fn sparse_measurements_and_recycled_nodes(){
+    const r=VirtualList.variable(1000000000,20);
+    AssertEq(r.nodes.Len(),0);
+    Assert(VirtualList.measure(r,999999998,24));Assert(VirtualList.measure(r,999999999,16));
+    AssertEq(r.total,20000000000);
+    AssertEq(VirtualList.top(r,999999999),19999999984);
+    AssertEq(VirtualList.at(r,19999999983),999999998);
+    AssertEq(VirtualList.at(r,19999999984),999999999);
+    Assert(r.nodes.Len()<40);
+    const peak=r.nodes.Len();
+    Assert(VirtualList.measure(r,999999998,20));Assert(VirtualList.measure(r,999999999,20));
+    AssertEq(r.root,-1);
+    Assert(VirtualList.measure(r,0,3));Assert(VirtualList.measure(r,1,38));
+    AssertEq(r.nodes.Len(),peak);
+    Assert(VirtualList.resize(r,0));AssertEq(r.root,-1);
+    Assert(VirtualList.resize(r,20));AssertEq(r.total,400);
+}
+
+@Test
+fn follow_tail_and_user_scroll(){
+    const r=VirtualList.variable(0,10);
+    VirtualList.view(r,0,25,0);VirtualList.follow(r,true);
+    Assert(VirtualList.resize(r,6));AssertEq(r.offset,35);
+    Assert(VirtualList.measure(r,5,20));AssertEq(r.offset,45);
+    VirtualList.view(r,r.offset,20,0);AssertEq(r.offset,50);
+    VirtualList.view(r,47,20,0);Assert(!r.tail);
+    Assert(VirtualList.resize(r,8));AssertEq(r.offset,47);
+    VirtualList.follow(r,true);AssertEq(r.offset,70);
+    Assert(VirtualList.reveal(r,0,"nearest"));Assert(!r.tail);AssertEq(r.offset,0);
+}
+
+@Test
+fn reveal_nearest_preserves_fully_visible_or_covering_rows(){
+    const r=VirtualList.variable(10,10);
+    VirtualList.view(r,25,40,0);
+    Assert(VirtualList.reveal(r,3,"nearest"));AssertEq(r.offset,25);
+    Assert(VirtualList.reveal(r,7,"nearest"));AssertEq(r.offset,40);
+    Assert(VirtualList.reveal(r,3,"nearest"));AssertEq(r.offset,30);
+    Assert(VirtualList.reveal(r,5,"center"));AssertEq(r.offset,35);
+    Assert(VirtualList.reveal(r,5,"start"));AssertEq(r.offset,50);
+    Assert(VirtualList.reveal(r,5,"end"));AssertEq(r.offset,20);
+    Assert(VirtualList.measure(r,5,60));
+    Assert(VirtualList.reveal(r,5,"nearest"));AssertEq(r.offset,50);
+    VirtualList.view(r,55,40,0);
+    Assert(VirtualList.reveal(r,5,"nearest"));AssertEq(r.offset,55);
+    Assert(!VirtualList.reveal(r,10,"end"));Assert(!VirtualList.reveal(r,0,"bogus"));
+    AssertEq(r.offset,55);
+}
+
+@Test
+fn empty_invalid_and_clipped_views(){
+    Assert(!VirtualList.uniform(-1,12).ok);Assert(!VirtualList.variable(1,0).ok);
+    Assert(!VirtualList.uniform(1073741825,1).ok);Assert(!VirtualList.variable(1,1073741825).ok);
+    const r=VirtualList.variable(0,11);
+    VirtualList.view(r,999,20,500);
+    AssertEq(r.offset,0);AssertEq(r.first,r.end);AssertEq(r.start,r.stop);
+    Assert(!VirtualList.measure(r,0,4));Assert(!VirtualList.resize(r,-1));
+    Assert(VirtualList.resize(r,10));Assert(!VirtualList.measure(r,1,-4));AssertEq(r.total,110);
+    VirtualList.view(r,99,0,50);AssertEq(r.start,r.stop);Assert(!VirtualList.reveal(r,0,"start"));
+    VirtualList.view(r,999,20,500);AssertEq(r.offset,90);
+    AssertEq(r.first,8);AssertEq(r.end,10);AssertEq(r.start,0);AssertEq(r.stop,10);
+    VirtualList.view(r,-12,120,-1);AssertEq(r.offset,0);
+    AssertEq(r.first,0);AssertEq(r.end,10);
+    AssertEq(VirtualList.top(r,-1),-1);AssertEq(VirtualList.top(r,11),-1);
+}

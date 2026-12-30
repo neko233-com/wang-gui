@@ -1,6 +1,6 @@
 // Synthetic actual native GPU-only asset selection + real Dev semantic frame.
 // One billion logical items, no model/texture allocation proportional to count.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import "../src/VirtualGrid.wang" as VirtualGrid;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;

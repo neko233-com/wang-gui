@@ -16,7 +16,7 @@ from VerifyCaptureTool import REPO,TOOL,gui,invoke,stamp
 
 def wrapper_main():
     source=(REPO/'tests/VerifiedFocusProbe.wang').read_text(encoding='utf-8')
-    source=source.replace('import "../src/events.wang" as events;','import "Events.wang" as events;').replace('import "../src/metal_host.wang" as metal;','import "MetalHost.wang" as metal;').replace('import "../dev/src/Dev.wang" as dev;','import gui_dev as dev;')
+    source=source.replace('import "../src/Events.wang" as events;','import "Events.wang" as events;').replace('import "../src/MetalHost.wang" as metal;','import "MetalHost.wang" as metal;').replace('import "../dev/src/Dev.wang" as dev;','import gui_dev as dev;')
     old='const args=os.args();AssertEq(args.Len(),2);AssertEq(os.platform(),"macos");const s=dev.Open(args.Get(0),fs.read_text("token"),args.Get(1));'
     new='const args=os.args();AssertEq(args.Len(),6);AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");AssertEq(os.platform(),"macos");const s=dev.Open(args.Get(3),fs.read_text("token"),args.Get(5));'
     assert source.count(old)==1;source=source.replace(old,new)
@@ -29,7 +29,7 @@ def main():
     ap=argparse.ArgumentParser(description=__doc__);ap.add_argument('--compiler',required=True,type=Path);ap.add_argument('--gui-commit',required=True);args=ap.parse_args();assert re.fullmatch('[0-9a-f]{40}',args.gui_commit)
     with tempfile.TemporaryDirectory(prefix='wang-focus-tool-') as temp:
         root=Path(temp);compiler=root/'wang';os.link(args.compiler.resolve(strict=True),compiler);sha=gui.file_digest(compiler,512<<20)
-        project=root/'project';src=project/'src';src.mkdir(parents=True);(src/'Main.wang').write_text(wrapper_main(),encoding='utf-8');(src/'MetalHost.wang').write_bytes((REPO/'src/metal_host.wang').read_bytes());(src/'Events.wang').write_bytes((REPO/'src/events.wang').read_bytes())
+        project=root/'project';src=project/'src';src.mkdir(parents=True);(src/'Main.wang').write_text(wrapper_main(),encoding='utf-8');(src/'MetalHost.wang').write_bytes((REPO/'src/MetalHost.wang').read_bytes());(src/'Events.wang').write_bytes((REPO/'src/Events.wang').read_bytes())
         (project/'wang.toml').write_text('[package]\nname="verified-focus-probe"\nversion="0.1.0"\nentry="src/Main.wang"\n[dependencies]\ngui_dev={git_package={origin="https://github.com/neko233-com/wang-gui",branch="main",subdir="dev"}}\n',encoding='utf-8')
         subprocess.run([str(compiler),'get',str(project),'--install','gui_dev','--commit',args.gui_commit],check=True,timeout=120)
         output=root/'dev';flags=['--project',str(project),'--compiler',str(compiler),'--compiler-sha256',sha,'--profile','dev','--manifest','wang.toml','--lock','wang.lock','--entry','src/Main.wang','--source','src','--output-root',str(output),'--instance','focus-tool']

@@ -1,0 +1,541 @@
+// Independent native windows share a dock tree and data, never a GL texture.
+import "../src/Gui.wang" as Gui;
+import "../src/Dock.wang" as Dock;
+@Version("1")
+
+const BASE:int64=0x10141e;
+const BODY:int64=0x1a202e;
+const BAR:int64=0x222b3b;
+const EDGE:int64=0x333d50;
+const TEXT:int64=0xf0f4fa;
+const FAINT:int64=0x9dacbf;
+const BLUE:int64=0x86c7fc;
+const PEACH:int64=0xffbc91;
+const HEADER:int64=38;
+const FOOT:int64=34;
+
+pub class Frame {
+    id:int64;v:Gui.Ui;
+
+    fn Invalidate(){self.v.dirty=true;}
+}
+pub class Studio {
+    tree:Dock.Tree; windows:List<Frame>; drag:Gui.DockDrag;
+    source:int64; split:int64; ratio:int64; dx:int64; dy:int64;
+    region:int64; cursor:int64;
+
+    fn RestoreRatio(){
+        const slot=Dock.index(self.tree,self.split);
+        if(slot>=0){self.tree.nodes.Get(slot).ratio=self.ratio;}
+    }
+
+    fn Invalidate(){
+        var i:int32=0;
+        while(i<self.windows.Len()){
+            self.windows.Get(i).Invalidate();
+            i+=1;
+        }
+    }
+
+    fn Inspect(n:Dock.Node,x:int64,y:int64){
+        if(n.active==1 && y>=48 && y<432){
+            self.region=(y-48)/48;
+        }
+        if(n.active==2 || n.active==4){self.cursor=Math.Imin(240,(x*240+n.w/2)/n.w);}
+        if(n.active==5 && y>=34){
+            self.cursor=Math.Imin(240,first_sample(self,n.h-HEADER)+(y-34)/32);
+        }
+    }
+
+    fn Press(f:Frame){
+        const v=f.v;const t=self.tree;
+        const x=v.host.x;const y=v.host.y;
+        const split=Dock.splitter(t,f.id,x,y);
+        if(split!=0){
+            if(Gui.capture_pointer(v)){
+                const n=t.nodes.Get(Dock.index(t,split));
+                self.split=split;self.source=f.id;self.ratio=n.ratio;
+                self.dx=n.sx+n.sw/2-x;self.dy=n.sy+n.sh/2-y;
+            }
+            return;
+        }
+        var i:int32=0;
+        while(i<t.nodes.Len()){
+            const n=t.nodes.Get(i);
+            if(n.window==f.id && n.axis=="" && x>=n.x && x<n.x+n.w && y>=n.y && y<n.y+n.h){
+                if(y>=n.y+HEADER){self.Inspect(n,x-n.x,y-n.y-HEADER);return;}
+                const slot=(x-n.x)/tab_width(n);
+                if(slot<n.tabs.Len()){
+                    const panel=n.tabs.Get(slot as int32);
+                    Dock.select(t,panel);
+                    if(Gui.drag_start(self.drag,v,panel,v.ctrl)){self.source=f.id;}
+                }
+                return;
+            }
+            i+=1;
+        }
+    }
+
+    // Cancel before closing either endpoint. Never keep a node reference through
+    // a move: a successful move can recycle both the old group and its parent.
+    fn Cancel(){
+        var i:int32=0;
+        while(i<self.windows.Len()){
+            const f=self.windows.Get(i);
+            if(self.source==f.id){
+                if(self.split!=0){
+                    self.RestoreRatio();
+                    Gui.release_pointer(f.v);
+                }else{Gui.drag_cancel(self.drag,f.v);}
+                break;
+            }
+            i+=1;
+        }
+        self.source=0;self.split=0;
+        self.Invalidate();
+    }
+
+    fn Recover(window:int64){
+        var panel:int64=1;
+        var home:int64=0;
+        while(panel<=5){
+            if(Dock.owner(self.tree,panel)==1){home=panel;break;}
+            panel+=1;
+        }
+        panel=1;
+        while(panel<=5){
+            if(Dock.owner(self.tree,panel)==window){
+                if(home==0){
+                    Assert(Dock.detach(self.tree,panel,1,true));home=panel;
+                }else{Assert(Dock.move(self.tree,panel,home,"center",true));}
+            }
+            panel+=1;
+        }
+    }
+
+    fn Drop(f:Frame){
+        const d=self.drag;
+        const index=reorder_slot(self);
+        const id=next_id(self);
+        if(index>=0){
+            Dock.reorder(self.tree,d.panel,index);
+            Gui.drag_cancel(d,f.v);
+        }else if(Gui.drag_drop(d,self.tree,id) && d.window==0){
+            const v=Gui.window("Terrain Studio - Floating panels",680,480);
+            if(!Gui.move_window(v,d.screenX-70,d.screenY-35,680,480)){
+                self.Recover(id);Gui.shutdown(v);
+            }else{self.windows.Push(new Frame{id:id,v:v});}
+        }
+        self.source=0;
+    }
+
+    fn Update(f:Frame){
+        const v=f.v;
+        if(v.key==27 && self.source!=0){self.Cancel();return;}
+        if(self.source==0){
+            if(v.key==513){self.Press(f);self.Invalidate();}
+            if(v.key==37 || v.key==39){
+                if(v.key==37){self.cursor=Math.Imax(0,self.cursor-1);}
+                else{self.cursor=Math.Imin(240,self.cursor+1);}
+                self.Invalidate();
+            }
+            return;
+        }
+        if(f.id!=self.source){return;}
+        if(self.split!=0){
+            if(!Gui.has_capture(v)){self.Cancel();return;}
+            if(v.key==512 || v.key==514){
+                Dock.resize(self.tree,self.split,v.host.x+self.dx,v.host.y+self.dy);
+                if(v.key==514){Gui.release_pointer(v);self.source=0;self.split=0;}
+                f.Invalidate();
+            }
+            return;
+        }
+        const d=self.drag;
+        if(Gui.drag_update(d,v)){
+            var i:int32=0;
+            while(i<self.windows.Len()){
+                const target=self.windows.Get(i);
+                if(Gui.drag_over(d,self.tree,target.v,target.id)){break;}
+                i+=1;
+            }
+            if(d.up){self.Drop(f);}
+            self.Invalidate();
+        }else if(!d.active){self.source=0;self.Invalidate();}
+    }
+
+    fn RetireEmpty(){
+        var i=self.windows.Len()-1;
+        while(i>0){
+            const f=self.windows.Get(i);
+            if(Dock.root(self.tree,f.id)==0){
+                Gui.shutdown(f.v);
+                const last=self.windows.Len()-1;
+                if(i!=last){self.windows.Swap(i,last);}
+                self.windows.Pop();
+            }
+            i-=1;
+        }
+    }
+}
+
+fn tab_name(panel:int64)->string{
+    if(panel==1){return "Library";}
+    if(panel==2){return "Landscape";}
+    if(panel==3){return "Inspector";}
+    if(panel==4){return "Profile";}
+    return "Samples";
+}
+fn region_name(i:int64)->string{
+    if(i==0){return "Grand Mesa";}
+    if(i==1){return "Cinder Ridge";}
+    if(i==2){return "North Pass";}
+    if(i==3){return "Wolf Basin";}
+    if(i==4){return "Blue Divide";}
+    if(i==5){return "Lumen Peak";}
+    if(i==6){return "West Spur";}
+    return "Echo Range";
+}
+pub fn workspace()->Studio{
+    const t=Dock.create();
+    t.minW=160;t.minH=112;t.gap=7;
+    var i:int64=1;
+    while(i<=5){Assert(Dock.add(t,1,i));i+=1;}
+    Assert(Dock.move(t,1,2,"left",false));
+    Assert(Dock.move(t,3,2,"right",false));
+    Assert(Dock.move(t,4,2,"bottom",false));
+    Assert(Dock.move(t,5,4,"center",false));
+    Assert(Dock.select(t,4));
+    const outer=t.nodes.Get(Dock.index(t,Dock.root(t,1)));
+    const inner=t.nodes.Get(Dock.index(t,outer.second));
+    outer.ratio=2000;inner.ratio=7350;
+    t.nodes.Get(Dock.index(t,inner.first)).ratio=6850;
+    const s=new Studio{tree:t,windows:List.New(),drag:Gui.dock_drag(),
+        source:0,split:0,ratio:0,dx:0,dy:0,region:2,cursor:143};
+    s.windows.Push(new Frame{id:1,v:Gui.window("Terrain Studio - Wang GUI",1360,840)});
+    return s;
+}
+
+// 241 deterministic samples. Landscape, profile and table share one cursor.
+fn wave(x:int64,period:int64)->int64{
+    const n=x%period;
+    return Math.Imin(n,period-n);
+}
+fn altitude(region:int64,k:int64)->int64{
+    const x=k+region*89;
+    return 580+wave(x,137)*23+wave(x*3,119)*9+wave(x*5,73)*7+wave(x*17,51)*6;
+}
+fn mix(a:int64,b:int64,t:int64)->int64{
+    const u=100-t;
+    const r=(a/65536*u+b/65536*t)/100;
+    const g=(a/256%256*u+b/256%256*t)/100;
+    const blue=(a%256*u+b%256*t)/100;
+    return r*65536+g*256+blue;
+}
+fn ridge(v:Gui.Ui,region:int64,w:int64,h:int64,base:int64,scale:int64,ink:int64){
+    var i:int64=0;
+    var y=h*base/100-altitude(region,0)*h/scale;
+    while(i<240){
+        const x=w*i/240;const next=w*(i+1)/240;
+        const top=h*base/100-altitude(region,i+1)*h/scale;
+        Gui.tri(v,x,y,next,top,x,h,ink);
+        Gui.tri(v,x,h,next,top,next,h,ink);
+        y=top;i+=1;
+    }
+}
+fn landscape(v:Gui.Ui,s:Studio,w:int64,h:int64){
+    const high=0x212c56;
+    const mid=mix(0xbe7e99,0x689ece,s.region*12);
+    const low=mix(0xffb38a,0xffddb8,s.region*9);
+    var i:int64=0;
+    while(i<100){
+        const y=h*i/100;
+        var ink=mix(high,mid,Math.Imin(100,i*2));
+        if(i>=50){ink=mix(mid,low,Math.Imin(100,(i-50)*5));}
+        Gui.box(v,0,y,w,h*(i+1)/100-y,ink);
+        i+=1;
+    }
+    i=1;
+    while(i<58){
+        const x=i*3571%997*w/997;
+        const y=i*i*383%887*h/3000;
+        Gui.box(v,x,y,1+i%2,1+i%2,0xe8e6fc);
+        i+=1;
+    }
+    const radius=Math.Imin(h,w)/11;
+    const cx=w*(18+s.region*6)/100;const cy=h*30/100;
+    i=0;
+    var half=radius;
+    while(i<=radius){
+        while(half*half+i*i>radius*radius){half-=1;}
+        Gui.box(v,cx-half,cy-i,half*2,1,0xffedc1);
+        Gui.box(v,cx-half,cy+i,half*2,1,0xffedc1);
+        i+=1;
+    }
+    ridge(v,s.region+5,w,h,71,8500,0x806a93);
+    ridge(v,s.region+3,w,h,82,7200,0x525783);
+    ridge(v,s.region,w,h,96,5600,0x313f63);
+    ridge(v,s.region+8,w,h,115,7100,0x202b47);
+    const x=s.cursor*w/240;
+    const y=h*96/100-altitude(s.region,s.cursor)*h/5600;
+    Gui.box(v,x,y,1,h-y,PEACH);
+    Gui.box(v,x-5,y-5,11,11,PEACH);
+    Gui.box(v,x-2,y-2,5,5,BASE);
+    if(w>=200 && h>70){
+        Gui.box(v,14,14,165,32,BASE);
+        Gui.label(v,24,18,148,region_name(s.region),TEXT,BASE);
+    }
+}
+fn library(v:Gui.Ui,s:Studio,w:int64,h:int64){
+    Gui.label(v,16,12,w-30,"TERRAIN SETS",FAINT,BODY);
+    var i:int64=0;
+    while(i<8){
+        const y=48+i*48;
+        var bg=BODY;var fg=FAINT;
+        if(s.region==i){
+            bg=0x273950;fg=TEXT;
+            Gui.box(v,0,y,w,46,bg);
+            Gui.box(v,0,y,3,46,BLUE);
+        }
+        Gui.tri(v,16,y+30,26,y+13,36,y+30,mix(PEACH,BLUE,i*14));
+        Gui.tri(v,27,y+30,34,y+19,42,y+30,fg);
+        Gui.label(v,54,y+11,w-64,region_name(i),fg,bg);
+        i+=1;
+    }
+    if(h>495){
+        Gui.box(v,16,h-48,w-32,1,EDGE);
+        Gui.label(v,16,h-36,w-32,"8 generated ridges",FAINT,BODY);
+    }
+}
+fn value(v:Gui.Ui,w:int64,y:int64,name:string,reading:string){
+    Gui.label(v,16,y,w-28,name,FAINT,BODY);
+    Gui.label(v,16,y+25,w-28,reading,TEXT,BODY);
+    Gui.box(v,16,y+59,w-32,1,EDGE);
+}
+fn inspector(v:Gui.Ui,s:Studio,w:int64,h:int64){
+    const level=altitude(s.region,s.cursor);
+    var low=level;var high=level;
+    var k:int64=0;
+    while(k<=240){
+        const a=altitude(s.region,k);
+        high=Math.Imax(high,a);low=Math.Imin(low,a);
+        k+=1;
+    }
+    value(v,w,14,"RIDGE",region_name(s.region));
+    value(v,w,88,"SAMPLE",ToString(s.cursor+1)+"   /   241");
+    value(v,w,162,"DISTANCE",ToString(s.cursor*50)+" m");
+    value(v,w,236,"ELEVATION",ToString(level)+" m");
+    value(v,w,310,"RANGE",ToString(low)+" - "+ToString(high)+" m");
+    Gui.box(v,16,391,w-32,6,EDGE);
+    Gui.box(v,16,391,(w-32)*(level-low)/(high-low),6,PEACH);
+    if(h>500){
+        Gui.label(v,16,h-66,w-32,"Click a ridge or profile",FAINT,BODY);
+        Gui.label(v,16,h-42,w-32,"to inspect a sample.",FAINT,BODY);
+    }
+}
+fn profile(v:Gui.Ui,s:Studio,w:int64,h:int64){
+    const span=Math.Imax(1,h-32);
+    var i:int64=1;
+    while(i<6){
+        Gui.box(v,0,i*span/6,w,1,EDGE);
+        Gui.box(v,i*w/6,0,1,span,EDGE);
+        i+=1;
+    }
+    ridge(v,s.region,w,span,100,3800,0x284866);
+    i=0;
+    while(i<240){
+        const y=span-altitude(s.region,i)*span/3800;
+        const next=span-altitude(s.region,i+1)*span/3800;
+        Gui.line(v,i*w/240,y,(i+1)*w/240,next,BLUE);
+        i+=1;
+    }
+    const x=w*s.cursor/240;
+    Gui.box(v,x,0,2,span,PEACH);
+    Gui.box(v,0,span,w,32,BODY);
+    i=0;
+    while(i<6){
+        Gui.label(v,6+i*w/6,span+3,w/6-6,ToString(i*2)+" km",FAINT,BODY);
+        i+=1;
+    }
+}
+fn first_sample(s:Studio,h:int64)->int64{
+    const count=Math.Imax(1,(h-34)/32);
+    return Math.Imax(0,Math.Imin(s.cursor-count/2,241-count));
+}
+fn samples(v:Gui.Ui,s:Studio,w:int64,h:int64){
+    Gui.label(v,14,5,w/3-16,"Index",FAINT,BODY);
+    Gui.label(v,w/3,5,w/3,"Distance",FAINT,BODY);
+    Gui.label(v,2*w/3,5,w/3,"Elevation",FAINT,BODY);
+    var i=first_sample(s,h);var y:int64=34;
+    while(i<=240 && y<h){
+        var bg=BODY;var fg=TEXT;
+        if(i==s.cursor){bg=BAR;fg=PEACH;Gui.box(v,0,y,w,32,bg);}
+        Gui.label(v,14,y+4,w/3-16,ToString(i+1),fg,bg);
+        Gui.label(v,w/3,y+4,w/3,ToString(i*50)+" m",fg,bg);
+        Gui.label(v,2*w/3,y+4,w/3,ToString(altitude(s.region,i))+" m",fg,bg);
+        i+=1;y+=32;
+    }
+}
+
+fn tab_width(n:Dock.Node)->int64{
+    return Math.Imax(1,Math.Imin(128,n.w/n.tabs.Len()));
+}
+fn paint_leaf(v:Gui.Ui,s:Studio,n:Dock.Node){
+    if(n.w<1 || n.h<1){return;}
+    Gui.clip(v,n.x,n.y,n.w,n.h);
+    Gui.origin(v,n.x,n.y);
+    Gui.box(v,0,0,n.w,HEADER,BAR);
+    const width=tab_width(n);
+    var i:int32=0;
+    while(i<n.tabs.Len()){
+        const panel=n.tabs.Get(i);
+        const x=width*i;
+        var fg=FAINT;var bg=BAR;
+        if(panel==n.active){
+            fg=TEXT;bg=BODY;
+            Gui.box(v,x,0,width,HEADER,bg);
+            Gui.box(v,x,0,width,2,BLUE);
+        }
+        if(width>=60){
+            Gui.box(v,x+13,17,5,5,fg);
+            Gui.label(v,x+26,7,width-28,tab_name(panel),fg,bg);
+        }else{Gui.label(v,x+3,7,width-5,ToString(panel),fg,bg);}
+        i+=1;
+    }
+    const h=n.h-HEADER;
+    if(h>0){
+        Gui.origin(v,n.x,n.y+HEADER);
+        Gui.clip(v,0,0,n.w,h);
+        Gui.box(v,0,0,n.w,h,BODY);
+        if(n.active==1){library(v,s,n.w,h);}
+        if(n.active==2){landscape(v,s,n.w,h);}
+        if(n.active==3){inspector(v,s,n.w,h);}
+        if(n.active==4){profile(v,s,n.w,h);}
+        if(n.active==5){samples(v,s,n.w,h);}
+    }
+    Gui.origin(v,0,0);
+    Gui.clip(v,0,0,0,0);
+}
+fn paint_split(v:Gui.Ui,s:Studio,n:Dock.Node){
+    Gui.resize_zone(v,n.sx,n.sy,n.sw,n.sh,n.axis=="y");
+    if(n.id==s.split){Gui.box(v,n.sx,n.sy,n.sw,n.sh,BLUE);}
+    else if(n.axis=="x"){
+        Gui.box(v,n.sx+n.sw/2-1,n.sy+n.sh/2-15,2,30,EDGE);
+    }else{
+        Gui.box(v,n.sx+n.sw/2-15,n.sy+n.sh/2-1,30,2,EDGE);
+    }
+}
+fn reorder_slot(s:Studio)->int64{
+    const d=s.drag;
+    if(d.window!=s.source || d.whole){return -1;}
+    const n=s.tree.nodes.Get(Dock.index(s.tree,Dock.group(s.tree,d.panel)));
+    if(d.x<n.x || d.x>=n.x+n.w || d.y<n.y || d.y>=n.y+Math.Imin(n.h,HEADER)){return -1;}
+    return Math.Imin((d.x-n.x)/tab_width(n),n.tabs.Len()-1);
+}
+fn preview(v:Gui.Ui,s:Studio){
+    const t=s.tree;
+    const slot=reorder_slot(s);
+    if(slot>=0){
+        const n=t.nodes.Get(Dock.index(t,Dock.group(t,s.drag.panel)));
+        Gui.box(v,n.x+slot*tab_width(n),n.y+HEADER-3,tab_width(n),3,PEACH);
+        return;
+    }
+    const x=t.x;const y=t.y;const w=t.w;const h=t.h;
+    Gui.box(v,x,y,w,3,PEACH);Gui.box(v,x,y+h-3,w,3,PEACH);
+    Gui.box(v,x,y,3,h,PEACH);Gui.box(v,x+w-3,y,3,h,PEACH);
+    if(w>=110 && h>=36){
+        Gui.box(v,x+w/2-53,y+h/2-16,106,32,PEACH);
+        Gui.label(v,x+w/2-45,y+h/2-12,92,"Dock "+t.zone,BASE,PEACH);
+    }
+}
+fn paint(f:Frame,s:Studio){
+    const v=f.v;
+    Gui.begin(v);
+    Gui.box(v,0,0,v.width,v.height,BASE);
+    var i:int32=0;
+    while(i<s.tree.nodes.Len()){
+        const n=s.tree.nodes.Get(i);
+        if(n.window==f.id){
+            if(n.axis==""){paint_leaf(v,s,n);}else{paint_split(v,s,n);}
+        }
+        i+=1;
+    }
+    if(Dock.root(s.tree,f.id)==0){
+        Gui.label(v,24,24,v.width-48,"Drop a tab here to dock it.",FAINT,BASE);
+    }
+    var hint="Drag tabs to dock or float     /     Ctrl + drag moves a group     /     Drag dividers to resize     /     Esc cancels";
+    if(v.width<900){hint="Drag to dock    /    Ctrl + drag group    /    Esc cancels";}
+    if(v.width<480){hint="Drag to dock    /    Esc cancels";}
+    if(s.drag.active && s.drag.moved){
+        if(s.drag.window==f.id){preview(v,s);}
+        hint="Moving "+tab_name(s.drag.panel)+"    /    Drop on a pane edge, center or outside";
+        if(s.drag.window==0){hint="Release for a new window    /    Esc cancels";}
+        if(s.drag.window<0){hint="Move onto a pane or outside the window";}
+    }
+    Gui.box(v,0,v.height-FOOT,v.width,FOOT,BASE);
+    Gui.label(v,14,v.height-29,v.width-28,hint,FAINT,BASE);
+    Gui.present(v);
+}
+fn arrange(s:Studio,f:Frame){
+    const v=f.v;
+    if(Dock.root(s.tree,f.id)!=0){
+        Assert(Dock.layout(s.tree,f.id,v.width,Math.Imax(0,v.height-FOOT)));
+    }
+}
+
+fn next_id(s:Studio)->int64{
+    var id:int64=2;
+    while(Dock.root(s.tree,id)!=0){id+=1;}
+    return id;
+}
+pub fn frame(s:Studio)->bool{
+    // Freeze the input set. A release can open a new window, which receives
+    // its first client size and input sample in the following iteration.
+    const count=s.windows.Len();
+    var i:int32=0;
+    while(i<count){
+        const f=s.windows.Get(i);
+        Gui.poll(f.v);
+        if(f.v.close){
+            s.Cancel();
+            if(f.id==1){return false;}
+            s.Recover(f.id);
+        }
+        i+=1;
+    }
+    i=0;
+    while(i<count){
+        const f=s.windows.Get(i);
+        if(!f.v.close){arrange(s,f);}
+        i+=1;
+    }
+    i=0;
+    while(i<count){
+        const f=s.windows.Get(i);
+        if(!f.v.close){s.Update(f);}
+        i+=1;
+    }
+    s.RetireEmpty();
+    i=0;
+    while(i<s.windows.Len()){
+        const f=s.windows.Get(i);
+        if(f.v.dirty && f.v.width>0 && f.v.height>0){
+            arrange(s,f);paint(f,s);
+        }
+        i+=1;
+    }
+    return true;
+}
+fn main(){
+    const s=workspace();
+    const args=Os.Args();
+    const mainView=s.windows.Get(0).v;
+    if(args.Len()==1){mainView.capture_path=args.Get(0);}
+    while(frame(s)){
+        if(args.Len()==1 && mainView.capture_path==""){break;}
+        Time.SleepMs(10);
+    }
+    s.Cancel();
+    var i=s.windows.Len()-1;
+    while(i>=0){Gui.shutdown(s.windows.Get(i).v);i-=1;}
+}

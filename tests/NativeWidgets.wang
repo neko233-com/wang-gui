@@ -1,5 +1,5 @@
 // Run on the requested backend's native host after the headless checks.
-import "../src/gui.wang" as Gui;
+import "../src/Gui.wang" as Gui;
 import FileSystem;
 import OperatingSystem;
 @Version("1")

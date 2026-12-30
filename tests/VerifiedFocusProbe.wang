@@ -1,6 +1,6 @@
 // Actual app-owned keyboard router + offscreen native focus ring, no OS key injection.
-import "../src/events.wang" as Events;
-import "../src/metal_host.wang" as MetalHost;
+import "../src/Events.wang" as Events;
+import "../src/MetalHost.wang" as MetalHost;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;

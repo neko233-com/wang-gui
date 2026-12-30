@@ -1,6 +1,6 @@
 // Scoped native Linux/Windows portable contract. No native driver/OS handles used.
-import "../src/gui.wang" as Gui;
-import "headless.wang" as Headless;
+import "../src/Gui.wang" as Gui;
+import "Headless.wang" as Headless;
 @Version("1")
 fn main(){
     const v=Headless.view();v.width=320;v.height=200;Gui.origin(v,10,20);

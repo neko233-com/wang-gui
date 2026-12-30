@@ -2,11 +2,11 @@
 
 本库公开维护。只将本库的通用源码、许可资产、示例、规格和验证资料发布到 `neko233-com/wang-gui` 的 `main`。推送前核对公开远端、默认分支与授权，验收后发布新版本标签。已发布标签不移动。使用方以最新稳定 Release 标签和 wang.lock 中审核过的完整提交为准。
 
-纯 Wang 库，主实现目录 src/，仅显式独立模块 drawlist/src/、picker/src/、updater/src/、font/src/、font-engine/src/、surface/src/、surface/v1/src/、atlas/src/、input/src/、presentation/src/、dev/src/ 作为同仓受控子包。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或静默软件后端回退；显式 CPU 软件渲染和 Windows WARP 是目标能力。布局、控件与宿主隔离；平台 ABI 边界：src/windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/metal_host.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。Windows x64 的 src/dx12_host.wang 负责显式 Direct3D 12 宿主。控件模块只通过公开入口连接宿主。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
+纯 Wang 库，主实现目录 src/，仅显式独立模块 drawlist/src/、picker/src/、updater/src/、font/src/、font-engine/src/、surface/src/、surface/v1/src/、atlas/src/、input/src/、presentation/src/、dev/src/ 作为同仓受控子包。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或静默软件后端回退；显式 CPU 软件渲染和 Windows WARP 是目标能力。布局、控件与宿主隔离；平台 ABI 边界：src/Windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/MetalHost.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。Windows x64 的 src/Dx12Host.wang 负责显式 Direct3D 12 宿主。控件模块只通过公开入口连接宿主。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
 
 PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全局安装的最新 Wang，显式 `-WangExe` 优先于 `WANG_EXE`，指定无效时终止。使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。 新增代码可见模块和导入别名必须使用 PascalCase（如 `OperatingSystem`、`Drawing`）；Git 分发 ID 和既有锁定来源不是代码别名，不能大小写折叠或隐式重写。执行 README 的解释器和 --native 检查。渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
 
-- tests/source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
+- tests/Source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
 
 ## Agent 协作与交付
 

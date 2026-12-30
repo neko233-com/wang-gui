@@ -17,7 +17,7 @@ if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint readback failed' }
 
 ## 宿主实现
 
-兼容 GUI 入口通过 `src/windows.wang` 访问系统服务。Metal 和 D3D12 的独立宿主分别在 `src/metal_host.wang` 与 `src/dx12_host.wang`。`tests/source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
+兼容 GUI 入口通过 `src/Windows.wang` 访问系统服务。Metal 和 D3D12 的独立宿主分别在 `src/MetalHost.wang` 与 `src/Dx12Host.wang`。`tests/Source.test.wang` 检查纯 Wang 边界和允许的系统库清单。
 
 `gui.window(title,w,h)` 默认使用 WGL、CGL 或 GLX。要显式选择原生后端，Windows x64 使用 `gui.window_backend(title,w,h,false,"d3d12")`，macOS arm64 使用 `gui.window_backend(title,w,h,false,"metal")`。传入空字符串选择默认后端。无法使用所选后端时调用失败。用 `gui.backend(view)` 读取实际后端。
 
@@ -34,17 +34,17 @@ if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint readback failed' }
 ## macOS 验证记录（2026-12-19）
 
 - 机器：Mac mini，macOS 15.6，`Darwin 24.6.0 arm64`，Apple M4。
-- `wang check src/gui.wang` 通过。
+- `wang check src/Gui.wang` 通过。
 - `wang test tests`：53 passed；`wang test tests --native`：53 passed。
-- `examples/hello.wang`、`workbench.wang`、`docking.wang`、`batch.wang`、`mesh.wang` 均以 `--backend native --no-plugins` 构建并开启独立窗口，写出可查看的 BMP；batch 断言 20 个合批，hello 显示 Apple M4 且文本/中文/列表/图片像素正确。
+- `examples/Hello.wang`、`Workbench.wang`、`Docking.wang`、`Batch.wang`、`Mesh.wang` 均以 `--backend native --no-plugins` 构建并开启独立窗口，写出可查看的 BMP；batch 断言 20 个合批，hello 显示 Apple M4 且文本/中文/列表/图片像素正确。
 - Windows 专用的 `*_hwnd.wang` 探针仍是 Win32 消息 harness，未在 macOS 运行。
 
 ## Linux 验证记录（2026-12-19，x86_64 / Xvfb + llvmpipe）
 
 - 环境：Linux x86_64，`DISPLAY=:99.0` Xvfb，OpenGL 为 llvmpipe（LLVM 15.0.7，256 bits）软件光栅化；未在真实独显/驱动上实测。
-- `wang check src/gui.wang` 通过；`wang test tests`：53 passed；`wang test tests --native`：53 passed。
-- 探针 `tests/linux_host_probe.wang` 在 Xvfb 下开启独立窗口，外部 xdotool 注入输入，实测：左键按下/抬起、右键按下/抬起、字母键 `a/b/c` 及文本回传、滚轮上×3/下×2、指针移动 hover 坐标；窗口 move/resize 后客户区读回 640×420；client→root 与 root→client 坐标翻译；cut buffer 剪贴板写入/读回一致；指针 grab/ungrab 状态；切换 Noto Serif SC 命中仓库 bundled 字体；gdk-pixbuf PNG 解码；两帧 BMP 回读。
-- `examples/hello.wang`、`workbench.wang`、`docking.wang`、`batch.wang`、`mesh.wang` 均开启独立窗口并写出 BMP；mesh 深度/叠加回读 `(121,121)=FF50D698`、`(99,85)=FF9676FF`，与 Windows 参考一致。
+- `wang check src/Gui.wang` 通过；`wang test tests`：53 passed；`wang test tests --native`：53 passed。
+- 探针 `tests/LinuxHostProbe.wang` 在 Xvfb 下开启独立窗口，外部 xdotool 注入输入，实测：左键按下/抬起、右键按下/抬起、字母键 `a/b/c` 及文本回传、滚轮上×3/下×2、指针移动 hover 坐标；窗口 move/resize 后客户区读回 640×420；client→root 与 root→client 坐标翻译；cut buffer 剪贴板写入/读回一致；指针 grab/ungrab 状态；切换 Noto Serif SC 命中仓库 bundled 字体；gdk-pixbuf PNG 解码；两帧 BMP 回读。
+- `examples/Hello.wang`、`Workbench.wang`、`Docking.wang`、`Batch.wang`、`Mesh.wang` 均开启独立窗口并写出 BMP；mesh 深度/叠加回读 `(121,121)=FF50D698`、`(99,85)=FF9676FF`，与 Windows 参考一致。
 - 未验证：真实 GPU/驱动路径、arm64、IME、X11 CLIPBOARD 协议、多窗口原生拖拽与高 DPI。
 
 ## Linux 注意事项
@@ -57,7 +57,7 @@ if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint readback failed' }
 
 - `NSOpenGLPFAAccelerated`, `NSOpenGLPFADoubleBuffer` and `NSOpenGLPFADepthSize` are now emitted as a valid attribute list; previously a zero value terminated the list early, leaving no depth buffer and single-buffered output. The mesh depth/overlay probe now passes on Apple M4 (`near=0x50d698`, `UI=0x9676ff`).
 
-## Native Metal host (`src/metal_host.wang`, macOS)
+## Native Metal host (`src/MetalHost.wang`, macOS)
 
 Pure Wang Metal backend (`import OperatingSystem;` + `Ptr.Resolve` only; no C/Rust/extern bridge, no OpenGL or software fallback).
 - A `gui.window_backend(..., "metal")` frame can call `gui.backdrop` after drawing the background and before drawing foreground controls. It takes one reusable GPU snapshot before the first pane in the frame and applies a clipped weighted blur and tint. Unsupported backends return `false`.
@@ -70,17 +70,17 @@ Pure Wang Metal backend (`import OperatingSystem;` + `Ptr.Resolve` only; no C/Ru
 - `new_scene` creates a native color and depth target on the host command queue. `upload_mesh` copies packed positions and triangle indices into GPU buffers. `scene_mesh` takes a column-major matrix in Metal clip space and a flat RGB color. Use `scene_rgb` for an explicit object ID readback and `draw_scene` to composite the completed target. The same queue orders rendering and compositing.
 - Call `begin_scene` or `begin_overlay_scene`, add meshes through `scene_mesh` or borrowed vertex streams through `scene_draw_stream`, then call `end_scene`. The matrix is 16 column-major float64 values and uses Metal clip-space depth. Positions are float32 XYZ. The stream accepts byte strides plus optional unsigned 16-bit or 32-bit triangle indices. It copies the borrowed bytes before returning. After a pass begins, `scene_viewport` and `scene_scissor` control its pixel bounds.
 - Call `draw_scene` between the originating host's `begin` and `end`. It returns `true` if the composite is queued. The host retains the target through submission, so the caller can release the scene after a successful queue operation. For picking or diagnostics, `scene_read` copies a completed region into a caller-owned top-down BGRA8 buffer of at least `width × height × 4` bytes. Calls that read pixels wait for the GPU and belong outside the normal compositing path.
-- `tests/metal_scene.test.wang` verifies depth order, clear color, invalid indices, exact RGB readback and compositing after the caller releases the scene. The updated window probe verifies drawable submission and scene pixels on Apple M4. Its requested 1920×1080 window had a 1920×953 client on this display.
+- `tests/MetalScene.test.wang` verifies depth order, clear color, invalid indices, exact RGB readback and compositing after the caller releases the scene. The updated window probe verifies drawable submission and scene pixels on Apple M4. Its requested 1920×1080 window had a 1920×953 client on this display.
 - The existing 2D host tests cover clear color, clipping, triangles, and CoreText CJK and Latin text. The indexed scene and 2D host GPU reads both passed with Wang Release 1.0.0 native on Apple M4 for this change.
 - Note: automated OS-level window screenshot via `screencapture` on the build host is blocked by Screen Recording (TCC) permission for the shell session; pixel verification uses Metal GPU readback (`getBytes:bytesPerRow:...`) and drawable presentation.
-## Native DX12 host (`src/dx12_host.wang`, Windows x64)
+## Native DX12 host (`src/Dx12Host.wang`, Windows x64)
 
 Pure Wang Direct3D 12 backend (`import OperatingSystem;` + `Ptr` FFI + GDI text rasterization only; zero C/Rust/`extern` bridge, no OpenGL or software rendering fallback).
 - API: `Dx12Host` / `Dx12Image` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label`, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize, `close`, `dispose_image`). `supports_glsl()` returns `false`. The host compiles its own shaders using `D3DCompile`.
 - Render path: root-signature 32-bit constants (`b0`, 16 DWORDs) + pixel-shader SRV descriptor table (`t0`) in a shader-visible `CBV_SRV_UAV` heap; separate solid / triangle / textured `D3D12_PIPELINE_STATE` objects (`D3D12_FILL_MODE_SOLID`, `CULL_MODE_NONE`, alpha blend); renders to an offscreen `B8G8R8A8_UNORM` texture and blits to the swap-chain back buffers (`FLIP_DISCARD`) with fence sync, or directly offscreen.
 - Lifetime safety: textures referenced by in-flight draw batches are `IUnknown::AddRef`-pinned into `refsToRelease` and released only after `end()` has waited on the submission fence (and at `begin`/`close`), so disposing or reusing images right after drawing never causes GPU use-after-free or TDR (`DEVICE_HUNG`).
 - Previous Windows x64 verification (NVIDIA RTX GPU via D3D12 hardware adapter) with Wang compiler containing the MSVC `HOSTED_C_OPTIONS` / git config fixes, across all three execution modes:
-  - Pure AOT (`wang build-bin tests/dx12_window_probe.wang --no-plugins`): exit 0, `DX12_WINDOW_PROBE_OK`.
-  - Hybrid AOT (`wang build-bin tests/dx12_window_probe.wang` with plugins): exit 0, `DX12_WINDOW_PROBE_OK`.
-  - Interpreter (`wang run tests/dx12_window_probe.wang`): exit 0, `DX12_WINDOW_PROBE_OK`.
-  - `tests/dx12_window_probe.wang` opens a real 640×360 window, renders 30 frames (solid quads, scissor-clipped quad, thick line, triangle, Latin+CJK `label` uploaded as SRV texture, `blit` + `dispose_image` before `end()` to stress lifetime pinning), checks 6 pixel assertions via `read_bgra`, and writes `build/dx12-window-probe.bmp` (`921654` bytes).
+  - Pure AOT (`wang build-bin tests/Dx12WindowProbe.wang --no-plugins`): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - Hybrid AOT (`wang build-bin tests/Dx12WindowProbe.wang` with plugins): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - Interpreter (`wang run tests/Dx12WindowProbe.wang`): exit 0, `DX12_WINDOW_PROBE_OK`.
+  - `tests/Dx12WindowProbe.wang` opens a real 640×360 window, renders 30 frames (solid quads, scissor-clipped quad, thick line, triangle, Latin+CJK `label` uploaded as SRV texture, `blit` + `dispose_image` before `end()` to stress lifetime pinning), checks 6 pixel assertions via `read_bgra`, and writes `build/dx12-window-probe.bmp` (`921654` bytes).
