@@ -1,0 +1,57 @@
+import "../src/Input.wang" as Input;
+@Test
+fn DirectionalSelectionAndExactAcknowledgedUndoRedo(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,9,1,1,"A\u{301}B",64,64,4);
+    Assert(!doc.HistoryStatus(1).Enabled);Assert(!doc.PlanUndo(1,1).Ok);Assert(!doc.ConfigureHistory(1,65,100));Assert(!doc.ConfigureHistory(1,1,8388609));Assert(!doc.ConfigureHistory(1,0,1));Assert(doc.ConfigureHistory(1,4,64));
+    Assert(doc.SetCaretByte(1,0,true));AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,0);
+    const x=doc.PlanEdit(1,1,"Replace","x",64);Assert(x.Ok);AssertEq(x.StartByte,0);AssertEq(x.EndByte,4);AssertEq(doc.HistoryStatus(1).UndoCount,0);Assert(!doc.HistoryStatus(1).Available);
+    Assert(!doc.CompleteEdit(g,2,2,"y",1));AssertEq(doc.HistoryStatus(1).UndoCount,0);Assert(doc.CompleteEdit(g,2,2,"x",1));
+    AssertEq(doc.HistoryStatus(2).UndoCount,1);AssertEq(doc.HistoryStatus(2).RetainedBytes,5);AssertEq(doc.Span().CaretByte,1);
+    const u=doc.PlanUndo(2,2);Assert(u.Ok);AssertEq(u.StartByte,0);AssertEq(u.EndByte,1);AssertEq(u.Replacement,"A\u{301}B");AssertEq(u.ExpectedBytes,4);AssertEq(doc.Span().AnchorByte,1);AssertEq(doc.Span().CaretByte,1);
+    Assert(!doc.CompleteEdit(g,3,3,"A\u{301}C",2));Assert(!doc.CompleteEdit(g,3,3,"A\u{301}B",1));Assert(!doc.CompleteEdit(g,2,3,"A\u{301}B",2));Assert(!doc.ConfigureHistory(2,1,1));AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.AbortPlan(2));Assert(!doc.PlanUndo(2,2).Ok);const u2=doc.PlanUndo(2,3);Assert(u2.Ok);Assert(doc.CompleteEdit(g,3,3,"A\u{301}B",3));
+    AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,0);AssertEq(doc.HistoryStatus(3).UndoCount,0);AssertEq(doc.HistoryStatus(3).RedoCount,1);AssertEq(doc.HistoryStatus(3).LastOutcome,"undone");Assert(!doc.HistoryStatus(2).Ok);
+    const r=doc.PlanRedo(3,4);Assert(r.Ok);AssertEq(r.Replacement,"x");Assert(doc.CompleteEdit(g,4,4,"x",4));AssertEq(doc.Span().AnchorByte,1);AssertEq(doc.HistoryStatus(4).UndoCount,1);AssertEq(doc.HistoryStatus(4).RedoCount,0);AssertEq(doc.HistoryStatus(4).LastOutcome,"redone");
+}
+@Test
+fn CombiningSpliceHistoryUsesWholeSnapshotAndRedoSurvivesAbort(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,10,1,1,"AB",64,64,1);Assert(doc.ConfigureHistory(1,4,64));
+    Assert(doc.PlanEdit(1,1,"Replace","\u{301}",64).Ok);Assert(doc.CompleteEdit(g,2,2,"A\u{301}B",1));AssertEq(doc.Span().CaretByte,3);
+    const u=doc.PlanUndo(2,2);Assert(u.Ok);AssertEq(u.StartByte,0);AssertEq(u.EndByte,4);AssertEq(u.Replacement,"AB");Assert(doc.CompleteEdit(g,3,3,"AB",2));AssertEq(doc.Span().CaretByte,1);AssertEq(doc.HistoryStatus(3).RedoCount,1);
+    Assert(doc.PlanEdit(3,3,"Replace","Z",64).Ok);Assert(doc.AbortPlan(3));AssertEq(doc.HistoryStatus(3).RedoCount,1);
+    const redo=doc.PlanRedo(3,4);Assert(redo.Ok);AssertEq(redo.ExpectedBytes,4);Assert(doc.CompleteEdit(g,4,4,"A\u{301}B",4));AssertEq(doc.Span().CaretByte,3);
+    Assert(doc.PlanUndo(4,5).Ok);Assert(doc.CompleteEdit(g,5,5,"AB",5));Assert(doc.PlanEdit(5,6,"Replace","Z",64).Ok);Assert(!doc.CompleteEdit(g,6,6,"AXB",6));AssertEq(doc.HistoryStatus(5).RedoCount,1);Assert(doc.CompleteEdit(g,6,6,"AZB",6));AssertEq(doc.HistoryStatus(6).RedoCount,0);AssertEq(doc.HistoryStatus(6).UndoCount,1);
+}
+@Test
+fn ImePreviewCancelAndCommitOneHistoryEntry(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,11,1,1,"a",64,64,1);Assert(doc.ConfigureHistory(1,4,64));Assert(doc.BindInput(5,1,0));
+    Assert(doc.RoutedPreedit(5,1,1,1,1,"拼",0,3,8));Assert(!doc.PlanUndo(1,2).Ok);Assert(!doc.ConfigureHistory(1,1,8));AssertEq(doc.HistoryStatus(1).UndoCount,0);Assert(doc.RoutedCancel(5,1,2,1,2));AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Assert(doc.RoutedPreedit(5,1,3,1,3,"拼音",0,6,16));const plan=doc.RoutedCommit(5,1,4,1,4,"拼音",64);Assert(plan.Ok);Assert(!doc.RoutedCommit(5,1,4,1,5,"拼音",64).Ok);AssertEq(doc.HistoryStatus(1).UndoCount,0);Assert(doc.CompleteEdit(g,2,2,"a拼音",4));AssertEq(doc.HistoryStatus(2).UndoCount,1);AssertEq(doc.HistoryStatus(2).RetainedBytes,8);Assert(!doc.Preedit().Active);
+    Assert(doc.PlanUndo(2,5).Ok);Assert(doc.CompleteEdit(g,3,3,"a",5));AssertEq(doc.Span().CaretByte,1);AssertEq(doc.HistoryStatus(3).RedoCount,1);Assert(doc.ReleaseInput(5,1,4));AssertEq(doc.HistoryStatus(3).RedoCount,1);
+}
+@Test
+fn CountAndByteEvictionPlusOversizeAndExternalBind(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,12,1,1,"",64,64,0);Assert(doc.ConfigureHistory(1,2,64));
+    Assert(doc.PlanEdit(1,1,"Replace","a",64).Ok);Assert(doc.CompleteEdit(g,2,2,"a",1));Assert(doc.PlanEdit(2,2,"Replace","b",64).Ok);Assert(doc.CompleteEdit(g,3,3,"ab",2));Assert(doc.PlanEdit(3,3,"Replace","c",64).Ok);Assert(doc.CompleteEdit(g,4,4,"abc",3));
+    AssertEq(doc.HistoryStatus(4).UndoCount,2);AssertEq(doc.HistoryStatus(4).RetainedBytes,8);AssertEq(doc.HistoryStatus(4).LastOutcome,"recorded_evicted");Assert(doc.PlanUndo(4,4).Ok);Assert(doc.CompleteEdit(g,5,5,"ab",4));Assert(doc.PlanUndo(5,5).Ok);Assert(doc.CompleteEdit(g,6,6,"a",5));Assert(!doc.PlanUndo(6,6).Ok);AssertEq(doc.HistoryStatus(6).RedoCount,2);
+    Assert(doc.ConfigureHistory(6,3,6));Assert(doc.PlanEdit(6,6,"Replace","b",64).Ok);Assert(doc.CompleteEdit(g,7,7,"ab",6));Assert(doc.PlanEdit(7,7,"Replace","c",64).Ok);Assert(doc.CompleteEdit(g,8,8,"abc",7));AssertEq(doc.HistoryStatus(8).UndoCount,1);AssertEq(doc.HistoryStatus(8).RetainedBytes,5);AssertEq(doc.HistoryStatus(8).LastOutcome,"recorded_evicted");
+    Assert(doc.PlanEdit(8,8,"Replace","d",64).Ok);Assert(doc.CompleteEdit(g,9,9,"abcd",8));AssertEq(doc.HistoryStatus(9).UndoCount,0);AssertEq(doc.HistoryStatus(9).RetainedBytes,0);AssertEq(doc.HistoryStatus(9).LastOutcome,"entry_exceeds_budget");
+    Assert(doc.ConfigureHistory(9,4,64));Assert(doc.PlanEdit(9,9,"Replace","e",64).Ok);Assert(doc.CompleteEdit(g,10,10,"abcde",9));Assert(!doc.BindDocument(g,11,11,"新",1));AssertEq(doc.HistoryStatus(10).UndoCount,1);
+    Assert(doc.BindDocument(g,11,11,"新",3));AssertEq(doc.HistoryStatus(11).UndoCount,0);AssertEq(doc.HistoryStatus(11).LastOutcome,"external_bind");Assert(doc.ConfigureHistory(11,0,0));Assert(!doc.HistoryStatus(11).Enabled);Assert(!doc.PlanUndo(11,10).Ok);
+}
+@Test
+fn IdenticalTextDoesNotInventHistoryAndBoundaryMaximumRefusal(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,13,1,1,"q",64,64,1);Assert(doc.ConfigureHistory(1,64,8388608));Assert(doc.SelectAll(1));Assert(doc.PlanEdit(1,1,"Replace","q",64).Ok);Assert(doc.CompleteEdit(g,2,2,"q",1));AssertEq(doc.HistoryStatus(2).UndoCount,0);AssertEq(doc.HistoryStatus(2).LastOutcome,"unchanged");Assert(!doc.PlanUndo(2,2).Ok);
+    const terminal=Input.CreateTextDocument(g,14,9223372036854775807,1,"q",64,64,1);Assert(terminal.ConfigureHistory(9223372036854775807,1,10));Assert(!terminal.PlanEdit(9223372036854775807,1,"Replace","x",64).Ok);Assert(!terminal.PlanUndo(9223372036854775807,2).Ok);
+}
+
+@Test
+fn FullRingWrapAndIdenticalCommitKeepRedo(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,15,1,1,"a",16,16,1);Assert(doc.ConfigureHistory(1,64,128));
+    var rev:int64=1;var serial:int64=1;
+    for i in 0..65{var value="b";if(i%2==1){value="a";}Assert(doc.SelectAll(rev));Assert(doc.PlanEdit(rev,serial,"Replace",value,16).Ok);Assert(doc.CompleteEdit(g,rev+1,rev+1,value,serial));rev+=1;serial+=1;}
+    AssertEq(doc.HistoryStatus(rev).UndoCount,64);AssertEq(doc.HistoryStatus(rev).RetainedBytes,128);AssertEq(doc.HistoryStatus(rev).LastOutcome,"recorded_evicted");
+    Assert(doc.PlanUndo(rev,serial).Ok);Assert(doc.CompleteEdit(g,rev+1,rev+1,"a",serial));rev+=1;serial+=1;AssertEq(doc.HistoryStatus(rev).RedoCount,1);
+    Assert(doc.SelectAll(rev));Assert(doc.PlanEdit(rev,serial,"Replace","a",16).Ok);Assert(doc.CompleteEdit(g,rev+1,rev+1,"a",serial));rev+=1;serial+=1;AssertEq(doc.HistoryStatus(rev).RedoCount,1);AssertEq(doc.HistoryStatus(rev).UndoCount,63);AssertEq(doc.HistoryStatus(rev).LastOutcome,"unchanged");
+    Assert(doc.PlanRedo(rev,serial).Ok);Assert(doc.CompleteEdit(g,rev+1,rev+1,"b",serial));AssertEq(doc.HistoryStatus(rev+1).UndoCount,64);AssertEq(doc.HistoryStatus(rev+1).RedoCount,0);AssertEq(doc.HistoryStatus(rev+1).RetainedBytes,128);
+}

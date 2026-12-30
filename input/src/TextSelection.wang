@@ -243,6 +243,15 @@ pub class Selection {
         self.LastSerial=serial;self.ClearPreedit();
         return new EditPlan{Ok:true,Code:"",Owner:self.Owner,Revision:revision,Serial:serial,StartByte:start,EndByte:end,Replacement:replacement,ExpectedBytes:self.ExpectedBytes};
     }
+    // History uses a whole-document transaction, never a raw inverse splice
+    // inside an EGC that may have merged during the original edit.
+    fn PlanHistory(map:BoundaryMap,revision:int64,serial:int64,text:string,maxBytes:int32)->EditPlan{
+        if(!self.Available(map,revision)||serial<=self.LastSerial||revision==9223372036854775807||self.SegmentationRevision==9223372036854775807){return BadPlan("stale_or_pending");}
+        if(maxBytes<0||text.Len()>maxBytes){return BadPlan("output_limit");}
+        const raw=text.AsBytes();if(raw.Len()>maxBytes||Utf8.first_error(raw)>=0){return BadPlan("invalid_replacement");}
+        const count=raw.Len();self.Pending=true;self.PlanSerial=serial;self.PlanStart=0;self.PlanEnd=map.Text.Len();self.PlanReplacement=raw;self.ExpectedBytes=count;self.LastSerial=serial;
+        return new EditPlan{Ok:true,Code:"",Owner:self.Owner,Revision:revision,Serial:serial,StartByte:0,EndByte:map.Text.Len(),Replacement:text,ExpectedBytes:self.ExpectedBytes};
+    }
     // Before the app writes actual text. If effect already happened, use
     // CompleteEdit or explicit newer BindDocument recovery after reconcile.
     pub fn AbortPlan(serial:int64)->bool{
@@ -264,6 +273,13 @@ pub class Selection {
         // Use first actual certified editing boundary at/after insertion end.
         const caret=LowerBound(next,after);if(caret>=next.Offsets.Len()){return false;}
         self.Adopt(next);self.Anchor=caret;self.Caret=caret;self.ClearPlan();return true;
+    }
+    // Verify saved directional selection in the candidate before the shared
+    // exact byte completion mutates state. A wrong EGC map/ack cannot retire history.
+    fn CompleteHistory(map:BoundaryMap,next:BoundaryMap,serial:int64,anchorByte:int32,caretByte:int32)->bool{
+        const a=ResolveExact(next,anchorByte);const c=ResolveExact(next,caretByte);if(a<0||c<0){return false;}
+        if(!self.CompleteEdit(map,next,serial)){return false;}
+        self.Anchor=a;self.Caret=c;return true;
     }
 }
 pub fn CreateSelection(map:BoundaryMap,caretByte:int32)->Selection{
@@ -357,9 +373,26 @@ fn BadWordLocation()->WordLocation{return new WordLocation{Ok:false,Segment:-1,C
 // Convenient editor document owner. Only locally constructed maps are stored;
 // Selection itself never retains one. A new candidate is built once, proved
 // against the old owned map, then swapped on success.
+// Small-field opt-in bounded snapshot history. Text snapshots are immutable;
+// each entry charges both UTF8 texts, with count bounding fixed metadata.
+class HistoryEntry{
+    BeforeText:string;AfterText:string;BeforeAnchor:int32;BeforeCaret:int32;
+    AfterAnchor:int32;AfterCaret:int32;Charge:int64;
+}
+fn EmptyHistoryEntry()->HistoryEntry{return new HistoryEntry{BeforeText:"",AfterText:"",BeforeAnchor:0,BeforeCaret:0,AfterAnchor:0,AfterCaret:0,Charge:0};}
+pub class HistoryInfo{
+    Ok:bool;Enabled:bool;Available:bool;UndoCount:int32;RedoCount:int32;
+    RetainedBytes:int64;MaxEntries:int32;MaxBytes:int64;LastOutcome:string;
+}
+fn BytesEqual(a:bytes,b:bytes)->bool{
+    if(a.Len()!=b.Len()){return false;}for i in 0..a.Len(){if(a[i]!=b[i]){return false;}}return true;
+}
 pub class TextDocument {
     private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
     private HardLines:HardLineIndex;private PreferredColumn:int32;private Words:WordIndex;
+    private History:List<HistoryEntry>;private HistoryLimit:int32;private HistoryBudget:int64;
+    private HistoryHead:int32;private HistoryCount:int32;private HistoryCursor:int32;private HistoryBytes:int64;
+    private HistoryDirection:int32;private HistoryOutcome:string;
     pub fn Span()->SelectionSpan{return self.State.Span(self.Map);}
     pub fn Preedit()->PreeditView{return self.State.Preedit(self.Map);}
     pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{const ok=self.State.SetCaretByte(self.Map,revision,offset,extend);if(ok){self.PreferredColumn= -1;}return ok;}
@@ -437,23 +470,87 @@ pub class TextDocument {
         if(count>0){const row=WordSegmentAt(self.Words,at,preferPrevious);if(row<0){return false;}a=self.Words.Ordinals.Get(row);b=self.Words.Ordinals.Get(row+1);}
         const ok=self.State.SetExactRange(self.Map,revision,a,b);if(ok){self.PreferredColumn= -1;}return ok;
     }
+    // Configure an empty journal explicitly; zero/zero disables. Invalid,
+    // pending or preedit requests preserve the old journal and selection.
+    pub fn ConfigureHistory(revision:int64,maxEntries:int32,maxBytes:int64)->bool{
+        if(!self.State.Available(self.Map,revision)||maxEntries<0||maxEntries>64||maxBytes<0||maxBytes>8388608||(maxEntries==0)!=(maxBytes==0)){return false;}
+        const slots:List<HistoryEntry> = List.New();for i in 0..maxEntries{slots.Push(EmptyHistoryEntry());}
+        self.History=slots;self.HistoryLimit=maxEntries;self.HistoryBudget=maxBytes;self.HistoryHead=0;self.HistoryCount=0;self.HistoryCursor=0;self.HistoryBytes=0;self.HistoryDirection=0;
+        self.HistoryOutcome="configured";if(maxEntries==0){self.HistoryOutcome="disabled";}return true;
+    }
+    pub fn HistoryStatus(revision:int64)->HistoryInfo{
+        if(!self.State.MatchesMap(self.Map)||revision!=self.Map.Revision){return new HistoryInfo{Ok:false,Enabled:false,Available:false,UndoCount:0,RedoCount:0,RetainedBytes:0,MaxEntries:0,MaxBytes:0,LastOutcome:"stale"};}
+        return new HistoryInfo{Ok:true,Enabled:self.HistoryLimit>0,Available:self.HistoryLimit>0&&self.State.Available(self.Map,revision),UndoCount:self.HistoryCursor,RedoCount:self.HistoryCount-self.HistoryCursor,RetainedBytes:self.HistoryBytes,MaxEntries:self.HistoryLimit,MaxBytes:self.HistoryBudget,LastOutcome:self.HistoryOutcome};
+    }
+    fn ClearHistory(outcome:string){
+        for i in 0..self.HistoryLimit{self.History.Set(i,EmptyHistoryEntry());}
+        self.HistoryHead=0;self.HistoryCount=0;self.HistoryCursor=0;self.HistoryBytes=0;self.HistoryDirection=0;self.HistoryOutcome=outcome;
+    }
+    fn RecordHistory(next:BoundaryMap,beforeAnchor:int32,beforeCaret:int32){
+        if(self.HistoryLimit==0){return;}
+        if(BytesEqual(self.Map.Text,next.Text)){self.HistoryOutcome="unchanged";return;}
+        const charge=(self.Map.Text.Len() as int64)+(next.Text.Len() as int64);
+        // A committed edit is never refused merely because it cannot be
+        // retained. Drop the entire broken chain and report the reason.
+        if(charge>self.HistoryBudget){self.ClearHistory("entry_exceeds_budget");return;}
+        // New committed content invalidates redo only now, not on plan/abort.
+        while(self.HistoryCount>self.HistoryCursor){
+            const at=(self.HistoryHead+self.HistoryCount-1)%self.HistoryLimit;
+            self.HistoryBytes-=self.History.Get(at).Charge;self.History.Set(at,EmptyHistoryEntry());self.HistoryCount-=1;
+        }
+        var evicted=false;
+        while(self.HistoryCount>=self.HistoryLimit||charge>self.HistoryBudget-self.HistoryBytes){
+            self.HistoryBytes-=self.History.Get(self.HistoryHead).Charge;self.History.Set(self.HistoryHead,EmptyHistoryEntry());
+            self.HistoryHead=(self.HistoryHead+1)%self.HistoryLimit;self.HistoryCount-=1;self.HistoryCursor-=1;evicted=true;
+        }
+        const at=(self.HistoryHead+self.HistoryCount)%self.HistoryLimit;
+        const before=self.Map.Text.AsString();const after=next.Text.AsString();
+        const span=self.State.Span(next);
+        self.History.Set(at,new HistoryEntry{BeforeText:before,AfterText:after,BeforeAnchor:beforeAnchor,BeforeCaret:beforeCaret,AfterAnchor:span.AnchorByte,AfterCaret:span.CaretByte,Charge:charge});
+        self.HistoryCount+=1;self.HistoryCursor=self.HistoryCount;self.HistoryBytes+=charge;
+        self.HistoryOutcome="recorded";if(evicted){self.HistoryOutcome="recorded_evicted";}
+    }
+    fn PlanHistoryMove(revision:int64,serial:int64,direction:int32)->EditPlan{
+        if(!self.State.Available(self.Map,revision)||self.HistoryLimit==0){return BadPlan("history_unavailable");}
+        if((direction<0&&self.HistoryCursor==0)||(direction>0&&self.HistoryCursor==self.HistoryCount)){return BadPlan("history_empty");}
+        var row=self.HistoryCursor;if(direction<0){row-=1;}
+        const at=(self.HistoryHead+row)%self.HistoryLimit;
+        const entry=self.History.Get(at);
+        var current=entry.BeforeText;var target=entry.AfterText;if(direction<0){current=entry.AfterText;target=entry.BeforeText;}
+        if(!BytesEqual(self.Map.Text,current.AsBytes())){return BadPlan("history_content_mismatch");}
+        const plan=self.State.PlanHistory(self.Map,revision,serial,target,self.MaxTextBytes);
+        if(plan.Ok){self.HistoryDirection=direction;}return plan;
+    }
+    pub fn PlanUndo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,-1);}
+    pub fn PlanRedo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,1);}
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
     }
-    pub fn AbortPlan(serial:int64)->bool{return self.State.AbortPlan(serial);}
+    pub fn AbortPlan(serial:int64)->bool{const ok=self.State.AbortPlan(serial);if(ok){self.HistoryDirection=0;}return ok;}
     pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{const ok=self.State.UpdatePreedit(revision,serial,text,start,length,maxBytes);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn CancelPreedit(revision:int64,serial:int64)->bool{const ok=self.State.CancelPreedit(revision,serial);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn BindDocument(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,caretByte:int32)->bool{
         if(!self.State.CanBind(revision,segmentationRevision)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.BindDocument(self.Map,next,caretByte)){return false;}
+        if(self.HistoryLimit>0){self.ClearHistory("external_bind");}
         self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
     }
     pub fn CompleteEdit(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,serial:int64)->bool{
         if(!self.State.CanComplete(revision,segmentationRevision,serial)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
-        if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
+        if(self.HistoryDirection!=0){
+            var row=self.HistoryCursor;if(self.HistoryDirection<0){row-=1;}
+            const entry=self.History.Get((self.HistoryHead+row)%self.HistoryLimit);
+            var a=entry.AfterAnchor;var c=entry.AfterCaret;if(self.HistoryDirection<0){a=entry.BeforeAnchor;c=entry.BeforeCaret;}
+            if(!self.State.CompleteHistory(self.Map,next,serial,a,c)){return false;}
+            self.HistoryCursor+=self.HistoryDirection;self.HistoryOutcome="redone";if(self.HistoryDirection<0){self.HistoryOutcome="undone";}self.HistoryDirection=0;
+        }else{
+            var a:int32=0;var c:int32=0;if(self.HistoryLimit>0){a=self.Map.Offsets.Get(self.State.Anchor);c=self.Map.Offsets.Get(self.State.Caret);}
+            if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
+            if(self.HistoryLimit>0){self.RecordHistory(next,a,c);}
+        }
         self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
     }
     pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{const ok=self.State.BindInput(surface,targetRevision,drainedSequence);if(ok){self.PreferredColumn= -1;}return ok;}
@@ -472,5 +569,5 @@ pub class TextDocument {
 pub fn CreateDocument(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32,caretByte:int32)->TextDocument{
     const map=CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
     const state=CreateSelection(map,caretByte);
-    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1,Words:EmptyWordIndex()};
+    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1,Words:EmptyWordIndex(),History:List.New(),HistoryLimit:0,HistoryBudget:0,HistoryHead:0,HistoryCount:0,HistoryCursor:0,HistoryBytes:0,HistoryDirection:0,HistoryOutcome:"disabled"};
 }

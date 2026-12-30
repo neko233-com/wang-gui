@@ -131,6 +131,12 @@ segmenter, exact UTF-8/UTF-16 cluster offsets, revisioned selection and
 IME observation routing, plus 766 official conformance vectors. All 766 vectors passed actual official 1.0.11 VM, WBC and native; physical
 provider acceptance remains pending.
 
+## Text edit history
+
+[TextHistory.md](TextHistory.md) describes opt-in bounded exact undo/redo plans,
+app acknowledgement, IME commit history and directional EGC restoration. No
+physical shortcut, clipboard or native input claim.
+
 ## Scroll motion
 
 See [ScrollMotion.md](ScrollMotion.md) for deterministic Q8 motion, exact

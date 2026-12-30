@@ -299,6 +299,15 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   refusal and atomic range, desired hard-line column reset. Official1.0.11
   strict0, new3 plus affected unchanged13=16/16 each Source/WBC/native.
   [Word editing API](input/UnicodeWord.md); no dictionary or physical input claim.
+- [x] Pure opt-in bounded text undo/redo `TextDocument.ConfigureHistory`,
+  `HistoryStatus`, `PlanUndo`/`PlanRedo`, existing exact app acknowledgement.
+  Whole snapshot plans preserve directional EGC selection even after combining
+  splice; no record on preedit/abort, exact commit only, redo invalidated on
+  changed commit, external bind clears, oldest count/byte eviction 64/8MiB
+  with explicit oversize committed-edit status. Actual official1.0.11 strict0
+  and 6 new +14 related cases each Source/WBC/native, full64 ring wrap.
+  No native allocator/RSS guarantee, auto coalescing, physical shortcut/input.
+
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,
   actual resize160×96→176×100, nonkey/closed; present scheduled/completed

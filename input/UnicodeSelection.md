@@ -97,3 +97,11 @@ For example, on three hard lines with lengths 4/1/4, moving down from column 3
 lands at column 1 and then restores column 3; no provider key injection or
 native editing authority is involved. Call these commands from your own
 approved keyboard routing/hit/layout layer.
+
+## Optional bounded undo/redo
+
+[TextHistory.md](TextHistory.md) documents exact acknowledged whole-document
+replacement, directional EGC selection restoration and bounded opt-in history.
+History never substitutes a raw inverse splice that could split a merged grapheme.
+Actual six new and fourteen unchanged affected cases passed official Wang 1.0.11
+Source, WBC and native; no system shortcut or physical input claim.

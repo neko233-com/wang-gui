@@ -146,3 +146,19 @@ Private actual receipt SHA256: 843c89bb3ff08337751ec976c384a62e2028044a8fbd95ee5
 - WordBoundary-Source.out: 84757453df1e4ec494b4f1ebfb74d3fb3c641f8348e3d343cd6c14efd5946d95
 - WordBoundary-Wbc.out: 7b6d008f68d86184b8e85cb28fdad2faa1aaabadb047dddc7093af73d4a929b7
 - WordBoundary-Native.out: d808e62b7657cf2e93eb41e45392b9b784556a8847428f1745a57d07a17bf061
+
+## Bounded text edit history (source phase after input 0.2)
+
+Exact official Wang 1.0.11 Mac ARM64 compiler SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`,
+CWANG=0, empty PATH and Git transport disabled. Strict root 299 functions/9
+modules and new test 305/10, zero diagnostics. Six new history cases and
+unchanged TextSelection7, KeyboardSelection1, HardLineNavigation3 and
+WordSelection3: 20/20 each Source/WBC/native, no failed, skipped or
+unsupported. Actual 65 one-byte edits exercise the full 64-entry ring and
+128-byte retained charge. Initial four of six Source cases passed; two
+Unicode acknowledgements exposed scalar-length vs raw UTF-8 byte count in
+the new history plan. The narrowly corrected raw byte count passes explicit
+non-ASCII ExpectedBytes controls and exact directional EGC undo/redo. The
+logical retained text/count caps are not a native allocator memory/RSS proof.
+No physical keyboard/IME/OS window or shortcut claim.
