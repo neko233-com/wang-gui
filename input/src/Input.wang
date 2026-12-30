@@ -128,3 +128,216 @@ pub fn PrepareTextInput(info:WindowInfo,expectedEpoch:int64,enabled:bool,x:int64
     if(x<0||y<0||w<=0||h<=0||x>=width||y>=height||w>width-x||h>height-y){return BadTextInput("invalid_caret_bounds");}
     return new TextInputCaret{Ok:true,Code:"",Handle:info.Handle,Epoch:expectedEpoch,Enabled:true,XQ8:x as int32,YQ8:y as int32,WidthQ8:w as int32,HeightQ8:h as int32};
 }
+
+// Ordered keyboard/IME reducer over actual WGIE/1 admission. No OS writes,
+// native key mapping, synthetic text, or legacy poll fallback. One owner per
+// surface; next observation is consumed only after prior action was routed.
+pub class KeyboardAction {
+    Ok:bool;Code:string;HasObservation:bool;Observation:InputEvent;
+    Action:string;SurfaceHandle:int64;Target:int64;Scope:int64;TargetRevision:int64;
+    KeyUsage:int32;Modifiers:int32;TimeMicros:int64;ShortcutEligible:bool;
+    Text:string;PreeditStart:int32;PreeditLength:int32;
+    CancelledKeys:int32;CancelledPreedit:bool;
+}
+pub class KeyboardStatus {
+    Valid:bool;Code:string;Focused:bool;Hidden:bool;Closed:bool;Target:int64;Scope:int64;TargetRevision:int64;
+    LastSequence:int64;ResetPending:bool;HeldCount:int32;Modifiers:int32;
+    TextArmed:bool;PreeditActive:bool;Preedit:string;PreeditStart:int32;PreeditLength:int32;
+    CancelledKeys:int32;CancelledPreedit:bool;SkippedClockRepeats:int64;
+}
+fn EmptyObservation()->InputEvent{return new InputEvent{Kind:0,Flags:0,Modifiers:0,Sequence:0,TimeMicros:0,XQ8:0,YQ8:0,A:0,B:0,C:0,D:0,Text:""};}
+pub class KeyboardInput {
+    private Valid:bool;private Error:string;private Cursor:EventCursor;
+    private Batch:List<InputEvent>;private At:int32;
+    private Focused:bool;private Hidden:bool;private Closed:bool;private Target:int64;private Scope:int64;private TargetRevision:int64;
+    private CurrentModifiers:int32;private ModifierSequence:int64;
+    private Held:bytes;private Allowed:bytes;private PressMods:bytes;
+    private PressModifierSequence:List<int64>;private PressTime:List<int64>;private Due:List<int64>;
+    private HeldCount:int32;
+    private TextArmed:bool;private PreeditActive:bool;private Preedit:string;
+    private PreeditStart:int32;private PreeditLength:int32;
+    private CancelledKeys:int32;private CancelledPreedit:bool;
+    private RepeatMode:int32;private DelayMicros:int64;private IntervalMicros:int64;private MaxRepeats:int32;
+    private FrameOpen:bool;private FrameId:int64;private FrameTime:int64;private FrameScan:int32;private FrameRemaining:int32;private FrameStart:int32;private FrameEmitted:int32;
+    private SkippedClockRepeats:int64;
+
+    fn Pending()->bool{return self.At<self.Batch.Len();}
+    fn ClearPreedit(){self.PreeditActive=false;self.Preedit="";self.PreeditStart=0;self.PreeditLength=0;}
+    fn ClearInput(){
+        self.CancelledKeys=self.HeldCount;self.CancelledPreedit=self.PreeditActive;
+        for key in 4..232{self.Held[key]=0;self.Allowed[key]=0;self.Due.Set(key,0);}
+        self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;
+        self.TextArmed=false;self.ClearPreedit();self.FrameOpen=false;self.FrameStart=4;
+    }
+    fn Modifiers(value:int32,sequence:int64){
+        if(value!=self.CurrentModifiers){self.CurrentModifiers=value;self.ModifierSequence=sequence;}
+    }
+    fn Action(e:InputEvent,action:string,key:int32,eligible:bool,text:string,start:int32,length:int32)->KeyboardAction{
+        return new KeyboardAction{Ok:true,Code:"",HasObservation:true,Observation:e,Action:action,SurfaceHandle:self.Cursor.SurfaceHandle,
+            Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,KeyUsage:key,Modifiers:e.Modifiers,TimeMicros:e.TimeMicros,
+            ShortcutEligible:eligible,Text:text,PreeditStart:start,PreeditLength:length,CancelledKeys:self.CancelledKeys,CancelledPreedit:self.CancelledPreedit};
+    }
+    fn Empty(code:string)->KeyboardAction{
+        return new KeyboardAction{Ok:false,Code:code,HasObservation:false,Observation:EmptyObservation(),Action:"",SurfaceHandle:self.Cursor.SurfaceHandle,
+            Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,KeyUsage:0,Modifiers:self.CurrentModifiers,TimeMicros:self.Cursor.LastTimeMicros,
+            ShortcutEligible:false,Text:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false};
+    }
+    pub fn Begin(raw:bytes)->bool{
+        if(!self.Valid||self.Closed){self.Error="invalid_or_closed_keyboard";return false;}
+        if(self.Pending()){self.Error="pending_observations";return false;}
+        const accepted=self.Cursor.Accept(raw);
+        if(!accepted.Ok){self.Error=accepted.Code;return false;}
+        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;
+        self.Batch=accepted.Events;self.At=0;self.Error="";
+        if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;}
+        return true;
+    }
+    // Caller MUST cancel unrelated pointer/drag/capture state before ack.
+    // The reducer has already dropped keyboard/preedit, never emits fake ups.
+    pub fn AcknowledgeReset(sequence:int64)->bool{
+        if(!self.Valid||self.Closed||self.Pending()||!self.Cursor.AcknowledgeReset(sequence)){return false;}
+        self.Error="";return true;
+    }
+    // App supplies stable target and modal/scope identity after dispatching
+    // each observation, e.g. after a pointer click changes widget focus.
+    // Target0 is surface/global scope only; text requires positive owner.
+    pub fn SetTarget(target:int64,scope:int64,revision:int64)->bool{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.Cursor.ResetPending||target<0||scope<0||revision<1){return false;}
+        if(revision==self.TargetRevision){return target==self.Target&&scope==self.Scope;}
+        if(revision<self.TargetRevision){return false;}
+        self.ClearInput();self.Target=target;self.Scope=scope;self.TargetRevision=revision;return true;
+    }
+    // The WGIE text observation has no widget/composition ID. Re-arm only
+    // after current app target is active and provider has synchronously
+    // cancelled/retargeted its native text client at this drained sequence.
+    // This explicit caller barrier is NOT itself proof of a native provider.
+    pub fn ArmText(revision:int64,drainedSequence:int64)->bool{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.Target<=0||revision!=self.TargetRevision||self.Pending()||self.Cursor.ResetPending||
+            drainedSequence!=self.Cursor.LastSequence||self.PreeditActive){return false;}
+        self.TextArmed=true;return true;
+    }
+    pub fn DisarmText(revision:int64)->bool{
+        if(!self.Valid||self.Closed||revision!=self.TargetRevision){return false;}
+        self.CancelledPreedit=self.PreeditActive;self.ClearPreedit();self.TextArmed=false;return true;
+    }
+    // Only a recognized held non-modifier key can be made repeat-eligible
+    // by the application after routing its original press. No auto-typing.
+    pub fn AllowRepeat(key:int32,revision:int64,allowed:bool)->bool{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.TargetRevision!=revision||key<4||key>=224||self.Held[key]==0){return false;}
+        if(!allowed){self.Allowed[key]=0;return true;}
+        if(self.RepeatMode==0||self.PreeditActive||self.PressModifierSequence.Get(key)!=self.ModifierSequence||self.PressMods[key]!=(self.CurrentModifiers as int32)){return false;}
+        if(self.Allowed[key]!=0){return true;} // idempotent: do not rewind due clock
+        if(self.RepeatMode==2){
+            const time=self.PressTime.Get(key);if(time>9223372036854775807-self.DelayMicros){return false;}
+            self.Due.Set(key,time+self.DelayMicros);
+        }
+        self.Allowed[key]=1;return true;
+    }
+    pub fn Next()->KeyboardAction{
+        if(!self.Valid||self.Closed||self.Cursor.ResetPending||!self.Pending()){return self.Empty("no_observation");}
+        const e=self.Batch.Get(self.At);self.At+=1;self.CancelledKeys=0;self.CancelledPreedit=false;
+        if(e.Kind==10){
+            if(e.A==0&&self.Focused){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;return self.Action(e,"FocusLost",0,false,"",0,0);}
+            if(e.A==1&&!self.Focused){self.ClearInput();self.Focused=true;self.Target=0;self.Scope=0;return self.Action(e,"FocusGained",0,false,"",0,0);}
+            return self.Action(e,"FocusUnchanged",0,false,"",0,0);
+        }
+        if(e.Kind==13){
+            if(e.A==0&&!self.Hidden){self.ClearInput();self.Hidden=true;self.Target=0;self.Scope=0;return self.Action(e,"Hidden",0,false,"",0,0);}
+            if(e.A==1&&self.Hidden){self.Hidden=false;return self.Action(e,"Visible",0,false,"",0,0);}
+            return self.Action(e,"VisibilityUnchanged",0,false,"",0,0);
+        }
+        if(self.Focused&&!self.Hidden&&e.Kind>=1&&e.Kind<=8){self.Modifiers(e.Modifiers,e.Sequence);}
+        if(e.Kind<5||e.Kind>9){return self.Action(e,"Observation",0,false,"",0,0);}
+        // Every observation is still returned to the app, but inactive or
+        // disarmed keyboard/text never creates a semantic action.
+        if(!self.Focused||self.Hidden){return self.Action(e,"IgnoredInactive",0,false,"",0,0);}
+        if(e.Kind==5||e.Kind==6){
+            const key=e.A;
+            if(key==0){return self.Action(e,"UnknownKey",0,false,"",0,0);}
+            if(e.Kind==6){
+                if(self.Held[key]==0){return self.Action(e,"UnpairedKeyUp",key,false,"",0,0);}
+                self.Held[key]=0;self.Allowed[key]=0;self.Due.Set(key,0);self.HeldCount-=1;
+                return self.Action(e,"KeyRelease",key,false,"",0,0);
+            }
+            if(e.Flags==1){
+                if(self.Held[key]==0){return self.Action(e,"UnpairedRepeat",key,false,"",0,0);}
+                if(self.RepeatMode==1&&self.Allowed[key]!=0&&!self.PreeditActive&&self.PressModifierSequence.Get(key)==self.ModifierSequence&&self.PressMods[key]==e.Modifiers){return self.Action(e,"KeyRepeat",key,true,"",0,0);}
+                return self.Action(e,"IgnoredRepeat",key,false,"",0,0);
+            }
+            if(self.Held[key]!=0){return self.Action(e,"DuplicateKeyDown",key,false,"",0,0);}
+            self.Held[key]=1;self.Allowed[key]=0;self.PressMods[key]=e.Modifiers;
+            self.PressModifierSequence.Set(key,self.ModifierSequence);self.PressTime.Set(key,e.TimeMicros);self.HeldCount+=1;
+            return self.Action(e,"KeyPress",key,!self.PreeditActive,"",0,0);
+        }
+        if(!self.TextArmed||self.Target<=0){return self.Action(e,"IgnoredText",0,false,"",0,0);}
+        if(e.Kind==8){
+            // Preedit never commits text and disables prior held repeat.
+            // Selection byte range is preserved exactly from validated wire.
+            for key in 4..232{self.Allowed[key]=0;}
+            self.PreeditActive=true;self.Preedit=e.Text;self.PreeditStart=e.A;self.PreeditLength=e.B;
+            return self.Action(e,"CompositionUpdate",0,false,e.Text,e.A,e.B);
+        }
+        if(e.Kind==9){
+            if(!self.PreeditActive){return self.Action(e,"IgnoredCompositionCancel",0,false,"",0,0);}
+            self.ClearPreedit();return self.Action(e,"CompositionCancel",0,false,"",0,0);
+        }
+        self.ClearPreedit();return self.Action(e,"CommitText",0,false,e.Text,0,0);
+    }
+    // Start a bounded synthetic UI repeat pump after draining actual input.
+    // Time is caller-supplied same session monotonic microseconds, not wall.
+    pub fn BeginFrame(frameId:int64,now:int64)->bool{
+        if(!self.Valid||self.Closed||self.Pending()||self.Cursor.ResetPending||!self.Focused||self.Hidden||self.RepeatMode!=2||
+            frameId<=self.FrameId||now<self.Cursor.LastTimeMicros||now<self.FrameTime){return false;}
+        self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
+    }
+    pub fn NextClockRepeat()->KeyboardAction{
+        if(!self.FrameOpen||self.PreeditActive||self.FrameEmitted>=self.MaxRepeats){self.FrameOpen=false;return self.Empty("repeat_frame_done");}
+        while(self.FrameRemaining>0){
+            const key=self.FrameScan;self.FrameScan+=1;if(self.FrameScan>=224){self.FrameScan=4;}self.FrameRemaining-=1;self.FrameStart=self.FrameScan;
+            const due=self.Due.Get(key);
+            if(self.Held[key]!=0&&self.Allowed[key]!=0&&self.PressModifierSequence.Get(key)==self.ModifierSequence&&self.PressMods[key]==self.CurrentModifiers&&self.FrameTime>=due){
+                // One event per held key/frame. Coalesce all additional
+                // overdue clock pulses; no catch-up storm or overflow.
+                const skipped=(self.FrameTime-due)/self.IntervalMicros;
+                if(skipped>9223372036854775807-self.SkippedClockRepeats){self.SkippedClockRepeats=9223372036854775807;}
+                else{self.SkippedClockRepeats+=skipped;}
+                if(self.FrameTime>9223372036854775807-self.IntervalMicros){self.Allowed[key]=0;}
+                else{self.Due.Set(key,self.FrameTime+self.IntervalMicros);}
+                self.FrameEmitted+=1;
+                return new KeyboardAction{Ok:true,Code:"",HasObservation:false,Observation:EmptyObservation(),Action:"KeyRepeat",SurfaceHandle:self.Cursor.SurfaceHandle,
+                    Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,KeyUsage:key,Modifiers:self.CurrentModifiers,TimeMicros:self.FrameTime,
+                    ShortcutEligible:true,Text:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false};
+            }
+        }
+        self.FrameOpen=false;return self.Empty("repeat_frame_done");
+    }
+    // Close is explicit application action after a CloseRequested decision,
+    // never inferred from the advisory observation. No native close call.
+    pub fn Close(){
+        if(!self.Valid||self.Closed){return;}
+        self.ClearInput();self.Closed=true;self.Focused=false;self.Target=0;self.Scope=0;
+        self.At=self.Batch.Len();
+    }
+    pub fn Status()->KeyboardStatus{
+        return new KeyboardStatus{Valid:self.Valid,Code:self.Error,Focused:self.Focused,Hidden:self.Hidden,Closed:self.Closed,Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,
+            LastSequence:self.Cursor.LastSequence,ResetPending:self.Cursor.ResetPending,HeldCount:self.HeldCount,Modifiers:self.CurrentModifiers,
+            TextArmed:self.TextArmed,PreeditActive:self.PreeditActive,Preedit:self.Preedit,PreeditStart:self.PreeditStart,PreeditLength:self.PreeditLength,
+            CancelledKeys:self.CancelledKeys,CancelledPreedit:self.CancelledPreedit,SkippedClockRepeats:self.SkippedClockRepeats};
+    }
+}
+// RepeatMode0 none, 1 only admitted host repeats, 2 explicit frame clock.
+// In clock mode both delay/interval are positive micros≤10s and max repeats
+// per frame1..64. No timing-dependent local test or actual host IME claim.
+pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalMicros:int64,maxRepeats:int32)->KeyboardInput{
+    const valid=surface>0&&repeatMode>=0&&repeatMode<=2&&
+        ((repeatMode==2&&delayMicros>0&&delayMicros<=10000000&&intervalMicros>0&&intervalMicros<=10000000&&maxRepeats>=1&&maxRepeats<=64)||
+         (repeatMode!=2&&delayMicros==0&&intervalMicros==0&&maxRepeats==0));
+    var count:int32=0;if(valid){count=232;}
+    const stamps:List<int64>=List.New();const times:List<int64>=List.New();const due:List<int64>=List.New();
+    for i in 0..count{stamps.Push(0);times.Push(0);due.Push(0);}
+    var code="";if(!valid){code="invalid_keyboard";}
+    return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
+        CurrentModifiers:0,ModifierSequence:0,Held:Bytes.New(count),Allowed:Bytes.New(count),PressMods:Bytes.New(count),PressModifierSequence:stamps,
+        PressTime:times,Due:due,HeldCount:0,TextArmed:false,PreeditActive:false,Preedit:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false,
+        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0};
+}

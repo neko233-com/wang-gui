@@ -107,3 +107,14 @@ identical. Pure WGIE resize visible cap expanded, old offscreen unchanged.
 uses stock0 Wang CPU tiles and isolated AppKit/CoreGraphics exact own-view
 readback, no GPU API; Windows DIB/BitBlt explicit design and typed native
 provider still separate.
+
+## Keyboard and text composition (development source)
+
+`CreateKeyboard` and sequential keyboard reducer in this same WGIE/1 entry
+consume only admitted observations. See [KeyboardReducer.md](KeyboardReducer.md)
+for bounded held state, explicit target revisions, reset/focus/visibility,
+repeat clock policy and required native text retarget barrier. Pure source
+and five sequence test cases independently statically reviewed; actual latest
+Wang 1.0.11 and native provider input remain unqualified. The package declares
+exact `wang-toolchain.toml` for external release verification; do not use old
+compiler compatibility or treat metadata as native compiler enforcement.

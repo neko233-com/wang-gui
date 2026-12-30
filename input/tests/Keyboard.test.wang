@@ -1,0 +1,57 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,flags:int32,mods:int32,sequence:int64,time:int64,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:sequence,TimeMicros:time,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};
+}
+@Test
+fn SequentialPointerFocusAndHostRepeat(){
+    const k=Input.CreateKeyboard(71,1,0,0,0);const rows:List<Input.InputEvent>=List.New();
+    rows.Push(Event(10,0,0,1,1,1,0,""));rows.Push(Event(2,0,0,2,2,1,0,""));rows.Push(Event(5,0,2,3,3,4,68,""));
+    const batch=Input.Encode(71,0,0,rows);Assert(batch.Ok);Assert(k.Begin(batch.Data));Assert(!k.Begin(batch.Data));
+    AssertEq(k.Next().Action,"FocusGained");AssertEq(k.Next().Action,"Observation");Assert(k.SetTarget(42,10,1));
+    const press=k.Next();AssertEq(press.Action,"KeyPress");AssertEq(press.KeyUsage,4);AssertEq(press.Target,42);Assert(press.ShortcutEligible);AssertEq(k.Status().HeldCount,1);
+    Assert(k.AllowRepeat(4,1,true));rows.Clear();
+    rows.Push(Event(5,1,2,4,4,4,68,""));rows.Push(Event(1,0,0,5,5,0,0,""));rows.Push(Event(5,1,2,6,6,4,68,""));
+    rows.Push(Event(6,0,0,7,7,4,69,""));rows.Push(Event(5,0,0,8,8,0,99,""));rows.Push(Event(5,1,0,9,9,4,69,""));
+    const next=Input.Encode(71,3,3,rows);Assert(k.Begin(next.Data));AssertEq(k.Next().Action,"KeyRepeat");AssertEq(k.Next().Action,"Observation");
+    AssertEq(k.Next().Action,"IgnoredRepeat");AssertEq(k.Next().Action,"KeyRelease");AssertEq(k.Next().Action,"UnknownKey");AssertEq(k.Next().Action,"UnpairedRepeat");AssertEq(k.Status().HeldCount,0);
+    Assert(!k.Next().Ok);Assert(!k.Begin(next.Data));
+}
+@Test
+fn ExplicitTextBarrierAndPreeditNeverDoubleCommit(){
+    const k=Input.CreateKeyboard(72,0,0,0,0);const rows:List<Input.InputEvent>=List.New();
+    rows.Push(Event(10,0,0,1,1,1,0,""));rows.Push(Event(7,0,0,2,2,0,0,"old"));
+    Assert(k.Begin(Input.Encode(72,0,0,rows).Data));AssertEq(k.Next().Action,"FocusGained");Assert(k.SetTarget(11,0,1));Assert(!k.ArmText(1,2));
+    AssertEq(k.Next().Action,"IgnoredText");Assert(k.ArmText(1,2));rows.Clear();
+    rows.Push(Event(8,0,0,3,3,0,3,"拼音"));rows.Push(Event(5,0,0,4,4,40,13,""));rows.Push(Event(6,0,0,5,5,40,13,""));rows.Push(Event(7,0,0,6,6,0,0,"拼"));
+    Assert(k.Begin(Input.Encode(72,2,2,rows).Data));const preedit=k.Next();AssertEq(preedit.Action,"CompositionUpdate");AssertEq(preedit.PreeditLength,3);Assert(k.Status().PreeditActive);
+    const press=k.Next();AssertEq(press.Action,"KeyPress");Assert(!press.ShortcutEligible);AssertEq(k.Next().Action,"KeyRelease");const commit=k.Next();AssertEq(commit.Action,"CommitText");AssertEq(commit.Text,"拼");Assert(!k.Status().PreeditActive);Assert(!k.Next().Ok);
+    rows.Clear();rows.Push(Event(8,0,0,7,7,0,0,""));rows.Push(Event(7,0,0,8,8,0,0,"late"));Assert(k.Begin(Input.Encode(72,6,6,rows).Data));AssertEq(k.Next().Action,"CompositionUpdate");Assert(k.SetTarget(12,0,2));Assert(k.Status().CancelledPreedit);Assert(!k.ArmText(2,8));AssertEq(k.Next().Action,"IgnoredText");
+    Assert(!k.ArmText(1,8));Assert(k.ArmText(2,8));rows.Clear();rows.Push(Event(7,0,0,9,9,0,0,"new"));Assert(k.Begin(Input.Encode(72,8,8,rows).Data));AssertEq(k.Next().Text,"new");
+}
+@Test
+fn ResetAndFocusLossNeverInventRelease(){
+    const k=Input.CreateKeyboard(73,0,0,0,0);const rows:List<Input.InputEvent>=List.New();
+    rows.Push(Event(10,0,0,1,1,1,0,""));Assert(k.Begin(Input.Encode(73,0,0,rows).Data));k.Next();Assert(k.SetTarget(5,0,1));Assert(k.ArmText(1,1));rows.Clear();
+    rows.Push(Event(5,0,1,2,2,4,65,""));rows.Push(Event(8,0,0,3,3,0,0,"preedit"));Assert(k.Begin(Input.Encode(73,1,1,rows).Data));k.Next();k.Next();
+    Assert(k.Begin(Input.EncodeReset(73,3,10).Data));const status=k.Status();Assert(status.ResetPending);AssertEq(status.CancelledKeys,1);Assert(status.CancelledPreedit);AssertEq(status.HeldCount,0);Assert(!status.Focused);Assert(!k.Next().Ok);
+    rows.Clear();rows.Push(Event(10,0,0,11,11,1,0,""));rows.Push(Event(6,0,0,12,12,4,65,""));const resume=Input.Encode(73,10,3,rows);
+    Assert(!k.Begin(resume.Data));Assert(!k.AcknowledgeReset(9));Assert(k.AcknowledgeReset(10));Assert(k.Begin(resume.Data));AssertEq(k.Next().Action,"FocusGained");Assert(!k.SetTarget(5,0,1));Assert(k.SetTarget(5,0,2));AssertEq(k.Next().Action,"UnpairedKeyUp");
+    rows.Clear();rows.Push(Event(5,0,0,13,13,4,65,""));rows.Push(Event(10,0,0,14,14,0,0,""));Assert(k.Begin(Input.Encode(73,12,12,rows).Data));AssertEq(k.Next().Action,"KeyPress");const lost=k.Next();AssertEq(lost.Action,"FocusLost");AssertEq(lost.CancelledKeys,1);Assert(!k.Next().Ok);
+}
+@Test
+fn ClockRepeatBoundedRoundRobinAndNoWrap(){
+    const k=Input.CreateKeyboard(74,2,100,10,1);const rows:List<Input.InputEvent>=List.New();
+    rows.Push(Event(10,0,0,1,0,1,0,""));rows.Push(Event(5,0,0,2,0,79,1,""));rows.Push(Event(5,0,0,3,0,80,2,""));Assert(k.Begin(Input.Encode(74,0,0,rows).Data));k.Next();Assert(k.SetTarget(8,0,1));
+    AssertEq(k.Next().Action,"KeyPress");Assert(k.AllowRepeat(79,1,true));Assert(!k.BeginFrame(1,200));AssertEq(k.Next().Action,"KeyPress");Assert(k.AllowRepeat(80,1,true));
+    Assert(k.BeginFrame(1,200));const first=k.NextClockRepeat();Assert(first.Ok&&!first.HasObservation);AssertEq(first.KeyUsage,79);Assert(!k.NextClockRepeat().Ok);Assert(!k.BeginFrame(1,201));Assert(k.AllowRepeat(79,1,true));
+    Assert(k.BeginFrame(2,201));AssertEq(k.NextClockRepeat().KeyUsage,80);Assert(!k.NextClockRepeat().Ok);AssertEq(k.Status().SkippedClockRepeats,20);
+    rows.Clear();rows.Push(Event(5,1,0,4,202,79,1,""));Assert(k.Begin(Input.Encode(74,3,0,rows).Data));AssertEq(k.Next().Action,"IgnoredRepeat");
+    rows.Clear();rows.Push(Event(6,0,0,5,203,79,1,""));rows.Push(Event(5,0,0,6,9223372036854775802,79,1,""));Assert(k.Begin(Input.Encode(74,4,202,rows).Data));k.Next();k.Next();Assert(!k.AllowRepeat(79,1,true));
+}
+@Test
+fn HiddenAndCloseAdvisoryAreDistinct(){
+    const k=Input.CreateKeyboard(75,0,0,0,0);const rows:List<Input.InputEvent>=List.New();
+    rows.Push(Event(10,0,0,1,1,1,0,""));rows.Push(Event(5,0,0,2,2,4,1,""));rows.Push(Event(13,0,0,3,3,0,0,""));rows.Push(Event(5,0,0,4,4,5,2,""));rows.Push(Event(12,0,0,5,5,0,0,""));
+    Assert(k.Begin(Input.Encode(75,0,0,rows).Data));k.Next();Assert(k.SetTarget(1,0,1));k.Next();const hidden=k.Next();AssertEq(hidden.CancelledKeys,1);Assert(k.Status().Focused&&k.Status().Hidden);Assert(!k.SetTarget(2,0,2));AssertEq(k.Next().Action,"IgnoredInactive");
+    AssertEq(k.Next().Observation.Kind,12);Assert(!k.Status().Closed);k.Close();Assert(k.Status().Closed);Assert(!k.Begin(Input.EncodeReset(75,5,6).Data));
+}
