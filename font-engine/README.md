@@ -289,3 +289,26 @@ and 30,381 visible pixels; full tile reuse, clipped edge-key distinction,
 plan and raster-key limit refuse correctly. These are geometry and cache
 identity checks only, not larger font masks/quality, performance timing,
 visible GPU or other target acceptance.
+
+## WFO1 outline wire decoder (pure candidate format)
+
+`OutlineWire.DecodeOutline(raw,digest,faceIndex,glyph,units)` checks the
+proposed canonical WFO1 80-byte header and exact 28-byte records, expected
+immutable identity, signed design-unit control box, flags, max128 contours
+and max4608 commands, exact Move/Line/Quadratic/Cubic/Close sequencing,
+coordinate containment and zero unused pairs. Empty outline is distinct
+from missing glyph. Degenerate contours are retained; the decoder validates
+containment, not independent reconstruction of the original FreeType
+control point extrema, tight curve/ink bounds or provider authentication.
+It publishes one owned private byte copy; `CommandAt` returns scalar records
+and refuses stale/out-of-range indices, no mutable provider wire escapes.
+No vector rasterization or whole-glyph mask is implemented here.
+
+Official Wang 1.0.11 Apple ARM64 CWANG=0 pure scope: strict ownership zero
+(15 functions, two modules), 3/3 each VM, WBC and native. Independent
+synthetic signed quadratic/CFF cubic/empty wire and malformed identity,
+extent, reserved field, command, containment and closure controls; one
+owned copy survives mutation of original input. Native `Sys.FontFaceOutline`
+is not in released 1.0.11. This pure decoder is compatible with the proposed
+format but does not claim actual provider availability, vector/region
+rendering, larger raster or final editor quality.
