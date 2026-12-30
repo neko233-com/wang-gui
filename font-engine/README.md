@@ -327,3 +327,18 @@ code-value blending, not draw commands. Zoom 270% (64.8px, would quantize
 to 64.75px) and 400% (96px) refuse before cache counters/bytes change.
 The size/zoom boundary test passes source VM 3/3; no stretch, raised
 command budget, physical editor/framebuffer, GPU or >64px support claim.
+
+## Proposed WFR1 owned tile wire (pure parser)
+
+`RegionWire.DecodeRegion(raw, request)` validates the exact 108-byte
+header and bounded alpha extent, digest/face/glyph/ppem/phase/hint/crop
+identity, signed conservative control rectangle and advances. Nonzero
+alpha outside that rectangle refuses. A detached private alpha copy is
+exposed only through scalar sampling or an owned copy. `SameRegionMetrics`
+compares identity and control/advance metrics across distinct crops,
+not tile authenticity or pixel equality. Synthetic 96px tile records
+test signed crop, adjacent metrics, mutation isolation and malformed
+extent/identity/reserved/foreign ink. Official Wang 1.0.11 Apple ARM64
+strict 0 and 3/3 each VM/WBC/native; these are pure synthetic parser tests,
+not a released native WFR1 provider, high-zoom shaping/rendering or
+physical editor qualification. Current provider remains 8..64px.

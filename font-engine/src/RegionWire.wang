@@ -1,0 +1,41 @@
+// Proposed WFR1 decoder only; existing released 1.0.11 has no WFR1 provider.
+pub class RegionRequest {
+    readonly Digest:string;readonly FaceIndex:int32;readonly Glyph:int32;readonly PpemQuarter:int32;
+    readonly PhaseX:int32;readonly PhaseY:int32;readonly Hint:int32;
+    readonly Left:int32;readonly Top:int32;readonly Width:int32;readonly Height:int32;
+}
+pub class RasterRegion {
+    readonly Ok:bool;readonly Code:string;readonly Digest:string;readonly FaceIndex:int32;readonly Glyph:int32;readonly PpemQuarter:int32;
+    readonly PhaseX:int32;readonly PhaseY:int32;readonly Hint:int32;
+    readonly Left:int32;readonly Top:int32;readonly Width:int32;readonly Height:int32;
+    readonly ControlLeft:int32;readonly ControlTop:int32;readonly ControlRight:int32;readonly ControlBottom:int32;
+    readonly AdvanceXQ6:int32;readonly AdvanceYQ6:int32;
+    private readonly Alpha:bytes;
+    pub fn AlphaAt(x:int32,y:int32)->int32{
+        if(!self.Ok||x<0||y<0||x>=self.Width||y>=self.Height){return -1;}
+        return self.Alpha[y*self.Width+x] as int32;
+    }
+    pub fn CopyAlpha()->bytes{return self.Alpha.Slice(0,self.Alpha.Len());}
+}
+fn Bad(code:string)->RasterRegion{return new RasterRegion{Ok:false,Code:code,Digest:"",FaceIndex:0,Glyph:0,PpemQuarter:0,PhaseX:0,PhaseY:0,Hint:0,Left:0,Top:0,Width:0,Height:0,ControlLeft:0,ControlTop:0,ControlRight:0,ControlBottom:0,AdvanceXQ6:0,AdvanceYQ6:0,Alpha:Bytes.New(0)};}
+fn U32(b:bytes,at:int32)->int64{return b[at] as int64+(b[at+1] as int64)*256+(b[at+2] as int64)*65536+(b[at+3] as int64)*16777216;}
+fn S32(b:bytes,at:int32)->int32{const n=U32(b,at);if(n>=2147483648){return (n-4294967296) as int32;}return n as int32;}
+fn ValidDigest(d:string)->bool{const b=d.AsBytes();if(b.Len()!=64){return false;}for i in 0..64{const c=b[i];if(!((c>=48&&c<=57)||(c>=97&&c<=102))){return false;}}return true;}
+fn Coord(v:int64)->bool{return v>= -16384&&v<=16384;}
+pub fn DecodeRegion(raw:bytes,r:RegionRequest)->RasterRegion{
+    if(!ValidDigest(r.Digest)||r.FaceIndex<0||r.FaceIndex>=64||r.Glyph<1||r.Glyph>=262144||r.PpemQuarter<32||r.PpemQuarter>2048||r.PhaseX<0||r.PhaseX>3||r.PhaseY<0||r.PhaseY>3||r.Hint<0||r.Hint>3){return Bad("RegionIdentity");}
+    if(r.Width<1||r.Width>128||r.Height<1||r.Height>128||!Coord(r.Left as int64)||!Coord(r.Top as int64)||!Coord((r.Left as int64)+r.Width)||!Coord((r.Top as int64)+r.Height)){return Bad("RegionExtent");}
+    if(raw.Len()!=108+r.Width*r.Height||raw[0]!=87||raw[1]!=70||raw[2]!=82||raw[3]!=49){return Bad("RegionHeader");}
+    if(Crypto.HexEncode(raw.Slice(4,36))!=r.Digest||U32(raw,36)!=r.FaceIndex as int64||U32(raw,40)!=r.Glyph as int64||U32(raw,44)!=r.PpemQuarter as int64||U32(raw,48)!=r.PhaseX as int64||U32(raw,52)!=r.PhaseY as int64||U32(raw,56)!=r.Hint as int64||S32(raw,60)!=r.Left||S32(raw,64)!=r.Top||U32(raw,68)!=r.Width as int64||U32(raw,72)!=r.Height as int64){return Bad("RegionIdentity");}
+    if(U32(raw,100)!=(r.Width*r.Height) as int64||U32(raw,104)!=0){return Bad("RegionExtent");}
+    const cl=S32(raw,76);const ct=S32(raw,80);const cr=S32(raw,84);const cb=S32(raw,88);const ax=S32(raw,92);const ay=S32(raw,96);
+    if(!Coord(cl as int64)||!Coord(ct as int64)||!Coord(cr as int64)||!Coord(cb as int64)||cl>cr||ct>cb||cr-cl>4096||cb-ct>4096||ax< -16777216||ax>16777216||ay< -16777216||ay>16777216){return Bad("RegionMetrics");}
+    // Outside the conservative control rectangle there cannot be ink.
+    for y in 0..r.Height{for x in 0..r.Width{const gx=r.Left+x;const gy=r.Top+y;if((gx<cl||gx>=cr||gy<ct||gy>=cb)&&raw[108+y*r.Width+x]!=0){return Bad("RegionOutsideControl");}}}
+    return new RasterRegion{Ok:true,Code:"",Digest:r.Digest,FaceIndex:r.FaceIndex,Glyph:r.Glyph,PpemQuarter:r.PpemQuarter,PhaseX:r.PhaseX,PhaseY:r.PhaseY,Hint:r.Hint,Left:r.Left,Top:r.Top,Width:r.Width,Height:r.Height,ControlLeft:cl,ControlTop:ct,ControlRight:cr,ControlBottom:cb,AdvanceXQ6:ax,AdvanceYQ6:ay,Alpha:raw.Slice(108,raw.Len())};
+}
+// Tile metrics must agree for exactly the same face, glyph, ppem, phase and
+// hint; crop and coverage are deliberately not compared.
+pub fn SameRegionMetrics(a:RasterRegion,b:RasterRegion)->bool{
+    return a.Ok&&b.Ok&&a.Digest==b.Digest&&a.FaceIndex==b.FaceIndex&&a.Glyph==b.Glyph&&a.PpemQuarter==b.PpemQuarter&&a.PhaseX==b.PhaseX&&a.PhaseY==b.PhaseY&&a.Hint==b.Hint&&a.ControlLeft==b.ControlLeft&&a.ControlTop==b.ControlTop&&a.ControlRight==b.ControlRight&&a.ControlBottom==b.ControlBottom&&a.AdvanceXQ6==b.AdvanceXQ6&&a.AdvanceYQ6==b.AdvanceYQ6;
+}
