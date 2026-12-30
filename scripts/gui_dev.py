@@ -1439,18 +1439,23 @@ def test_sequence_request(active,fields,host_enabled):
 
 
 def verify_test_sequence_receipt(fields,instance,result):
-    # Exact compact client-side shape; never expose arbitrary app/supervisor
-    # data. An invalid post-dispatch transport receipt is not a safe retry.
+    # Existing live CLI admits only the two explicit pre-effect refusal shapes.
+    return verify_sequence_receipt_shape(fields,instance,len(fields["steps"]),result,allow_refused=True)
+
+
+def verify_sequence_receipt_shape(fields,instance,n,result,allow_refused=False):
+    # Sole exact compact receipt shape for live CLI and offline suite report.
+    # Never infer activation effects or expose application response content.
     if not isinstance(result,dict) or result.get("schema")!=SCHEMA:
         fail("invalid test sequence receipt")
-    if result.get("ok") is False and result.keys()=={"ok","code","message","schema"} and result.get("code")=="refused":
+    if allow_refused and result.get("ok") is False and result.keys()=={"ok","code","message","schema"} and result.get("code")=="refused":
         if result.get("message") in ("stale generation","test sequences require explicit host and app readiness opt-in"):
             return {"ok":False,"code":"refused","message":result["message"],"schema":SCHEMA}
         fail("unconfirmed sequence refusal")
     allowed={"ok","code","instance","generation","requestedSteps","completedSteps","nextStep","steps","lastAcknowledgedFrame","lastAcknowledgedFingerprint","schema"}
     if result.keys()!=allowed or type(result["ok"]) is not bool or result["instance"]!=instance or result["generation"]!=fields["generation"]:
         fail("invalid test sequence receipt identity")
-    n=len(fields["steps"]);completed=result["completedSteps"];rows=result["steps"];ok=result["ok"]
+    completed=result["completedSteps"];rows=result["steps"];ok=result["ok"]
     if not exact_integer(result["requestedSteps"],n,n) or not exact_integer(completed,0,n) or not isinstance(rows,list) or (completed==n)!=ok or len(rows)!=(n if ok else completed+1) or result["code"]!=("ok" if ok else "sequence-stopped") or not exact_integer(result["nextStep"],-1 if ok else completed,-1 if ok else completed):
         fail("invalid test sequence progress")
     pre={"pre-unavailable","pre-state-refused","pre-stale-frame","pre-state-mismatch","deadline"}
@@ -1473,6 +1478,80 @@ def verify_test_sequence_receipt(fields,instance,result):
             fail("unacknowledged test sequence stamp")
     if not exact_integer(result["lastAcknowledgedFrame"],frame,frame) or result["lastAcknowledgedFingerprint"]!=fingerprint or diff_json_bytes(result)>MAX_TEST_SEQUENCE_BYTES:
         fail("invalid test sequence final receipt")
+    return result
+
+
+MAX_SUITE_INPUT=1<<20
+MAX_SUITE_CASES=32
+
+
+def read_suite_input(stream):
+    return read_semantic_input(stream,MAX_SUITE_INPUT,"test suite",{"cases"},"test suite requires cases")
+
+
+def verify_assertion_receipt(expected,result):
+    allowed={"ok","code","instance","generation","frame","fingerprint","assertionCount","passedCount","failedCount","results","schema"}
+    if not isinstance(result,dict) or result.keys()!=allowed or result["schema"]!=SCHEMA or type(result["ok"]) is not bool:
+        fail("invalid assertion receipt shape")
+    if result["instance"]!=expected["instance"] or result["generation"]!=expected["generation"] or not exact_integer(result["frame"],expected["frame"],expected["frame"]) or result["fingerprint"]!=expected["fingerprint"]:
+        fail("assertion receipt stamp mismatch")
+    n=expected["count"];rows=result["results"];passed=result["passedCount"];failed=result["failedCount"];ok=result["ok"]
+    if not exact_integer(result["assertionCount"],n,n) or not exact_integer(passed,0,n) or not exact_integer(failed,n-passed,n-passed) or (passed==n)!=ok or not isinstance(rows,list) or len(rows)!=n or result["code"]!=("ok" if ok else "assertion-failed"):
+        fail("invalid assertion receipt totals")
+    reasons={"present":{"matched","missing","role-mismatch","required-state-missing","forbidden-state-present","parent-mismatch"},"absent":{"matched","unexpected-presence"},"count":{"matched","count-mismatch"},"order":{"matched","order-mismatch","order-identity-missing"}}
+    actual_passed=0
+    for i,row in enumerate(rows):
+        common={"index","kind","passed","reason"}
+        if not isinstance(row,dict) or not common<=row.keys() or not exact_integer(row["index"],i,i) or not isinstance(row["kind"],str) or row["kind"] not in reasons or not isinstance(row["reason"],str) or row["reason"] not in reasons[row["kind"]] or type(row["passed"]) is not bool or row["passed"]!=(row["reason"]=="matched"):
+            fail("invalid assertion receipt row")
+        kind=row["kind"];reason=row["reason"]
+        if kind=="count":
+            if row.keys()!=common|{"observedCount"} or not exact_integer(row["observedCount"],0,MAX_DIFF_ROWS):
+                fail("invalid assertion count receipt")
+        elif kind=="order" and reason!="order-identity-missing":
+            if row.keys()!=common|{"firstPosition","secondPosition"} or not exact_integer(row["firstPosition"],0,MAX_DIFF_ROWS-1) or not exact_integer(row["secondPosition"],0,MAX_DIFF_ROWS-1) or row["firstPosition"]==row["secondPosition"] or (row["firstPosition"]<row["secondPosition"])!=(reason=="matched"):
+                fail("invalid assertion order receipt")
+        elif row.keys()!=common:
+            fail("unexpected assertion receipt fields")
+        actual_passed+=row["passed"]
+    if actual_passed!=passed or diff_json_bytes(result)>MAX_DIFF_PAGE_BYTES:
+        fail("invalid assertion receipt consistency")
+    return result
+
+
+def test_suite_report(value):
+    if not isinstance(value,dict) or value.keys()!={"cases"} or not isinstance(value["cases"],list) or not 1<=len(value["cases"])<=MAX_SUITE_CASES:
+        fail("invalid test suite case count")
+    names=set();results=[]
+    # Each receipt is closed, validated, and bound to explicit caller-declared
+    # authority. The sole transport-unknown envelope has no stamp and remains
+    # unbound indeterminate, never a verified result or retry instruction.
+    uncertain={"pre-unavailable","pre-state-refused","pre-stale-frame","deadline","dispatch-unknown","reply-invalid","post-unavailable","post-state-refused","post-stale-frame"}
+    for case in value["cases"]:
+        if not isinstance(case,dict) or case.keys()!={"case","kind","expected","receipt"} or not isinstance(case["case"],str) or not NAME.fullmatch(case["case"]) or case["case"] in names or not isinstance(case["kind"],str) or case["kind"] not in ("sequence","assertion"):
+            fail("invalid or duplicate test suite case")
+        names.add(case["case"]);kind=case["kind"];expected=case["expected"];receipt=case["receipt"]
+        if not isinstance(expected,dict) or expected.keys()!={"instance","generation","frame","fingerprint","count"} or not isinstance(expected["instance"],str) or not NAME.fullmatch(expected["instance"]) or not exact_integer(expected["count"],1,MAX_TEST_SEQUENCE_STEPS if kind=="sequence" else MAX_ASSERTIONS):
+            fail("invalid test suite expected case authority")
+        validate_stamp(expected,required=True)
+        bound=True;requested=expected["count"];passed=None
+        if kind=="sequence":
+            if isinstance(receipt,dict) and receipt.keys()=={"ok","code","dispatchMayHaveOccurred","schema"} and receipt.get("ok") is False and receipt.get("code")=="sequence-transport-unknown" and receipt.get("dispatchMayHaveOccurred") is True and receipt.get("schema")==SCHEMA:
+                bound=False;status="indeterminate";reason="transport-unknown-unbound"
+            else:
+                checked=verify_sequence_receipt_shape(expected,expected["instance"],requested,receipt)
+                passed=checked["completedSteps"]
+                reason="passed" if checked["ok"] else checked["steps"][-1]["outcome"]
+                status="passed" if checked["ok"] else "indeterminate" if reason in uncertain else "failed"
+        else:
+            checked=verify_assertion_receipt(expected,receipt);passed=checked["passedCount"]
+            status="passed" if checked["ok"] else "failed"
+            reason="passed" if checked["ok"] else next(r["reason"] for r in checked["results"] if not r["passed"])
+        results.append({"case":case["case"],"kind":kind,"status":status,"reason":reason,"receiptBound":bound,"requestedCount":requested,"passedCount":passed})
+    passed_cases=sum(r["status"]=="passed" for r in results);failed_cases=sum(r["status"]=="failed" for r in results);unknown_cases=len(results)-passed_cases-failed_cases
+    ok=passed_cases==len(results)
+    result={"ok":ok,"code":"ok" if ok else "suite-not-passed","caseCount":len(results),"passedCases":passed_cases,"failedCases":failed_cases,"indeterminateCases":unknown_cases,"cases":results}
+    if diff_json_bytes({**result,"schema":SCHEMA})>MAX_DIFF_PAGE_BYTES:fail("test suite report limit")
     return result
 
 
@@ -1898,6 +1977,7 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     build_options(commands.add_parser("build", help="build and publish one exact isolated profile"))
     commands.add_parser("semantic-assert",help="offline assert one complete compact snapshot against bounded declarative rules from stdin only")
+    commands.add_parser("test-suite-report",help="offline aggregate bounded compact sequence and assertion receipts from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -1951,6 +2031,8 @@ def main():
             result=semantic_diff(read_diff_input(sys.stdin.buffer),args.offset,args.limit)
         elif args.command=="semantic-assert":
             result=semantic_assert(read_assert_input(sys.stdin.buffer))
+        elif args.command=="test-suite-report":
+            result=test_suite_report(read_suite_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
