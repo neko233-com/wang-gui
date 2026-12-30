@@ -1,0 +1,193 @@
+// Pure Q8 UI scroll/drag/inertia reducer. One owner, no native capture,
+// external pointer injection, hidden OS momentum or multitouch.
+// Extents/positions int64 Q8 backing pixels; direct input keeps residuals.
+
+pub class MotionResult {
+    Ok:bool;Code:string;X:int64;Y:int64;ConsumedX:int64;ConsumedY:int64;ResidualX:int64;ResidualY:int64;
+    Dragging:bool;Inertial:bool;
+}
+pub class MotionState {
+    Valid:bool;Revision:int64;SurfaceHandle:int64;X:int64;Y:int64;MaxX:int64;MaxY:int64;ReducedMotion:bool;
+    Dragging:bool;Inertial:bool;Session:int64;LastSequence:int64;LastTimeMicros:int64;
+    VelocityXQ8PerSecond:int64;VelocityYQ8PerSecond:int64;
+}
+fn Position(value:int64,maximum:int64)->int64{if(value<0){return 0;}if(value>maximum){return maximum;}return value;}
+fn Consumed(position:int64,maximum:int64,delta:int64)->int64{
+    if(delta>0){const available=maximum-position;if(delta>available){return available;}}
+    else if(delta<0){if(delta< -position){return -position;}}
+    return delta;
+}
+fn Speed(delta:int64,dt:int64,maximum:int64)->int64{
+    // Captured pointer delta is ≤512,000,000 Q8, dt positive. Product
+    // ≤5.12e14 < int64 max. Clamp before storage, no abs(INT64_MIN).
+    const rate=delta*1000000/dt;
+    if(rate>maximum){return maximum;}if(rate< -maximum){return -maximum;}return rate;
+}
+fn Magnitude(value:int64)->int64{if(value<0){return -value;}return value;}
+fn StopTime(speed:int64,deceleration:int64,cap:int64)->int64{
+    if(speed==0){return 0;}
+    const n=speed*1000000; // v≤int32 max, bounded
+    var time=n/deceleration;if(n%deceleration!=0){time+=1;}
+    if(time>cap){return cap;}return time;
+}
+fn Distance(speed:int64,deceleration:int64,elapsed:int64,stop:int64)->int64{
+    var t=elapsed;if(t>stop){t=stop;}
+    if(t<=0){return 0;}
+    const slope=deceleration*t;const scaledSpeed=speed*1000000;
+    if(slope>=scaledSpeed){return speed*speed/(2*deceleration);}
+    // Exact floor of v*t/1e6 - a*t*t/(2e12). Split a*t into
+    // quotient/remainder before the second multiply. The quotient is
+    // <speed, remainder<1e6; every product is bounded by 2.15e16.
+    // At/after physical stop use its exact integral, avoiding rounding
+    // reversal from a ceil-microsecond stop time.
+    const q=slope/1000000;const r=slope%1000000;
+    const remProduct=r*t;var correction=remProduct/1000000;
+    if(remProduct%1000000!=0){correction+=1;}
+    return ((2*speed-q)*t-correction)/2000000;
+}
+fn Pointer(v:int64)->bool{return v>=-256000000&&v<=256000000;}
+
+pub class ScrollMotion {
+    private Valid:bool;private Revision:int64;private SurfaceHandle:int64;private X:int64;private Y:int64;private MaxX:int64;private MaxY:int64;
+    private ReducedMotion:bool;private MaxVelocity:int64;private Decel:int64;private MaxInertiaMicros:int64;private StaleVelocityMicros:int64;
+    private Dragging:bool;private Session:int64;private LastSession:int64;private LastSequence:int64;private LastTime:int64;
+    private PointerX:int64;private PointerY:int64;private LastMoveTime:int64;private VelocityValid:bool;
+    private Vx:int64;private Vy:int64;
+    private Inertial:bool;private ReleaseTime:int64;private FrameTime:int64;
+    private StartSpeedX:int64;private StartSpeedY:int64;private DirectionX:int64;private DirectionY:int64;
+    private StopX:int64;private StopY:int64;private LastDistanceX:int64;private LastDistanceY:int64;
+
+    fn Result(ok:bool,code:string,usedX:int64,usedY:int64,resX:int64,resY:int64)->MotionResult{
+        return new MotionResult{Ok:ok,Code:code,X:self.X,Y:self.Y,ConsumedX:usedX,ConsumedY:usedY,ResidualX:resX,ResidualY:resY,Dragging:self.Dragging,Inertial:self.Inertial};
+    }
+    fn StopInertia(){self.Inertial=false;self.StartSpeedX=0;self.StartSpeedY=0;self.LastDistanceX=0;self.LastDistanceY=0;self.StopX=0;self.StopY=0;self.Vx=0;self.Vy=0;}
+    fn StopDrag(){self.Dragging=false;self.Session=0;self.VelocityValid=false;self.Vx=0;self.Vy=0;}
+    fn Apply(dx:int64,dy:int64)->MotionResult{
+        const consumedX=Consumed(self.X,self.MaxX,dx);const consumedY=Consumed(self.Y,self.MaxY,dy);
+        self.X+=consumedX;self.Y+=consumedY;
+        // Equal sign and |consumed|≤|delta|, even delta INT64_MIN safe.
+        return self.Result(true,"Applied",consumedX,consumedY,dx-consumedX,dy-consumedY);
+    }
+    fn Ordered(revision:int64,sequence:int64,time:int64)->bool{
+        return self.Valid&&revision==self.Revision&&sequence>self.LastSequence&&time>=self.LastTime&&time>=0;
+    }
+    pub fn State()->MotionState{return new MotionState{Valid:self.Valid,Revision:self.Revision,SurfaceHandle:self.SurfaceHandle,X:self.X,Y:self.Y,MaxX:self.MaxX,MaxY:self.MaxY,
+        ReducedMotion:self.ReducedMotion,Dragging:self.Dragging,Inertial:self.Inertial,Session:self.Session,LastSequence:self.LastSequence,LastTimeMicros:self.LastTime,
+        VelocityXQ8PerSecond:self.Vx,VelocityYQ8PerSecond:self.Vy};}
+    // One permanent provider surface per owner lifetime. Direct pure
+    // Wheel/drag calls remain explicit caller-authoritative operations.
+    pub fn BindSurface(surface:int64)->bool{
+        if(!self.Valid||surface<=0){return false;}
+        if(self.SurfaceHandle!=0){return self.SurfaceHandle==surface;}
+        self.SurfaceHandle=surface;return true;
+    }
+    pub fn BoundSurface(surface:int64)->bool{return self.Valid&&surface>0&&self.SurfaceHandle==surface;}
+    pub fn Configure(revision:int64,maxX:int64,maxY:int64)->bool{
+        if(!self.Valid||revision<self.Revision||maxX<0||maxY<0){return false;}
+        if(revision==self.Revision){return maxX==self.MaxX&&maxY==self.MaxY;}
+        self.StopInertia();self.StopDrag();self.Revision=revision;self.MaxX=maxX;self.MaxY=maxY;
+        self.X=Position(self.X,maxX);self.Y=Position(self.Y,maxY);return true;
+    }
+    pub fn SetReducedMotion(revision:int64,reduced:bool)->bool{
+        if(!self.Valid||revision!=self.Revision){return false;}self.ReducedMotion=reduced;
+        if(reduced&&self.Inertial){self.StopInertia();}return true;
+    }
+    // Programmatic direct seek never creates a simulated wheel/gesture.
+    pub fn Seek(revision:int64,x:int64,y:int64)->bool{
+        if(!self.Valid||revision!=self.Revision){return false;}
+        self.StopInertia();self.StopDrag();self.X=Position(x,self.MaxX);self.Y=Position(y,self.MaxY);return true;
+    }
+    pub fn RefuseObservation()->MotionResult{return self.Result(false,"ForeignObservation",0,0,0,0);}
+    // Direct ordered deltas (e.g. WGIE Scroll A/B). Native wheel may already
+    // include momentum; never synthesize another momentum curve for it.
+    // Nested app routing forwards exact residual once on same observation.
+    pub fn Wheel(revision:int64,sequence:int64,time:int64,dx:int64,dy:int64)->MotionResult{
+        if(!self.Ordered(revision,sequence,time)){return self.Result(false,"StaleOrInvalid",0,0,dx,dy);}
+        self.LastSequence=sequence;self.LastTime=time;
+        if(self.Dragging){return self.Result(false,"DragOwnsScroll",0,0,dx,dy);}
+        self.StopInertia();return self.Apply(dx,dy);
+    }
+    // Application supplies explicit captured session from its own provider
+    // observation. No capture request or guess in this pure state model.
+    pub fn BeginDrag(revision:int64,session:int64,sequence:int64,time:int64,x:int64,y:int64,captured:bool)->bool{
+        if(!self.Ordered(revision,sequence,time)||!captured||!Pointer(x)||!Pointer(y)||session<=self.LastSession||self.Dragging){return false;}
+        self.StopInertia();self.Dragging=true;self.Session=session;self.LastSession=session;
+        self.LastSequence=sequence;self.LastTime=time;self.PointerX=x;self.PointerY=y;self.LastMoveTime=time;self.VelocityValid=false;return true;
+    }
+    fn AdvanceDrag(x:int64,y:int64,time:int64,release:bool)->MotionResult{
+        const dx=self.PointerX-x;const dy=self.PointerY-y;const dt=time-self.LastMoveTime;
+        const moved=self.Apply(dx,dy);
+        // A release at unchanged coordinate keeps the last valid velocity
+        // only while it is fresh. A same-timestamp movement cannot infer v.
+        if(dx!=0||dy!=0||!release){
+            if(dt>0){self.Vx=Speed(moved.ConsumedX,dt,self.MaxVelocity);self.Vy=Speed(moved.ConsumedY,dt,self.MaxVelocity);self.VelocityValid=true;}
+            else{self.Vx=0;self.Vy=0;self.VelocityValid=false;}
+            self.LastMoveTime=time;
+        }
+        self.PointerX=x;self.PointerY=y;return moved;
+    }
+    pub fn MoveDrag(revision:int64,session:int64,sequence:int64,time:int64,x:int64,y:int64,captured:bool)->MotionResult{
+        if(!self.Ordered(revision,sequence,time)||!self.Dragging||session!=self.Session||!Pointer(x)||!Pointer(y)){return self.Result(false,"StaleDrag",0,0,0,0);}
+        self.LastSequence=sequence;self.LastTime=time;
+        if(!captured){self.StopDrag();self.StopInertia();return self.Result(false,"CaptureLost",0,0,0,0);}
+        return self.AdvanceDrag(x,y,time,false);
+    }
+    pub fn ReleaseDrag(revision:int64,session:int64,sequence:int64,time:int64,x:int64,y:int64,releaseObserved:bool)->MotionResult{
+        if(!self.Ordered(revision,sequence,time)||!self.Dragging||session!=self.Session||!releaseObserved||!Pointer(x)||!Pointer(y)){return self.Result(false,"StaleRelease",0,0,0,0);}
+        self.LastSequence=sequence;self.LastTime=time;const moved=self.AdvanceDrag(x,y,time,true);
+        const start=self.VelocityValid&&!self.ReducedMotion&&time-self.LastMoveTime<=self.StaleVelocityMicros&&(self.Vx!=0||self.Vy!=0);
+        const vx=self.Vx;const vy=self.Vy;self.StopDrag();self.StopInertia();
+        if(start){
+            self.StartSpeedX=Magnitude(vx);self.StartSpeedY=Magnitude(vy);self.DirectionX=1;self.DirectionY=1;
+            if(vx<0){self.DirectionX= -1;}if(vy<0){self.DirectionY= -1;}
+            self.StopX=StopTime(self.StartSpeedX,self.Decel,self.MaxInertiaMicros);
+            self.StopY=StopTime(self.StartSpeedY,self.Decel,self.MaxInertiaMicros);
+            self.Vx=vx;self.Vy=vy;self.ReleaseTime=time;if(time>self.FrameTime){self.FrameTime=time;}self.Inertial=true;
+        }
+        return self.Result(true,"Released",moved.ConsumedX,moved.ConsumedY,moved.ResidualX,moved.ResidualY);
+    }
+    pub fn CancelDrag(revision:int64,session:int64)->bool{
+        if(!self.Valid||revision!=self.Revision||!self.Dragging||session!=self.Session){return false;}
+        self.StopDrag();self.StopInertia();return true;
+    }
+    // Explicit focus/reset/visibility/capture boundary; preserve already
+    // consumed scroll, no invented release, no continued inertia.
+    pub fn Cancel(revision:int64)->bool{
+        if(!self.Valid||revision!=self.Revision){return false;}self.StopDrag();self.StopInertia();return true;
+    }
+    // Barrier for an observed focus/visibility/capture/reset transition.
+    // Record its real provider sequence/time before cancelling; later
+    // delivery of any older observation is refused, even with fresh calls.
+    pub fn CancelObserved(revision:int64,sequence:int64,time:int64)->bool{
+        if(!self.Ordered(revision,sequence,time)){return false;}
+        self.LastSequence=sequence;self.LastTime=time;self.StopDrag();self.StopInertia();return true;
+    }
+    pub fn Tick(revision:int64,now:int64)->MotionResult{
+        if(!self.Valid||revision!=self.Revision||now<0||now<self.LastTime||now<self.FrameTime){return self.Result(false,"StaleClock",0,0,0,0);}
+        self.FrameTime=now;if(!self.Inertial){return self.Result(true,"Idle",0,0,0,0);}
+        const elapsed=now-self.ReleaseTime;var dx:int64=0;var dy:int64=0;
+        if(self.StartSpeedX>0){
+            const total=Distance(self.StartSpeedX,self.Decel,elapsed,self.StopX);dx=(total-self.LastDistanceX)*self.DirectionX;self.LastDistanceX=total;
+        }
+        if(self.StartSpeedY>0){
+            const total=Distance(self.StartSpeedY,self.Decel,elapsed,self.StopY);dy=(total-self.LastDistanceY)*self.DirectionY;self.LastDistanceY=total;
+        }
+        const moved=self.Apply(dx,dy);
+        // Edge stops this axis and forwards this tick's residual once. Never
+        // keep emitting residual from a hypothetical beyond-edge trajectory.
+        if(self.StartSpeedX==0||moved.ResidualX!=0||elapsed>=self.StopX||(self.DirectionX>0&&self.X==self.MaxX)||(self.DirectionX<0&&self.X==0)){self.StartSpeedX=0;self.Vx=0;}
+        else{self.Vx=(self.StartSpeedX-self.Decel*elapsed/1000000)*self.DirectionX;}
+        if(self.StartSpeedY==0||moved.ResidualY!=0||elapsed>=self.StopY||(self.DirectionY>0&&self.Y==self.MaxY)||(self.DirectionY<0&&self.Y==0)){self.StartSpeedY=0;self.Vy=0;}
+        else{self.Vy=(self.StartSpeedY-self.Decel*elapsed/1000000)*self.DirectionY;}
+        self.Inertial=self.StartSpeedX>0||self.StartSpeedY>0;
+        return self.Result(true,"Inertia",moved.ConsumedX,moved.ConsumedY,moved.ResidualX,moved.ResidualY);
+    }
+}
+pub fn Create(revision:int64,maxX:int64,maxY:int64,maxVelocityQ8:int64,decelQ8:int64,maxInertiaMicros:int64,staleVelocityMicros:int64,reducedMotion:bool)->ScrollMotion{
+    const valid=revision>0&&maxX>=0&&maxY>=0&&maxVelocityQ8>0&&maxVelocityQ8<=2147483647&&decelQ8>0&&decelQ8<=2147483647&&
+        maxInertiaMicros>0&&maxInertiaMicros<=5000000&&staleVelocityMicros>=0&&staleVelocityMicros<=1000000;
+    return new ScrollMotion{Valid:valid,Revision:revision,SurfaceHandle:0,X:0,Y:0,MaxX:maxX,MaxY:maxY,ReducedMotion:reducedMotion,MaxVelocity:maxVelocityQ8,Decel:decelQ8,
+        MaxInertiaMicros:maxInertiaMicros,StaleVelocityMicros:staleVelocityMicros,Dragging:false,Session:0,LastSession:0,LastSequence:0,LastTime:0,
+        PointerX:0,PointerY:0,LastMoveTime:0,VelocityValid:false,Vx:0,Vy:0,Inertial:false,ReleaseTime:0,FrameTime:0,
+        StartSpeedX:0,StartSpeedY:0,DirectionX:0,DirectionY:0,StopX:0,StopY:0,LastDistanceX:0,LastDistanceY:0};
+}

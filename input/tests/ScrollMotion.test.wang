@@ -1,0 +1,87 @@
+import "../src/ScrollMotion.wang" as Scroll;
+import "../src/Input.wang" as Input;
+@Test
+fn WheelConsumesExactlyAndPreservesSignedResidual(){
+    const s=Scroll.Create(1,9223372036854775807,100,100000,100000,2000000,200000,false);
+    Assert(s.State().Valid);Assert(s.Seek(1,50,50));
+    const r=s.Wheel(1,1,0,-9223372036854775807-1,9223372036854775807);
+    Assert(r.Ok);AssertEq(r.X,0);AssertEq(r.Y,100);AssertEq(r.ConsumedX,-50);AssertEq(r.ResidualX,-9223372036854775758);
+    AssertEq(r.ConsumedY,50);AssertEq(r.ResidualY,9223372036854775757);
+    Assert(!s.Wheel(1,1,0,9,0).Ok);AssertEq(s.State().X,0);
+    const next=s.Wheel(1,2,1,9223372036854775807,0);AssertEq(next.X,9223372036854775807);AssertEq(next.ResidualX,0);
+    Assert(s.Configure(2,20,10));AssertEq(s.State().X,20);AssertEq(s.State().Y,10);Assert(!s.Wheel(1,3,2,1,1).Ok);
+}
+fn Released(maxX:int64,reduced:bool)->Scroll.ScrollMotion{
+    const s=Scroll.Create(1,maxX,1000000,100000,100000,2000000,200000,reduced);
+    Assert(s.Seek(1,1000,0));Assert(s.BeginDrag(1,1,1,0,1000,0,true));
+    Assert(s.MoveDrag(1,1,2,10000,900,0,true).Ok);
+    const r=s.ReleaseDrag(1,1,3,20000,900,0,true);Assert(r.Ok);AssertEq(r.X,1100);return s;
+}
+@Test
+fn AbsoluteInertiaIsFramePartitionIndependent(){
+    const a=Released(1000000,false);const b=Released(1000000,false);
+    Assert(a.State().Inertial);AssertEq(a.State().VelocityXQ8PerSecond,10000);
+    const mid=a.Tick(1,70000);AssertEq(mid.X,1475);AssertEq(mid.ResidualX,0);Assert(mid.Inertial);
+    Assert(!a.Tick(1,69999).Ok);const finish=a.Tick(1,120000);const direct=b.Tick(1,120000);
+    AssertEq(finish.X,1600);AssertEq(finish.X,direct.X);Assert(!finish.Inertial);Assert(!direct.Inertial);
+    AssertEq(a.Tick(1,9223372036854775807).ConsumedX,0);
+}
+@Test
+fn EdgeResidualOnlyOnceAndReducedMotionNeverCoasts(){
+    const s=Released(1150,false);const edge=s.Tick(1,70000);
+    AssertEq(edge.X,1150);AssertEq(edge.ConsumedX,50);AssertEq(edge.ResidualX,325);Assert(!edge.Inertial);
+    AssertEq(s.Tick(1,120000).ResidualX,0);
+    const reduced=Released(1000000,true);Assert(!reduced.State().Inertial);AssertEq(reduced.Tick(1,120000).X,1100);
+    const active=Released(1000000,false);Assert(active.SetReducedMotion(1,true));Assert(!active.State().Inertial);AssertEq(active.Tick(1,120000).X,1100);
+}
+@Test
+fn CapturedDragRejectsStaleOrUnobservedReleaseAndStopsOnLoss(){
+    const s=Scroll.Create(1,1000,1000,100000,100000,1000000,20000,false);
+    Assert(!s.BeginDrag(1,1,1,0,0,0,false));Assert(s.BeginDrag(1,1,1,0,100,100,true));
+    Assert(!s.ReleaseDrag(1,1,2,1,100,100,false).Ok);Assert(s.State().Dragging);
+    Assert(!s.MoveDrag(1,2,2,1,90,90,true).Ok);
+    const wheel=s.Wheel(1,2,1,11,12);Assert(!wheel.Ok);AssertEq(wheel.ResidualX,11);AssertEq(wheel.ResidualY,12);
+    Assert(!s.MoveDrag(1,1,3,2,80,80,false).Ok);Assert(!s.State().Dragging);Assert(!s.State().Inertial);AssertEq(s.State().X,0);
+    Assert(!s.BeginDrag(1,1,4,3,100,100,true));Assert(s.BeginDrag(1,2,4,3,100,100,true));
+    Assert(s.MoveDrag(1,2,5,13,90,90,true).Ok);Assert(s.ReleaseDrag(1,2,6,20014,90,90,true).Ok);Assert(!s.State().Inertial);
+    Assert(s.BeginDrag(1,3,7,20015,90,90,true));Assert(s.MoveDrag(1,3,8,20015,80,80,true).Ok);
+    Assert(s.ReleaseDrag(1,3,9,20015,80,80,true).Ok);Assert(!s.State().Inertial);
+    Assert(s.BeginDrag(1,4,10,20016,80,80,true));Assert(s.Cancel(1));Assert(!s.State().Dragging);Assert(!s.ReleaseDrag(1,4,11,20017,80,80,true).Ok);
+}
+@Test
+fn NonIntegralStopWithMaximumTimeNeverReverses(){
+    const s=Scroll.Create(1,9223372036854775807,100,2147483647,3,5000000,200000,false);
+    Assert(s.BeginDrag(1,1,1,9223372036854700000,1000,0,true));
+    Assert(s.MoveDrag(1,1,2,9223372036854700001,999,0,true).Ok);
+    Assert(s.ReleaseDrag(1,1,3,9223372036854700002,999,0,true).Ok);
+    const a=s.Tick(1,9223372036854775806);const b=s.Tick(1,9223372036854775807);
+    Assert(a.Ok);Assert(b.Ok);Assert(b.X>=a.X);Assert(b.ConsumedX>=0);
+    Assert(!Scroll.Create(1,0,0,2147483648,1,1,0,false).State().Valid);
+}
+
+
+@Test
+fn ExactNonintegralStopAndRoutedWheel(){
+    const s=Scroll.Create(1,1000000,100,100000,333333,1000000,200000,false);
+    Assert(s.BeginDrag(1,1,1,0,1000,0,true));Assert(s.MoveDrag(1,1,2,10000,900,0,true).Ok);
+    Assert(s.ReleaseDrag(1,1,3,20000,900,0,true).Ok);
+    const a=s.Tick(1,50000);const b=s.Tick(1,50001);Assert(a.Ok);Assert(b.Ok);AssertEq(a.X,250);AssertEq(b.X,250);Assert(!b.Inertial);
+    const k=Input.CreateKeyboard(7,0,0,0,0);const events:List<Input.InputEvent>=List.New();
+    events.Push(new Input.InputEvent{Kind:4,Flags:0,Modifiers:0,Sequence:1,TimeMicros:0,XQ8:0,YQ8:0,A:33,B:12,C:0,D:0,Text:""});
+    Assert(k.Begin(Input.Encode(7,0,0,events).Data));const action=k.Next();
+    const owner=Input.CreateScrollMotion(1,100,100,100,100,1000000,100000,false);Assert(owner.BindSurface(7));Assert(!owner.BindSurface(8));
+    Assert(!Input.RouteScrollObservation(owner,action,8,1).Ok);AssertEq(owner.State().X,0);
+    const r=Input.RouteScrollObservation(owner,action,7,1);Assert(r.Ok);AssertEq(r.X,33);AssertEq(r.Y,12);
+    Assert(!Input.RouteScrollObservation(owner,action,7,1).Ok);AssertEq(owner.State().X,33);
+    // Actual ordered boundary high-water prevents delayed older scroll.
+    Assert(owner.CancelObserved(1,3,2));Assert(!owner.Wheel(1,2,1,5,5).Ok);
+    AssertEq(owner.State().X,33);Assert(owner.Wheel(1,4,3,1,0).Ok);AssertEq(owner.State().X,34);
+    Assert(!owner.CancelObserved(1,3,2));
+    // Real admitted observations from a different surface cannot rebind.
+    const other=Input.CreateKeyboard(8,0,0,0,0);events.Clear();
+    for i in 0..5{const seq=(i as int64)+1;events.Push(new Input.InputEvent{Kind:4,Flags:0,Modifiers:0,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:9,B:1,C:0,D:0,Text:""});}
+    Assert(other.Begin(Input.Encode(8,0,0,events).Data));for i in 0..4{Assert(other.Next().Ok);}const foreign=other.Next();AssertEq(foreign.Observation.Sequence,5);
+    Assert(!Input.RouteScrollObservation(owner,foreign,8,1).Ok);AssertEq(owner.State().X,34);
+
+
+}

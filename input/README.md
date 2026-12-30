@@ -125,3 +125,11 @@ See [UnicodeSelection.md](UnicodeSelection.md) for the pinned Unicode 17
 segmenter, exact UTF-8/UTF-16 cluster offsets, revisioned selection and
 IME observation routing, plus 766 official conformance vectors. Static
 review only; latest Wang conformance and native provider acceptance pending.
+
+## Scroll motion (development source)
+
+See [ScrollMotion.md](ScrollMotion.md) for deterministic Q8 motion, exact
+nested residuals, explicitly captured drag and bounded constant-deceleration
+inertia. Routed WGIE observations use a lifetime surface binding and observed
+cancellation high-water; reduced motion is explicit. Static review only;
+latest Wang runtime and physical touch/capture acceptance remain pending.
