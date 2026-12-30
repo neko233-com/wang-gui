@@ -54,9 +54,25 @@ pub fn layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64
     }
     g.VisibleTruncated=g.Start>exact.First||g.Stop<exact.End;g.Truncated=g.Start>wanted.First||g.Stop<wanted.End;return g;
 }
+// Public Grid values are data, not proof of valid dimensions. Check the
+// exact scalar geometry envelope before division or signed products. This
+// is constant work, no item/run scan and no per-call temporary range object.
+fn ValidGrid(g:Grid)->bool{
+    if(!g.Ok||g.Count<0||g.Count>Capacity||g.CellWidth<1||g.CellWidth>MaxDimension||g.CellHeight<1||g.CellHeight>MaxDimension||
+        g.GapX<0||g.GapX>MaxDimension||g.GapY<0||g.GapY>MaxDimension||g.PadX<0||g.PadX>MaxDimension||g.PadY<0||g.PadY>MaxDimension||
+        g.ViewWidth<1||g.ViewWidth>MaxDimension||g.ViewHeight<1||g.ViewHeight>MaxDimension||g.PadX*2>=g.ViewWidth){return false;}
+    const columns=Math.Imax(1,(g.ViewWidth-g.PadX*2+g.GapX)/(g.CellWidth+g.GapX));
+    if(g.Columns!=columns){return false;}
+    if(g.Count==0){return g.Rows==0&&g.TotalHeight==0&&g.Offset==0&&g.First==0&&g.End==0&&g.Start==0&&g.Stop==0&&!g.Truncated&&!g.VisibleTruncated;}
+    const rows=(g.Count+columns-1)/columns;
+    const total=g.PadY*2+rows*g.CellHeight+(rows-1)*g.GapY;
+    if(g.Rows!=rows||g.TotalHeight!=total||g.Offset<0||g.Offset>Math.Imax(0,total-g.ViewHeight)){return false;}
+    if(g.First<0||g.End<g.First||g.End>g.Count||g.Start<0||g.Stop<g.Start||g.Stop>g.Count||g.Stop-g.Start>MaxCells){return false;}
+    return g.VisibleTruncated==(g.Start>g.First||g.Stop<g.End);
+}
 pub fn cell(g:Grid,index:int64)->Cell{
     const c=new Cell{Ok:false,Visible:false,Index:index,X:0,Y:0,Width:0,Height:0,ClipX:0,ClipY:0,ClipWidth:0,ClipHeight:0};
-    if(!g.Ok||index<g.Start||index>=g.Stop||index<0||index>=g.Count){return c;}
+    if(!ValidGrid(g)||index<g.Start||index>=g.Stop||index<0||index>=g.Count){return c;}
     c.Ok=true;c.X=g.PadX+(index%g.Columns)*(g.CellWidth+g.GapX);c.Y=RowStart(g,index)-g.Offset;c.Width=g.CellWidth;c.Height=g.CellHeight;
     c.ClipX=Math.Imax(0,c.X);c.ClipY=Math.Imax(0,c.Y);c.ClipWidth=Math.Imax(0,Math.Imin(g.ViewWidth-g.PadX,c.X+c.Width)-c.ClipX);c.ClipHeight=Math.Imax(0,Math.Imin(g.ViewHeight,c.Y+c.Height)-c.ClipY);
     c.Visible=c.ClipWidth>0&&c.ClipHeight>0;return c;
@@ -64,7 +80,7 @@ pub fn cell(g:Grid,index:int64)->Cell{
 // Only actual admitted visible cells can become actionable. Never map padding,
 // gaps, the empty tail of an incomplete row, offscreen or truncated cells.
 pub fn hit_index(g:Grid,x:int64,y:int64)->int64{
-    if(!g.Ok||g.Count==0||x<g.PadX||x>=g.ViewWidth-g.PadX||y<0||y>=g.ViewHeight){return -1;}
+    if(!ValidGrid(g)||g.Count==0||x<g.PadX||x>=g.ViewWidth-g.PadX||y<0||y>=g.ViewHeight){return -1;}
     const vertical=g.Offset+y-g.PadY;if(vertical<0){return -1;}
     const horizontal=x-g.PadX;const stepX=g.CellWidth+g.GapX;const stepY=g.CellHeight+g.GapY;
     const col=horizontal/stepX;const row=vertical/stepY;
@@ -74,7 +90,7 @@ pub fn hit_index(g:Grid,x:int64,y:int64)->int64{
 // Reveal index against current responsive geometry. Nearest preserves both a
 // fully visible cell and a viewport already contained inside a tall cell.
 pub fn reveal_offset(g:Grid,index:int64,align:string)->int64{
-    if(!g.Ok||index<0||index>=g.Count){return -1;}
+    if(!ValidGrid(g)||index<0||index>=g.Count){return -1;}
     const a=RowStart(g,index);const b=a+g.CellHeight;var target=a;
     if(align=="end"){target=b-g.ViewHeight;}
     else if(align=="center"){target=a+(g.CellHeight-g.ViewHeight)/2;}
@@ -84,6 +100,6 @@ pub fn reveal_offset(g:Grid,index:int64,align:string)->int64{
 // After a width/column change, retain caller-selected logical anchor and the
 // old viewport's intra-cell pixel offset. Negative values cover top padding/gap.
 pub fn anchor_offset(g:Grid,index:int64,within:int64)->int64{
-    if(!g.Ok||index<0||index>=g.Count||within< -Math.Imax(g.PadY,g.GapY)||within>=g.CellHeight){return -1;}
+    if(!ValidGrid(g)||index<0||index>=g.Count||within< -Math.Imax(g.PadY,g.GapY)||within>=g.CellHeight){return -1;}
     return ClampOffset(g,RowStart(g,index)+within);
 }

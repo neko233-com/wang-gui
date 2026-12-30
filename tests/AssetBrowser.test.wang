@@ -1,6 +1,4 @@
 import "../src/Gui.wang" as Gui;
-import "./Headless.wang" as Headless;
-import "../src/Viewport.wang" as Viewport;
 @Version("1")
 const Atlas:string="f123456789abcdef0123456789abcdef";
 const Mesh:string="00000000000000000000000000000001";
@@ -14,9 +12,11 @@ fn StableGuidDistinctAttachmentIdentityAndFilterReflow(){
     Assert(Gui.asset_browser_select(b,Atlas,10));Assert(Gui.asset_browser_filter(b,"mesh",10,20,21));AssertEq(Gui.asset_browser_count(b,10,21),1);AssertEq(Gui.asset_browser_row(b,0,10,20).Code,"stale_projection");
     const hidden=Gui.asset_browser_resolve(b,Atlas,10);Assert(hidden.Selected);AssertEq(hidden.VisibleIndex,-1);AssertEq(hidden.ProjectionRevision,21);
     Assert(!Gui.asset_browser_filter(b,"shared",10,20,22));Assert(Gui.asset_browser_filter(b,"SHARED",10,21,22));const visible=Gui.asset_browser_row(b,0,10,22);Assert(visible.Ok&&visible.Selected);AssertEq(visible.SemanticId,a.SemanticId);
-    const grid=Gui.grid_layout(1,40,20,0,0,0,0,100,40,0,0,8);const v=Headless.view();v.width=100;v.height=80;Viewport.reset(v.views,100,80);
-    Assert(Gui.asset_browser_grid_register(v,b,grid,0,10,22,0,0));Assert(!Gui.asset_browser_grid_register(v,b,grid,0,10,21,0,0));AssertEq(v.hits.Len(),1);AssertEq(v.hits.Get(0).id,a.SemanticId);
-    const narrow=Gui.grid_layout(1,40,20,0,0,0,0,41,40,0,0,8);Assert(Gui.asset_browser_grid_register(v,b,narrow,0,10,22,0,30));AssertEq(v.hits.Get(1).id,a.SemanticId);
+    const grid=Gui.grid_layout(1,40,20,0,0,0,0,100,40,0,0,8);const v=Gui.CreateView(100,80,0,64,16,0);
+    Assert(Gui.RegisterAssetBrowserCell(v,b,grid,0,10,22,0,0));Assert(!Gui.RegisterAssetBrowserCell(v,b,grid,0,10,21,0,0));AssertEq(v.HitCount(),1);AssertEq(v.HitAt(0).Id,a.SemanticId);AssertEq(v.HitAt(0).Ordinal,0);
+    Assert(v.ObservePointer(1,1,1));AssertEq(v.Observation().Target,a.SemanticId);
+    const narrow=Gui.grid_layout(1,40,20,0,0,0,0,41,40,0,0,8);Assert(Gui.RegisterAssetBrowserCell(v,b,narrow,0,10,22,0,30));AssertEq(v.HitAt(1).Id,a.SemanticId);AssertEq(v.HitAt(1).Ordinal,1);Assert(v.ObservePointer(1,1,31));AssertEq(v.Observation().Target,a.SemanticId);
+    Assert(!Gui.RegisterAssetBrowserCell(v,b,grid,0,9,22,0,0));AssertEq(v.HitCount(),2);
 }
 @Test
 fn RenameAndReorderPreservesGuidAndRefactorGuard(){

@@ -237,3 +237,45 @@ native stdout `ef9fbbdbf1ca212f656f8255102185a6cd05be449549bad9cdd65c6dd21ba0da`
 This is the new typed CPU/headless route; existing raw-FFI Ui and legacy
 host-dependent tests remain unsupported in stock0 AOT until migrated.
 No visible desktop, GPU, physical OS input or other-platform claim.
+
+### Typed virtual-grid and GUID asset-browser registration
+
+`Gui.RegisterGridCell(view, grid, index, id, viewportX, viewportY)` and
+`Gui.RegisterAssetBrowserCell(view, browser, grid, index, manifest,
+projection, viewportX, viewportY)` use the existing bounded VirtualGrid
+and AssetBrowser models with the pointer-free ViewState. Exact visible
+cell/half-open view clipping, DrawList 128-byte UTF-8 ID limit, positive
+hit-count increment, and manifest/projection guard determine successful
+registration; fully clipped, stale, malformed or over-budget cells are
+refused without adding an action. Repeated stable GUID IDs retain their
+own per-frame semantic ordinals. No second grid model or renderer.
+
+Public Grid values are mutable data, not a proof of canonical origin.
+The scalar arithmetic envelope now checks bounded dimensions, count and
+ranges, positive computed columns, rows/extent and clamped offset before
+cell/hit/reveal/anchor division and products. This is constant work,
+no item scan or temporary range allocation. The guard prevents forged
+zero columns and extreme values from triggering arithmetic; it does
+not authenticate every caller-provided layout-metadata field.
+
+Actual official Wang v1.0.11 Mac stock0, same compiler and isolation
+as ViewState above: strict ownership 0 on both 32-module graphs
+(1788/1790 functions), source VM10/10, native10/10 across
+VirtualGrid.test.wang and AssetBrowser.test.wang (all existing semantic
+cases preserved plus exact overflow, clipping/capacity, stable hit
+routing and 128/129 ID boundaries). Two previously native-unsupported
+root test files now execute successfully. Native stdout SHA256:
+grid `e594bfd3285e9a3ad36bcb24a2aaa3441f815bc2ccc746aa17cb7ca5f407e9f1`;
+asset `ea046ddc4fa20f3419eca2a8897896100db602d9d7dfbfbacb9315ad0a68d50c`.
+Source VM receipt SHA256 grid
+`e3e44e4391a349bee03c744222759d1d1fd7391ae29a6e5151c3f8b488d62088`,
+asset `94d6b56710c8c152d52dfd189d721e3555eb00f648f0debd0128b13e471d8184`.
+
+WBC actual refusal: both root Gui test archives report E_WBC_INCOMPLETE,
+0 executed / 10 unsupported; whole root archive still contains legacy
+window/host methods (318 unresolved methods and 129 skipped functions).
+Exact WBC receipts grid
+`760ce10b2642cc906bedd7214333ec73d7a557288e7d47d58b2f3fad8992d31f`,
+asset `ab373aa19bbc706963d165237108c6827426b12d06b1a67df46f51c73ad38ecf`.
+No fallback or skipped-method qualification. Pure typed module/legacy
+host closure migration, visible provider and physical input are separate.

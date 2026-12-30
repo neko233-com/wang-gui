@@ -580,6 +580,14 @@ pub fn grid_register(v:Ui,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int
     v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);return true;
 }
 
+// Stock0 typed view registration uses the same virtual grid geometry,
+// verified DrawList ID/clip budget, and no Windows/native host dependency.
+pub fn RegisterGridCell(v:Drawing.ViewState,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
+    if(viewportX< -32768||viewportX>32768||viewportY< -32768||viewportY>32768){return false;}
+    const c=VirtualGrid.cell(g,index);if(!c.Ok||!c.Visible){return false;}
+    const before=v.HitCount();if(!v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight)){return false;}
+    return v.HitCount()==before+1;
+}
 // Stored application state uses a directly nameable GUI package type.
 pub class SelectionControl { Model:AssetSelection.Selection; }
 pub class SelectionRemap { Items:List<AssetSelection.Mapping>; Spans:List<AssetSelection.Span>;
@@ -624,6 +632,12 @@ pub fn asset_browser_grid_register(v:Ui,b:AssetBrowserControl,g:VirtualGrid.Grid
     const at=AssetBrowser.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}return grid_register(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
 }
 
+// A display index never grants a stale projection or manifest identity.
+pub fn RegisterAssetBrowserCell(v:Drawing.ViewState,b:AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
+    if(g.Count!=AssetBrowser.count(b.Model,manifest,projection)){return false;}
+    const at=AssetBrowser.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}
+    return RegisterGridCell(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
+}
 // Retained.wang
 pub fn cache_create()->Retained.Cache{return Retained.create();}
 pub fn cache_request(c:Retained.Cache)->bool{return Retained.request(c);}
