@@ -1689,30 +1689,77 @@ def capture_diff_side(side):
     return width,height,data
 
 
-def capture_diff(value):
-    if not isinstance(value,dict) or value.keys()!={"before","after"}:
-        fail("invalid capture diff input")
+
+def scan_capture_rect(before,after,width,height,x0,y0,x1,y1):
+    count=0;maximum=0;min_x=x1;min_y=y1;max_x=-1;max_y=-1
+    # BI_RGB32 with positive height: wire rows bottom-up, report absolute
+    # top-left half-open coordinates. Include every stored BGRA channel.
+    for y in range(y0,y1):
+        row=height-1-y
+        for x in range(x0,x1):
+            at=54+(row*width+x)*4
+            if before[at:at+4]==after[at:at+4]:
+                continue
+            count+=1
+            min_x=min(min_x,x);min_y=min(min_y,y);max_x=max(max_x,x);max_y=max(max_y,y)
+            maximum=max(maximum,abs(before[at]-after[at]),abs(before[at+1]-after[at+1]),abs(before[at+2]-after[at+2]),abs(before[at+3]-after[at+3]))
+    bbox=None if count==0 else {"x0":min_x,"y0":min_y,"x1":max_x+1,"y1":max_y+1}
+    return count,bbox,maximum
+
+
+def capture_diff_pair(value):
     width,height,before=capture_diff_side(value["before"])
     w,h,after=capture_diff_side(value["after"])
     if (width,height)!=(w,h):
         fail("capture diff geometry mismatch")
+    return width,height,before,after
+
+
+def capture_diff(value):
+    if not isinstance(value,dict) or value.keys()!={"before","after"}:
+        fail("invalid capture diff input")
+    width,height,before,after=capture_diff_pair(value)
     header_equal=before[:54]==after[:54];byte_identical=before==after
-    count=0;maximum=0;min_x=width;min_y=height;max_x=-1;max_y=-1
-    if not byte_identical:
-        # BI_RGB32 with positive height: wire rows bottom-up, report top-left
-        # half-open pixel coordinates. Include all four stored BGRA bytes.
-        for row in range(height):
-            y=height-1-row
-            for x in range(width):
-                at=54+(row*width+x)*4
-                if before[at:at+4]==after[at:at+4]:
-                    continue
-                count+=1
-                min_x=min(min_x,x);min_y=min(min_y,y);max_x=max(max_x,x);max_y=max(max_y,y)
-                maximum=max(maximum,abs(before[at]-after[at]),abs(before[at+1]-after[at+1]),abs(before[at+2]-after[at+2]),abs(before[at+3]-after[at+3]))
+    count,bbox,maximum=(0,None,0) if byte_identical else scan_capture_rect(before,after,width,height,0,0,width,height)
     equal=count==0
-    bbox=None if equal else {"x0":min_x,"y0":min_y,"x1":max_x+1,"y1":max_y+1}
     return {"ok":equal,"code":"ok" if equal else "capture-pixel-mismatch","width":width,"height":height,"pixelCount":width*height,"changedPixels":count,"bbox":bbox,"maxChannelDelta":maximum,"headerEqual":header_equal,"byteIdentical":byte_identical}
+
+
+MAX_CAPTURE_REGIONS=16
+MAX_CAPTURE_REGION_PIXELS=2097152
+
+
+def read_capture_region_input(stream):
+    return read_semantic_input(stream,MAX_CAPTURE_DIFF_INPUT,"capture region assertion",{"before","after","regions"},"capture region assertion requires before, after and regions")
+
+
+def capture_region_assert(value):
+    if not isinstance(value,dict) or value.keys()!={"before","after","regions"} or not isinstance(value["regions"],list) or not 1<=len(value["regions"])<=MAX_CAPTURE_REGIONS:
+        fail("invalid capture region assertion count")
+    width,height,before,after=capture_diff_pair(value)
+    names=set();plan=[];charge=0
+    # Complete bounded plan before any pixel comparisons. Overlap is allowed
+    # but its area is charged again to the same total logical work cap.
+    for region in value["regions"]:
+        if (not isinstance(region,dict) or region.keys()!={"region","x0","y0","x1","y1","expect"} or
+            not isinstance(region["region"],str) or not NAME.fullmatch(region["region"]) or region["region"] in names or
+            not isinstance(region["expect"],str) or region["expect"] not in ("equal","different") or
+            not exact_integer(region["x0"],0,width-1) or not exact_integer(region["y0"],0,height-1) or
+            not exact_integer(region["x1"],region["x0"]+1,width) or not exact_integer(region["y1"],region["y0"]+1,height)):
+            fail("invalid or duplicate capture region assertion")
+        area=(region["x1"]-region["x0"])*(region["y1"]-region["y0"])
+        if area>MAX_CAPTURE_REGION_PIXELS-charge:
+            fail("capture region comparison budget exceeded")
+        names.add(region["region"]);charge+=area;plan.append((region,area))
+    identical=before==after;results=[];passed=0
+    for region,area in plan:
+        count,bbox,maximum=(0,None,0) if identical else scan_capture_rect(before,after,width,height,region["x0"],region["y0"],region["x1"],region["y1"])
+        equal=count==0;expect_equal=region["expect"]=="equal";success=equal==expect_equal
+        reason=("matched-equal" if equal else "matched-different") if success else ("unexpected-equality" if equal else "unexpected-difference")
+        passed+=success
+        results.append({"region":region["region"],"expect":region["expect"],"passed":success,"reason":reason,"pixelCount":area,"changedPixels":count,"bbox":bbox,"maxChannelDelta":maximum})
+    ok=passed==len(results)
+    return {"ok":ok,"code":"ok" if ok else "capture-region-assertion-failed","width":width,"height":height,"regionCount":len(results),"passedCount":passed,"failedCount":len(results)-passed,"comparedPixels":charge,"headerEqual":before[:54]==after[:54],"byteIdentical":identical,"results":results}
 
 
 def verify_capture_response(active, request, result):
@@ -2180,6 +2227,7 @@ def main():
     commands.add_parser("test-suite-report",help="offline aggregate bounded compact sequence and assertion receipts from stdin only")
     commands.add_parser("test-shard-report",help="offline aggregate bounded compact suite reports from stdin only")
     commands.add_parser("capture-diff",help="offline exact compare two supplied verified BMP byte receipts from stdin only")
+    commands.add_parser("capture-region-assert",help="offline exact assert bounded regions on two supplied verified BMP byte receipts from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -2240,6 +2288,8 @@ def main():
             result=test_shard_report(read_shard_input(sys.stdin.buffer))
         elif args.command=="capture-diff":
             result=capture_diff(read_capture_diff_input(sys.stdin.buffer))
+        elif args.command=="capture-region-assert":
+            result=capture_region_assert(read_capture_region_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
