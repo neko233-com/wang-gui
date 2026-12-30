@@ -158,10 +158,10 @@ Reproduce in an owned ordinary app with the current
 cold exact source admission (if not already installed):
 
 ```sh
-G=d065f279ed745856c631a9b88c4cc3d861b9ffe4
-I=2e9fbad59a489474a26ab77343110fdab73f80b9
-CWANG=0 wang get --install installer --commit "$I" --install trust --commit "$I" \
-  --install paint --commit "$G" --install updater --commit "$G" --reachable
+G=76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d
+I=4afd967f11e4e2925ed4823790a93b60479dfa34
+CWANG=0 wang get --install Installer --commit "$I" --install Trust --commit "$I" \
+  --install Paint --commit "$G" --install Updater --commit "$G" --reachable
 CWANG=0 wang check .
 CWANG=0 wang build-bin . --backend native --no-plugins --target aarch64-apple-darwin -o out
 env -i HOME=/absolute/owned/fresh-home PATH='' CWANG=0 ./out/verified-update-preview
@@ -266,3 +266,5 @@ This is actual pure dry-run model/command packet, not a trusted offer or
 installed GUI/update. No real install, restart, mutation or download.
 
 Canonical package source/lock migration: exact Installer/Trust `4afd967f11e4e2925ed4823790a93b60479dfa34`, no generation authority change. Current strict ownership 5 modules/188 functions/46 structs; focused VM/native each 6/6 on exact primary stock0 compiler b7c9c8a6. Earlier signed evidence remains historical.
+
+Current active canonical installed consumer: GUI `76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d`, installer root+trust `4afd967f11e4e2925ed4823790a93b60479dfa34`, normal exact v3 lock. Actual clean runtime b7c9 stock0 Apple arm64 artifact `02a3f84cbddb2cc06293a08c59c000fc8a71790199874e3c3857ad6eb960cf4d`, strict9m/393f/81types; exact 691200-byte GPU hash `0912b04e2c9786ce96b3f90e09f2324bc41817a522cc3d21fd603d12d56d6c65`, verified generation `7c540f1d746ae90cc6f22eb159c91eac5048be28b59838e0b4fdd4431aefced9`, four hits, ReplacementOnRestart preview only. No install/update/protected commit. Prior source/lock receipts are historical.

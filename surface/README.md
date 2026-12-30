@@ -88,3 +88,5 @@ requires actual provider success, never accepts Unsupported. VM/WBC remain
 explicit Unsupported; other native platforms not certified. No fallback,
 raw pointer or window. `surface/tests/TextureSession.test.wang` contains the
 same verified assertions and treats VM's explicit unsupported lane separately.
+
+Current canonical installed glyph example pin GUI `76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d` across Font/Paint/Surface, exact normal v3 lock and actual clean stock0 Apple arm64 artifact `36cdd8addc69e8baeef02cd2948319817023804890be4b2278cad4030e5e8872`. Strict11m/423f/68types; licensed Noto A/中 coverage87/132; RGBA SHA `234acf1599a57c59f4bc0794e06e5960dae4027651aaa20d2927ce558a28a3a7`, WGDL `30bd25f0c14091eba46ec1e5518aea715ff61d82161931e68780255005fad176`. No system font or visible window. Older pin receipts above historical.

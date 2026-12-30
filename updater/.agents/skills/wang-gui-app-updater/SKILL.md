@@ -40,3 +40,5 @@ Only Git cache custody permitted during build, network and all other
 external tools blocked. No real install or protected authority.
 
 Current package uses canonical `Installer`/`Trust` dependency aliases locked together at `4afd967f11e4e2925ed4823790a93b60479dfa34`. Consumer alias `Updater`; source strict ownership0, VM/native6/6 b7c9 stock0. Do not infer execution authority.
+
+Active installed consumer lock: GUI `76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d` Paint/Updater, installer `4afd967f11e4e2925ed4823790a93b60479dfa34` Installer/Trust. Actual offscreen signed dry-run stock0, 4 hits, exact GPU digest above README; no install/protected commit.

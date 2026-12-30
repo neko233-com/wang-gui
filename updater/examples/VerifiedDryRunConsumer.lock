@@ -1,32 +1,32 @@
 version = 3
 
 [[packages]]
-name = "installer"
+name = "Installer"
 git = "https://github.com/neko233-com/wang-pc-installer"
 selector = "branch"
 tag = "main"
-commit = "2e9fbad59a489474a26ab77343110fdab73f80b9"
+commit = "4afd967f11e4e2925ed4823790a93b60479dfa34"
 
 [[packages]]
-name = "paint"
+name = "Paint"
 git = "https://github.com/neko233-com/wang-gui"
 selector = "branch"
 tag = "main"
 subdir = "drawlist"
-commit = "d065f279ed745856c631a9b88c4cc3d861b9ffe4"
+commit = "76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d"
 
 [[packages]]
-name = "trust"
+name = "Trust"
 git = "https://github.com/neko233-com/wang-pc-installer"
 selector = "branch"
 tag = "main"
 subdir = "trust"
-commit = "2e9fbad59a489474a26ab77343110fdab73f80b9"
+commit = "4afd967f11e4e2925ed4823790a93b60479dfa34"
 
 [[packages]]
-name = "updater"
+name = "Updater"
 git = "https://github.com/neko233-com/wang-gui"
 selector = "branch"
 tag = "main"
 subdir = "updater"
-commit = "d065f279ed745856c631a9b88c4cc3d861b9ffe4"
+commit = "76485c6d5b0c9fb47ea6d399579cf9ae1219ac9d"

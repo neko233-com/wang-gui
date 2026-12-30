@@ -4,6 +4,6 @@ version = "0.1.0"
 entry = "src/Main.wang"
 
 [dependencies]
-surface = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "surface" } }
-paint = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "drawlist" } }
-font = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "font" } }
+Surface = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "surface" } }
+Paint = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "drawlist" } }
+Font = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "font" } }

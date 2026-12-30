@@ -1,25 +1,25 @@
-import installer;
-import updater;
-import paint;
-import "GenerationGolden.wang" as golden;
+import Installer;
+import Updater;
+import Paint;
+import "GenerationGolden.wang" as GenerationGolden;
 @Version("2")
 fn main(){
-    const read=installer.ParseReceiptText(golden.Receipt1);const candidate=installer.ParseCanonicalManifest(golden.Manifest2);Assert(read.Ok&&candidate.Ok);
-    const receipt=read.Receipt;var model=updater.Create(receipt,golden.Receipt1Sha,golden.Anchor2,golden.Anchor2Sha,"stable");
-    const request=model.Action("update:check",model.Stamp(),1,golden.Anchor2Sha);Assert(request.Ok&&!request.ExecutionSupported);
-    const observations:List<installer.FileObservation> = List.New();
-    for i in 0..receipt.Package.Files.Len(){const f=receipt.Package.Files.Get(i);observations.Push(new installer.FileObservation{Path:f.Path,Kind:"file",Size:f.Size,Sha256:f.Sha256});}
-    Assert(model.ObserveOffer(request.Sequence,1,"stable",candidate,golden.KeyId,golden.Sig2,"update",observations,golden.Anchor2Sha));
-    const offer=model.GetAvailableOffer();Assert(offer.VerificationStatus=="verified"&&offer.TranscriptSha==golden.Transcript2Sha&&offer.ManifestSha==golden.Manifest2Sha);
-    const generation=model.GetPlanReview();Assert(generation.Ok&&!generation.ExecutionSupported&&!generation.ProtectedCommitSupported&&generation.RetainPriorGeneration&&generation.RestartRequired&&generation.NextReceiptSha==golden.Receipt2Sha);
-    Assert(model.ReviewPlan(1,golden.Anchor2Sha));const dialog=model.Layout(480,360);Assert(dialog.Ok);
-    var frame=paint.Create(dialog.Width,dialog.Height,0x202126,256,16);Assert(frame.RoundedRect(1,1,478,358,12,0x2a2c31,255));
+    const read=Installer.ParseReceiptText(GenerationGolden.Receipt1);const candidate=Installer.ParseCanonicalManifest(GenerationGolden.Manifest2);Assert(read.Ok&&candidate.Ok);
+    const receipt=read.Receipt;var model=Updater.Create(receipt,GenerationGolden.Receipt1Sha,GenerationGolden.Anchor2,GenerationGolden.Anchor2Sha,"stable");
+    const request=model.Action("update:check",model.Stamp(),1,GenerationGolden.Anchor2Sha);Assert(request.Ok&&!request.ExecutionSupported);
+    const observations:List<Installer.FileObservation> = List.New();
+    for i in 0..receipt.Package.Files.Len(){const f=receipt.Package.Files.Get(i);observations.Push(new Installer.FileObservation{Path:f.Path,Kind:"file",Size:f.Size,Sha256:f.Sha256});}
+    Assert(model.ObserveOffer(request.Sequence,1,"stable",candidate,GenerationGolden.KeyId,GenerationGolden.Sig2,"update",observations,GenerationGolden.Anchor2Sha));
+    const offer=model.GetAvailableOffer();Assert(offer.VerificationStatus=="verified"&&offer.TranscriptSha==GenerationGolden.Transcript2Sha&&offer.ManifestSha==GenerationGolden.Manifest2Sha);
+    const generation=model.GetPlanReview();Assert(generation.Ok&&!generation.ExecutionSupported&&!generation.ProtectedCommitSupported&&generation.RetainPriorGeneration&&generation.RestartRequired&&generation.NextReceiptSha==GenerationGolden.Receipt2Sha);
+    Assert(model.ReviewPlan(1,GenerationGolden.Anchor2Sha));const dialog=model.Layout(480,360);Assert(dialog.Ok);
+    var frame=Paint.Create(dialog.Width,dialog.Height,0x202126,256,16);Assert(frame.RoundedRect(1,1,478,358,12,0x2a2c31,255));
     for i in 0..dialog.Rows.Len(){const row=dialog.Rows.Get(i);if(row.Role=="button"){var color:int64=0x32353c;if(row.Enabled){color=0x344c70;}Assert(frame.RoundedRect(row.X,row.Y,row.Width,row.Height,4,color,255));if(row.Enabled){Assert(frame.Hit(row.Id,row.X,row.Y,row.Width,row.Height));}}}
     if(offer.VerificationStatus=="verified"){Assert(frame.Rectangle(8,8,24,12,0x208050,255));}
-    const packet=frame.Packet();Assert(packet.Ok&&paint.InspectPacket(packet.Data).Ok);
+    const packet=frame.Packet();Assert(packet.Ok&&Paint.InspectPacket(packet.Data).Ok);
     Assert(frame.TopHit(20,250).Id==""&&frame.TopHit(260,250).Id==""&&frame.TopHit(20,210).Id=="update:preview");
-    const preview=model.Action("update:preview",dialog.Fingerprint,1,golden.Anchor2Sha);Assert(preview.Ok&&!preview.ExecutionSupported&&preview.Route=="ReplacementOnRestart");
-    Assert(!model.Action("update:stage",dialog.Fingerprint,1,golden.Anchor2Sha).Ok&&!model.Action("update:apply",dialog.Fingerprint,1,golden.Anchor2Sha).Ok&&!model.EffectiveAutomaticApply());
+    const preview=model.Action("update:preview",dialog.Fingerprint,1,GenerationGolden.Anchor2Sha);Assert(preview.Ok&&!preview.ExecutionSupported&&preview.Route=="ReplacementOnRestart");
+    Assert(!model.Action("update:stage",dialog.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok&&!model.Action("update:apply",dialog.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok&&!model.EffectiveAutomaticApply());
     // Explicit offscreen Apple Metal proof; no visible window, filesystem,
     // download, staging, activation, restart, or installer execution.
     const opened=Sys.GuiSurfaceOpen(480,360,1,0);Assert(Result.IsOk(opened));const handle=Result.UnwrapOr(opened,0 as int64);Assert(handle>0);
