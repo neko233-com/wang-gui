@@ -66,3 +66,33 @@ caller objects or authority to inject system input.
 
 Reproduce qualification with exact official 1.0.11 and CWANG=0; report
 compiler/runtime failures rather than using an older fallback.
+
+## Logical hard-line navigation
+
+The owned TextDocument exposes these pure semantic operations:
+
+- `PrepareHardLines(revision,maxLines)` optionally preflights a bounded index.
+  Other hard-line operations prepare lazily once per exact owned EGC map.
+  The cache contains only line start/end ordinals plus the exact map identity;
+  up to 1,048,576 grapheme clusters and 65,536 lines, or a smaller explicit
+  line budget. A refused preparation does not change selection or old cache.
+- `HardLinePosition(revision)` returns a detached location with zero-based
+  Line/Count/Column/PreferredColumn and exact StartByte/EndByte. Column is
+  a grapheme ordinal, not a pixel width or UTF-16 unit.
+- `MoveHardLineEdge(revision,end,extend)` moves the caret to logical line start
+  or end (before its terminator). `MoveHardLines(revision,delta,extend)` moves
+  between logical rows from the caret; the desired grapheme column is restored
+  after passing through shorter/empty lines. Signed delta clamps at first/last
+  line. Extend preserves anchor; otherwise the destination becomes both
+  anchor and caret. Successful horizontal/caret, line-edge, document
+  replacement, or input focus/composition transition resets desired column.
+- CRLF is one break; lone CR and LF also break. Empty and trailing lines
+  are preserved. Other Unicode separators, visual wrapping, bidi visual
+  movement, glyph metrics, word segmentation and physical keyboard bindings
+  are separate. Stale revisions, preedit and pending edits fail before caret
+  mutation. Successful document replacement invalidates only the old index.
+
+For example, on three hard lines with lengths 4/1/4, moving down from column 3
+lands at column 1 and then restores column 3; no provider key injection or
+native editing authority is involved. Call these commands from your own
+approved keyboard routing/hit/layout layer.

@@ -281,6 +281,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   reset ack, backing Q8 pointer/scroll, key usage separate commit/preedit,
   actual VM/native4/4, canonical 1015B output identical119ec001…, binary
   3e792ec8. Native window/input/IME not yet implemented by this package.
+- [x] Independent pure input logical hard-line navigation (CR/LF/CRLF,
+  grapheme column and desired-column restoration, bounded lazy identity cache,
+  stale/preedit/pending guards). Actual official Wang1.0.11 strict0, new3 plus
+  unchanged selection7 and keyboard-selection1 =11/11 each Source/WBC/native
+  empty PATH. [Logical scope](input/UnicodeSelection.md), [receipt](input/Official1011.md).
+  No visual wrap/bidi or physical keyboard/provider claim.
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,
   actual resize160×96→176×100, nonkey/closed; present scheduled/completed

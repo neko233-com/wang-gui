@@ -68,3 +68,26 @@ The interaction fixture uses synthetic, admitted ordered WGIE observations
 and an explicit application capture state. No physical pointer, multitouch,
 IME/device provider, native window, clipboard or animation performance claim.
 Other target packages and backend qualification remain independent.
+
+## Separate hard-line navigation source checkpoint
+
+Exact independent pure input phase on public base cb86c5af using the same official
+compiler SHA above and CWANG=0. Strict ownership root252 functions/7 modules and
+new test255/8, zero diagnostics. Actual new HardLineNavigation 3, unchanged
+TextSelection 7, KeyboardSelection 1: 11/11 each Source VM, WBC and native
+(empty PATH), zero failed/unsupported/skipped. No physical keyboard or IME,
+visual wrapping, bidi movement or provider claim.
+
+Private actual receipt SHA256: d1e55940b91a5d59864f49833f3d964b6287122efaf9f16fcc8ae4fae1b207b6. Exact raw reports (SHA256):
+
+- StrictRoot.json: 59a16b75e6a7ef92e579d39f92668fd8b4c32a5eac9a5477093ef7d9b6797ee0
+- StrictTest.json: 62feaf48f122c6cc6a0063dd857198a7e0b9cd1aa1c505ca972897f7a43f2c8d
+- HardLineNavigation-Source.json: cef3544f9cb211165f53474c9e72296ca4698b76a8ef87d827662f8c94f01e83
+- HardLineNavigation-Wbc.json: 7c044d64a2a6a77d82106c06958bcb56726dd8c18fc7e5c5f3d27061b02be3a8
+- HardLineNavigation-Native.out: 0a6f7712c177304b69842df6738bae18455ed12ba958222fdc73999bc3d92af4
+- TextSelection-Source.json: 96867029c33cde98ce9f5234adfd4475c65cb8096b225540dc95977aea9e9dc9
+- TextSelection-Wbc.json: bbd1d02dd5336ce96149b9941a677e25f4ded634d95f400acecee7ca6b75a806
+- TextSelection-Native.out: 933a4a873de4c80d15340240cbeeb4d7fd67b0bec01c484fb95cdb7e380d1a71
+- KeyboardSelection-Source.json: f78e39172540c4dd08db8d233ac2c8e9f68e6dab20d4a5a7092f0548aa6c9c94
+- KeyboardSelection-Wbc.json: 96041dbf1f73f9f930a4a7134f85b90f166d5bde3be55059eb833aabb399d3af
+- KeyboardSelection-Native.out: cef4a115fdcdc582ee434ddd8b9436660d2e7c9d8337bf41a8c04f6546d38acb

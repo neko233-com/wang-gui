@@ -127,6 +127,15 @@ pub class Selection {
         const at=ResolveExact(map,offset);if(at<0){return false;}
         self.Caret=at;if(!extend){self.Anchor=at;}return true;
     }
+    // Internal hard-line navigation has an exact owned map ordinal; no
+    // temporary SelectionSpan allocation or second byte-offset lookup.
+    fn AvailableCaretOrdinal(map:BoundaryMap,revision:int64)->int32{
+        if(!self.Available(map,revision)){return -1;}return self.Caret;
+    }
+    fn SetExactOrdinal(map:BoundaryMap,revision:int64,at:int32,extend:bool)->bool{
+        if(!self.Available(map,revision)||at<0||at>=map.Offsets.Len()){return false;}
+        self.Caret=at;if(!extend){self.Anchor=at;}return true;
+    }
     // Logical movement only; bidi visual left/right must be resolved by
     // the layout engine, not incorrectly treated as document ordering.
     // Without extend, a noncollapsed selection first collapses to direction.
@@ -257,43 +266,112 @@ pub fn CreateSelection(map:BoundaryMap,caretByte:int32)->Selection{
         LastSerial:0,Pending:false,PlanSerial:0,InputSurface:0,InputTargetRevision:0,InputLastSequence:0,InputArmed:false,PlanStart:0,PlanEnd:0,PlanReplacement:Bytes.New(0),ExpectedBytes:0};
 }
 
+// Hard lines are logical CR/LF/CRLF only; each line start/end is an exact
+// existing EGC ordinal (end excludes the terminator). No visual layout,
+// UAX14 wrapping, bidi, glyph metrics or physical keyboard assumptions.
+class HardLineIndex {
+    Valid:bool;Owner:int64;Revision:int64;SegmentationRevision:int64;Identity:string;
+    Starts:List<int32>;Ends:List<int32>;
+}
+fn EmptyHardLines()->HardLineIndex{return new HardLineIndex{Valid:false,Owner:0,Revision:0,SegmentationRevision:0,Identity:"",Starts:List.New(),Ends:List.New()};}
+fn HardLinesMatch(lines:HardLineIndex,map:BoundaryMap)->bool{
+    return lines.Valid&&map.Valid&&lines.Owner==map.Owner&&lines.Revision==map.Revision&&lines.SegmentationRevision==map.SegmentationRevision&&lines.Identity==map.Identity;
+}
+fn BuildHardLines(map:BoundaryMap,maxLines:int32)->HardLineIndex{
+    if(!map.Valid||map.Kind!="unicode17-default-egc"||maxLines<1||maxLines>65536||map.Offsets.Len()<1||map.Offsets.Len()>1048577){return EmptyHardLines();}
+    const starts:List<int32> = List.New();const ends:List<int32> = List.New();starts.Push(0);const clusters=map.Offsets.Len()-1;
+    for i in 0..clusters{
+        const a=map.Offsets.Get(i);const b=map.Offsets.Get(i+1);const n=b-a;
+        // The pinned UAX29 EGC map keeps CRLF together; CR and LF are single
+        // control clusters. Do not scan inside any other grapheme.
+        if((n==1&&(map.Text[a]==10||map.Text[a]==13))||(n==2&&map.Text[a]==13&&map.Text[a+1]==10)){
+            if(starts.Len()>=maxLines){return EmptyHardLines();}ends.Push(i);starts.Push(i+1);
+        }
+    }
+    ends.Push(clusters);
+    return new HardLineIndex{Valid:true,Owner:map.Owner,Revision:map.Revision,SegmentationRevision:map.SegmentationRevision,Identity:map.Identity,Starts:starts,Ends:ends};
+}
+fn HardLineAt(lines:HardLineIndex,caret:int32)->int32{
+    if(!lines.Valid||caret<0||lines.Starts.Len()<1||caret>lines.Ends.Get(lines.Ends.Len()-1)){return -1;}
+    var lo:int32=0;var hi=lines.Starts.Len();
+    while(lo<hi){const mid=lo+(hi-lo)/2;if(lines.Starts.Get(mid)<=caret){lo=mid+1;}else{hi=mid;}}
+    const row=lo-1;if(row<0||caret>lines.Ends.Get(row)){return -1;}return row;
+}
+pub class HardLineLocation {
+    Ok:bool;Line:int32;Count:int32;Column:int32;PreferredColumn:int32;StartByte:int32;EndByte:int32;
+}
+fn BadHardLine()->HardLineLocation{return new HardLineLocation{Ok:false,Line:-1,Count:0,Column:-1,PreferredColumn:-1,StartByte:0,EndByte:0};}
+
 // Convenient editor document owner. Only locally constructed maps are stored;
 // Selection itself never retains one. A new candidate is built once, proved
 // against the old owned map, then swapped on success.
 pub class TextDocument {
     private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
+    private HardLines:HardLineIndex;private PreferredColumn:int32;
     pub fn Span()->SelectionSpan{return self.State.Span(self.Map);}
     pub fn Preedit()->PreeditView{return self.State.Preedit(self.Map);}
-    pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{return self.State.SetCaretByte(self.Map,revision,offset,extend);}
-    pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{return self.State.MoveLogical(self.Map,revision,delta,extend);}
-    pub fn SelectAll(revision:int64)->bool{return self.State.SelectAll(self.Map,revision);}
-    pub fn MoveDocumentEdge(revision:int64,end:bool,extend:bool)->bool{return self.State.MoveDocumentEdge(self.Map,revision,end,extend);}
+    pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{const ok=self.State.SetCaretByte(self.Map,revision,offset,extend);if(ok){self.PreferredColumn= -1;}return ok;}
+    pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{const ok=self.State.MoveLogical(self.Map,revision,delta,extend);if(ok){self.PreferredColumn= -1;}return ok;}
+    pub fn SelectAll(revision:int64)->bool{const ok=self.State.SelectAll(self.Map,revision);if(ok){self.PreferredColumn= -1;}return ok;}
+    pub fn MoveDocumentEdge(revision:int64,end:bool,extend:bool)->bool{const ok=self.State.MoveDocumentEdge(self.Map,revision,end,extend);if(ok){self.PreferredColumn= -1;}return ok;}
+    // Optional explicit line budget; normal operations lazily build once
+    // per exact owned map with the bounded default. Failed prepare keeps old cache/selection.
+    pub fn PrepareHardLines(revision:int64,maxLines:int32)->bool{
+        if(!self.State.Available(self.Map,revision)||maxLines<1||maxLines>65536){return false;}
+        if(HardLinesMatch(self.HardLines,self.Map)){return self.HardLines.Starts.Len()<=maxLines;}
+        const next=BuildHardLines(self.Map,maxLines);if(!next.Valid){return false;}
+        self.HardLines=next;return true;
+    }
+    pub fn HardLinePosition(revision:int64)->HardLineLocation{
+        if(!self.PrepareHardLines(revision,65536)){return BadHardLine();}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);const row=HardLineAt(self.HardLines,caret);if(row<0){return BadHardLine();}
+        const start=self.HardLines.Starts.Get(row);const end=self.HardLines.Ends.Get(row);const col=caret-start;
+        var preferred=self.PreferredColumn;if(preferred<0){preferred=col;}
+        return new HardLineLocation{Ok:true,Line:row,Count:self.HardLines.Starts.Len(),Column:col,PreferredColumn:preferred,StartByte:self.Map.Offsets.Get(start),EndByte:self.Map.Offsets.Get(end)};
+    }
+    pub fn MoveHardLineEdge(revision:int64,end:bool,extend:bool)->bool{
+        if(!self.PrepareHardLines(revision,65536)){return false;}
+        const row=HardLineAt(self.HardLines,self.State.AvailableCaretOrdinal(self.Map,revision));if(row<0){return false;}
+        var target=self.HardLines.Starts.Get(row);if(end){target=self.HardLines.Ends.Get(row);}
+        const ok=self.State.SetExactOrdinal(self.Map,revision,target,extend);if(ok){self.PreferredColumn= -1;}return ok;
+    }
+    pub fn MoveHardLines(revision:int64,delta:int64,extend:bool)->bool{
+        if(!self.PrepareHardLines(revision,65536)){return false;}if(delta==0){return true;}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);const row=HardLineAt(self.HardLines,caret);if(row<0){return false;}
+        var preferred=self.PreferredColumn;if(preferred<0){preferred=caret-self.HardLines.Starts.Get(row);}
+        var target=row;const last=self.HardLines.Starts.Len()-1;
+        if(delta>0){const remain=(last-row) as int64;if(delta>=remain){target=last;}else{target+=delta as int32;}}
+        else{if(delta<= -(row as int64)){target=0;}else{target+=delta as int32;}}
+        const start=self.HardLines.Starts.Get(target);const end=self.HardLines.Ends.Get(target);var column=preferred;if(column>end-start){column=end-start;}
+        const ok=self.State.SetExactOrdinal(self.Map,revision,start+column,extend);
+        if(ok){self.PreferredColumn=preferred;}return ok;
+    }
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
     }
     pub fn AbortPlan(serial:int64)->bool{return self.State.AbortPlan(serial);}
-    pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{return self.State.UpdatePreedit(revision,serial,text,start,length,maxBytes);}
-    pub fn CancelPreedit(revision:int64,serial:int64)->bool{return self.State.CancelPreedit(revision,serial);}
+    pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{const ok=self.State.UpdatePreedit(revision,serial,text,start,length,maxBytes);if(ok){self.PreferredColumn= -1;}return ok;}
+    pub fn CancelPreedit(revision:int64,serial:int64)->bool{const ok=self.State.CancelPreedit(revision,serial);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn BindDocument(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,caretByte:int32)->bool{
         if(!self.State.CanBind(revision,segmentationRevision)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.BindDocument(self.Map,next,caretByte)){return false;}
-        self.Map=next;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.PreferredColumn= -1;return true;
     }
     pub fn CompleteEdit(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,serial:int64)->bool{
         if(!self.State.CanComplete(revision,segmentationRevision,serial)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
-        self.Map=next;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.PreferredColumn= -1;return true;
     }
-    pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{return self.State.BindInput(surface,targetRevision,drainedSequence);}
-    pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{return self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);}
+    pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{const ok=self.State.BindInput(surface,targetRevision,drainedSequence);if(ok){self.PreferredColumn= -1;}return ok;}
+    pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{const ok=self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn RoutedPreedit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{
-        return self.State.RoutedPreedit(surface,targetRevision,sequence,revision,serial,text,start,length,maxBytes);
+        const ok=self.State.RoutedPreedit(surface,targetRevision,sequence,revision,serial,text,start,length,maxBytes);if(ok){self.PreferredColumn= -1;}return ok;
     }
     pub fn RoutedCancel(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64)->bool{
-        return self.State.RoutedCancel(surface,targetRevision,sequence,revision,serial);
+        const ok=self.State.RoutedCancel(surface,targetRevision,sequence,revision,serial);if(ok){self.PreferredColumn= -1;}return ok;
     }
     pub fn RoutedCommit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,maxBytes:int32)->EditPlan{
         var limit=maxBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
@@ -303,5 +381,5 @@ pub class TextDocument {
 pub fn CreateDocument(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32,caretByte:int32)->TextDocument{
     const map=CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
     const state=CreateSelection(map,caretByte);
-    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries};
+    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1};
 }

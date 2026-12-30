@@ -1,0 +1,44 @@
+import "../src/Input.wang" as Input;
+
+@Test
+fn HardLineVerticalPreferredGraphemeColumnAndShiftAnchor(){
+    const seg=Input.CreateGraphemeSegmenter();
+    // line0: A+combining (3 bytes), Han (3), laptop ZWJ (11), B (1), CRLF (2).
+    // line1: X (1), LF (1). line2: 4 Han/ASCII graphemes, CR. line3 empty.
+    const doc=Input.CreateTextDocument(seg,71,1,1,"A\u{301}汉👩‍💻B\r\nX\n甲乙丙D\r",128,128,17);
+    Assert(doc.PrepareHardLines(1,4));const first=doc.HardLinePosition(1);
+    Assert(first.Ok);AssertEq(first.Line,0);AssertEq(first.Count,4);AssertEq(first.Column,3);AssertEq(first.StartByte,0);AssertEq(first.EndByte,18);
+    Assert(doc.MoveHardLines(1,1,true));const short=doc.HardLinePosition(1);
+    AssertEq(short.Line,1);AssertEq(short.Column,1);AssertEq(short.PreferredColumn,3);AssertEq(doc.Span().AnchorByte,17);AssertEq(doc.Span().CaretByte,21);
+    Assert(doc.MoveHardLines(1,1,true));const long=doc.HardLinePosition(1);
+    AssertEq(long.Line,2);AssertEq(long.Column,3);AssertEq(doc.Span().CaretByte,31);AssertEq(doc.Span().AnchorByte,17);
+    Assert(doc.MoveHardLines(1,9223372036854775807,false));const trail=doc.HardLinePosition(1);
+    AssertEq(trail.Line,3);AssertEq(trail.Column,0);AssertEq(trail.StartByte,33);AssertEq(trail.EndByte,33);AssertEq(doc.Span().CaretByte,33);AssertEq(doc.Span().AnchorByte,33);
+    Assert(doc.MoveHardLines(1,-9223372036854775808,false));AssertEq(doc.Span().CaretByte,17);
+    Assert(doc.MoveHardLineEdge(1,true,false));AssertEq(doc.Span().CaretByte,18);AssertEq(doc.HardLinePosition(1).PreferredColumn,4);
+    Assert(doc.MoveHardLineEdge(1,false,true));AssertEq(doc.Span().CaretByte,0);AssertEq(doc.Span().AnchorByte,18);
+}
+
+@Test
+fn HardLineBoundsEmptyAndNoMutationOnStaleOrIme(){
+    const seg=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(seg,2,1,1,"\r\n\n\r",32,32,0);
+    Assert(!doc.PrepareHardLines(1,3));AssertEq(doc.Span().CaretByte,0);Assert(doc.PrepareHardLines(1,4));Assert(!doc.PrepareHardLines(1,3));
+    AssertEq(doc.HardLinePosition(1).Count,4);Assert(doc.MoveHardLines(1,1,false));AssertEq(doc.Span().CaretByte,2);
+    Assert(doc.MoveHardLines(1,1,false));AssertEq(doc.Span().CaretByte,3);Assert(doc.MoveHardLines(1,1,false));AssertEq(doc.Span().CaretByte,4);
+    Assert(!doc.SetCaretByte(1,1,false));Assert(!doc.MoveHardLineEdge(2,false,false));Assert(!doc.MoveHardLines(2,-1,false));AssertEq(doc.Span().CaretByte,4);
+    Assert(doc.UpdatePreedit(1,1,"拼音",0,3,16));Assert(!doc.HardLinePosition(1).Ok);Assert(!doc.MoveHardLines(1,-1,false));Assert(doc.CancelPreedit(1,2));
+    const pending=doc.PlanEdit(1,3,"Replace","A",32);Assert(pending.Ok);Assert(!doc.MoveHardLineEdge(1,false,false));Assert(doc.AbortPlan(3));AssertEq(doc.Span().CaretByte,4);
+    Assert(doc.BindDocument(seg,2,2,"",0));const empty=doc.HardLinePosition(2);Assert(empty.Ok);AssertEq(empty.Count,1);AssertEq(empty.Line,0);AssertEq(empty.StartByte,0);AssertEq(empty.EndByte,0);Assert(!doc.HardLinePosition(1).Ok);
+    Assert(doc.MoveHardLines(2,1,false));AssertEq(doc.Span().CaretByte,0);
+}
+
+@Test
+fn HardLineCacheInvalidationAndExplicitCaretReset(){
+    const seg=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(seg,3,1,1,"abcd\nx\nzzzz",64,64,3);
+    Assert(doc.MoveHardLines(1,1,false));AssertEq(doc.HardLinePosition(1).PreferredColumn,3);AssertEq(doc.Span().CaretByte,6);
+    Assert(doc.SetCaretByte(1,5,false));AssertEq(doc.HardLinePosition(1).PreferredColumn,0);
+    Assert(doc.MoveHardLines(1,1,false));AssertEq(doc.Span().CaretByte,7);
+    Assert(doc.SelectAll(1));const p=doc.PlanEdit(1,1,"Replace","汉\nA",64);Assert(p.Ok);Assert(!doc.CompleteEdit(seg,2,2,"wrong",1));Assert(!doc.HardLinePosition(1).Ok);
+    Assert(doc.CompleteEdit(seg,2,2,"汉\nA",1));const pos=doc.HardLinePosition(2);Assert(pos.Ok);AssertEq(pos.Count,2);AssertEq(pos.Line,1);AssertEq(pos.Column,1);AssertEq(pos.PreferredColumn,1);Assert(!doc.MoveHardLines(1,-1,false));
+    Assert(doc.MoveHardLines(2,-1,false));AssertEq(doc.Span().CaretByte,3);
+}
