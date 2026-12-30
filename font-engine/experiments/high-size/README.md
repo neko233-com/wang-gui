@@ -60,6 +60,27 @@ refuses >512. Actual native stdout SHA256
 `628178c4c78776b4dbfad12237c0843df13f2ef30d484264ed2574a5ddab93e2`;
 native executable SHA256
 `65ccc7ce2f3523bcfc2d9c8e7a6682385500ac2a3251e007f57451317699a259`.
-This is candidate actual local CPU offscreen proof only, not visible
-editor/window, physical IME, GPU framebuffer/readback, other-platform or
-released1.0.11 provider qualification.
+The preceding CPU fixture is candidate actual local CPU offscreen proof,
+not visible editor/window, physical IME, GPU framebuffer/readback,
+other-platform or released1.0.11 provider qualification. The separate
+Metal fixture below adds only offscreen GPU evidence.
+
+## Additional actual Apple Metal offscreen preview
+
+After applying the CPU candidate patch in a disposable checkout, optional
+`HighSizeMetal.patch` adds one candidate-only fixture, exact SHA256
+`e0145dda771d6780c611b0a34011ff339763cfc393200215f75354679d99a2b5`. This patch does not alter the base candidate code or the
+normal released font-engine. Actual fixture source SHA256
+`4611f7989fb8884335bea08b58d44356630b3ffdea0ac4aadcb60ef3390aaac4`. Same protected compiler/source as above. Strict ownership
+zero (539 functions/17 modules). Actual stock0 Apple Metal offscreen
+surface at 640×96, surface-owned atlas texture uploads and the same
+existing WGDL/v2 packet. Independent CPU/reference and Metal readback
+match every RGBA byte at 96 and 512 physical pixels (same exact hashes
+above). Resource controls: readback before commit refused; retired
+texture cannot be closed twice; stale texture packet refuses atomically
+and preserves previously committed framebuffer; surface close retires
+children, stale readback/close/texture-close refuse. No visible window
+or native input/device survey, no Windows/other GPU qualification.
+
+Actual stdout SHA256 `5353545217b50e4664f94b5c6030f233289df700ef25ceb4bb25bc365d76518d` and native executable
+SHA256 `9021360806288b24d8672c1572589f1525bc3ec3a24b77914603488be8a4e95e`.

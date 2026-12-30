@@ -1,0 +1,94 @@
+diff --git a/font-engine/examples/HighSizeRegionMetal.wang b/font-engine/examples/HighSizeRegionMetal.wang
+new file mode 100644
+--- /dev/null
++++ b/font-engine/examples/HighSizeRegionMetal.wang
+@@ -0,0 +1,89 @@
++// Candidate-only native independent reference. No physical desktop/GPU claim.
++import "../src/FontEngine.wang" as FontEngine;
++import "../src/LabelRegions.wang" as LabelRegions;
++import "../src/LabelSegments.wang" as Segments;
++import "../src/RegionWire.wang" as RegionWire;
++import "../src/RegionAtlas.wang" as RegionAtlas;
++import "../../drawlist/src/DrawList.wang" as DrawList;
++fn Equal(a:bytes,b:bytes){AssertEq(a.Len(),b.Len());for i in 0..a.Len(){AssertEq(a[i],b[i]);}}
++fn Blend(s:int32,d:int32,a:int32)->int32{return (s*a+d*(255-a)+127)/255;}
++fn Request(info:FontEngine.FontInfo,glyph:int32,ppem:int32,px:int32,py:int32,left:int32,top:int32,w:int32,h:int32)->RegionWire.RegionRequest{
++    return new RegionWire.RegionRequest{Digest:info.Digest,FaceIndex:info.FaceIndex,Glyph:glyph,PpemQuarter:ppem,PhaseX:px,PhaseY:py,Hint:0,Left:left,Top:top,Width:w,Height:h};
++}
++fn Reference(primary:FontEngine.Face,fallback:FontEngine.Face,r:LabelRegions.LabelRequest,actual:LabelRegions.RegionLabel)->bytes{
++    const out=Bytes.New(r.Width*r.Height*4);for i in 0..(r.Width*r.Height){const at=i*4;out[at]=32;out[at+1]=33;out[at+2]=38;out[at+3]=255;}
++    const segments=Segments.SegmentLabel(r.Text,r.HanLanguage,r.LatinLanguage);Assert(segments.Ok);const ppem=actual.PpemQuarter;
++    var x=r.PenXQ6;var y=r.BaselineYQ6;var gi:int32=0;var hasInk=false;
++    for i in 0..segments.Runs.Len(){
++        const run=segments.Runs[i];var choice:int32=0;var info=primary.Info();var shaped=primary.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);Assert(shaped.Ok);
++        if(shaped.Missing>0){choice=1;info=fallback.Info();shaped=fallback.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);}Assert(shaped.Ok&&shaped.Missing==0);
++        for j in 0..shaped.Glyphs.Len(){
++            const g=shaped.Glyphs[j];const px=FontEngine.PositionFromQ6(x+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(y-g.YOffsetQ6 as int64);Assert(px.Ok&&py.Ok);Assert(gi<actual.Glyphs.Len());
++            const a=actual.Glyphs[gi];AssertEq(a.Glyph,g.Glyph);AssertEq(a.Cluster,run.Start+g.Cluster);AssertEq(a.Face,choice);AssertEq(a.PixelX,px.Pixel);AssertEq(a.PixelY,py.Pixel);AssertEq(a.PhaseX,px.Phase);AssertEq(a.PhaseY,py.Phase);AssertEq(a.XAdvanceQ6,g.XAdvanceQ6);AssertEq(a.YAdvanceQ6,g.YAdvanceQ6);gi+=1;
++            const probe=Request(info,g.Glyph,ppem,px.Phase,py.Phase,0,0,1,1);var m=primary.RasterRegion(probe);if(choice==1){m=fallback.RasterRegion(probe);}Assert(m.Ok);
++            const l=Math.Imax(0,px.Pixel+m.ControlLeft as int64);const t=Math.Imax(0,py.Pixel+m.ControlTop as int64);const rr=Math.Imin(r.Width as int64,px.Pixel+m.ControlRight as int64);const bb=Math.Imin(r.Height as int64,py.Pixel+m.ControlBottom as int64);
++            // Independent clip partitions at 61×59 (not the production 128
++            // grid), direct provider alpha and integer code-value blend.
++            var sy=t;while(sy<bb){const th=Math.Imin(59,bb-sy) as int32;var sx=l;
++                while(sx<rr){const tw=Math.Imin(61,rr-sx) as int32;const req=Request(info,g.Glyph,ppem,px.Phase,py.Phase,(sx-px.Pixel) as int32,(sy-py.Pixel) as int32,tw,th);
++                    var tile=primary.RasterRegion(req);if(choice==1){tile=fallback.RasterRegion(req);}Assert(tile.Ok&&RegionWire.SameRegionMetrics(m,tile));
++                    for yy in 0..th{for xx in 0..tw{const a0=tile.AlphaAt(xx,yy);Assert(a0>=0);if(a0>0){hasInk=true;const at=(((sy+yy as int64)*(r.Width as int64)+sx+xx as int64)*4) as int32;out[at]=Blend(242,out[at] as int32,a0);out[at+1]=Blend(244,out[at+1] as int32,a0);out[at+2]=Blend(247,out[at+2] as int32,a0);}}}
++                    sx+=tw as int64;
++                }sy+=th as int64;
++            }
++            x+=g.XAdvanceQ6 as int64;y-=g.YAdvanceQ6 as int64;
++        }
++    }
++    Assert(hasInk);AssertEq(gi,actual.Glyphs.Len());AssertEq(x,actual.EndPenXQ6);AssertEq(y,actual.EndPenYQ6);return out;
++}
++fn AtlasPixels(l:LabelRegions.RegionLabel,owner:int64)->bytes{
++    const atlas=RegionAtlas.Prepare(l);Assert(atlas.Ok);var cpu=DrawList.CreateCpuTextureSurface(l.Width,l.Height,1048576,owner);Assert(cpu.Ok);
++    var bindings:[DrawList.GlyphPageBinding]=[];
++    for i in 0..atlas.Pages.Len(){const p=atlas.Pages[i];const u=cpu.UploadTexture(p.Width,p.Height,p.Data);Assert(u.Ok);bindings.Push(new DrawList.GlyphPageBinding{PageIndex:i,Width:p.Width,Height:p.Height,ContentSha256:Crypto.Sha256Hex(Crypto.HexEncode(p.Data)),Handle:u.Handle});}
++    const packet=RegionAtlas.BuildFrame(atlas,bindings,0x202126,0xf2f4f7,255);Assert(packet.Ok);AssertEq(packet.Commands,l.Draws.Len()*2);AssertEq(cpu.SubmitV2(packet.Data),"");
++    const read=cpu.Readback((l.Width as int64)*(l.Height as int64)*4);Assert(read.Ok);Assert(cpu.Close());return read.Data;
++}
++fn MetalPixels(l:LabelRegions.RegionLabel)->bytes{
++    const atlas=RegionAtlas.Prepare(l);Assert(atlas.Ok);
++    const opened=Sys.GuiSurfaceOpen(l.Width,l.Height,1,0);const surface=Result.UnwrapOr(opened,0 as int64);Assert(surface>0);
++    Assert(!Result.IsOk(Sys.GuiReadback(surface,(l.Width as int64)*(l.Height as int64)*4)));
++    var bindings:[DrawList.GlyphPageBinding]=[];
++    for i in 0..atlas.Pages.Len(){
++        const p=atlas.Pages[i];const upload=Sys.GuiTextureUpload(surface,p.Width,p.Height,p.Data);const handle=Result.UnwrapOr(upload,0 as int64);
++        if(handle<=0){Sys.GuiSurfaceClose(surface);Assert(false);}
++        bindings.Push(new DrawList.GlyphPageBinding{PageIndex:i,Width:p.Width,Height:p.Height,ContentSha256:Crypto.Sha256Hex(Crypto.HexEncode(p.Data)),Handle:handle});
++    }
++    const pack=RegionAtlas.BuildFrame(atlas,bindings,0x202126,0xf2f4f7,255);
++    if(!pack.Ok){Sys.GuiSurfaceClose(surface);Assert(false);}
++    const submit=Sys.GuiSubmitFrame(surface,pack.Data);if(!Result.UnwrapOr(submit,false)){Sys.GuiSurfaceClose(surface);Assert(false);}
++    const bytes=(l.Width as int64)*(l.Height as int64)*4;const read=Sys.GuiReadback(surface,bytes);
++    if(!Result.IsOk(read)){Sys.GuiSurfaceClose(surface);Assert(false);}
++    const result=Result.UnwrapOr(read,Bytes.New(0));AssertEq(result.Len() as int64,bytes);
++    Assert(bindings.Len()>0);const retired=bindings[0].Handle;
++    Assert(Result.UnwrapOr(Sys.GuiTextureClose(surface,retired),false));Assert(!Result.UnwrapOr(Sys.GuiTextureClose(surface,retired),false));
++    // Stale resource frame must refuse atomically; committed readback unchanged.
++    Assert(!Result.UnwrapOr(Sys.GuiSubmitFrame(surface,pack.Data),false));
++    Equal(result,Result.UnwrapOr(Sys.GuiReadback(surface,bytes),Bytes.New(0)));
++    Assert(Result.UnwrapOr(Sys.GuiSurfaceClose(surface),false));Assert(!Result.IsOk(Sys.GuiReadback(surface,bytes)));
++    Assert(!Result.UnwrapOr(Sys.GuiSurfaceClose(surface),false));
++    for i in 0..bindings.Len(){Assert(!Result.UnwrapOr(Sys.GuiTextureClose(surface,bindings[i].Handle),false));}
++    return result;
++}
++fn Row(primary:FontEngine.Face,fallback:FontEngine.Face,directP:FontEngine.Face,directF:FontEngine.Face,text:string,logical:int32,dpi:int32,zoom:int32,expect:int32,owner:int64){
++    const r=new LabelRegions.LabelRequest{Text:text,HanLanguage:"zh-cn",LatinLanguage:"en",LogicalQ6:logical,DpiPercent:dpi,ZoomPercent:zoom,PenXQ6:784,BaselineYQ6:4608,Width:640,Height:96,TileBudget:256,AlphaBudget:2097152,DrawPixelBudget:4194304};
++    const l=LabelRegions.Prepare(primary,fallback,r);Assert(l.Ok);AssertEq(l.PpemQuarter,expect);
++    const reference=Reference(directP,directF,r,l);Equal(reference,AtlasPixels(l,owner));
++    if(expect>=384){Equal(reference,MetalPixels(l));Io.Println("candidate_metal_offscreen_exact="+ToString(expect)+" resource_retirement_atomic=true");}
++    const hash=Crypto.Sha256Hex(Crypto.HexEncode(reference));if(expect==250){AssertEq(hash,"6495f43958fd2acbe6f9b0eeb14443f73014c2367180f935c0e328265de34654");}
++    Io.Println("candidate_ppem_quarter="+ToString(expect)+" tiles="+ToString(l.Draws.Len())+" unique="+ToString(l.Masks.Len())+" alpha_bytes="+ToString(l.AlphaBytes)+" rgba="+hash);
++}
++fn main(){
++    const sans="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";const serif="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
++    const p=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sans,0);const f=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serif,0);
++    const dp=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sans,0);const df=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serif,0);Assert(p.Ready()&&f.Ready()&&dp.Ready()&&df.Ready());
++    const text="骨骼 · 变换 · 齿轮  AV  Il1  é  00:12.5";
++    Row(p,f,dp,df,text,768,200,260,250,1001);Row(p,f,dp,df,text,768,200,270,259,1002);Row(p,f,dp,df,text,768,200,400,384,1003);
++    Row(p,f,dp,df,"骨 AV",4096,100,800,2048,1004);
++    AssertEq(FontEngine.DestinationPpemQuarter(768,200,270),0);AssertEq(FontEngine.DestinationPpemQuarterAtSize(4096,200,500),0);
++    Assert(Result.UnwrapOr(FontEngine.Close(p),false)&&Result.UnwrapOr(FontEngine.Close(f),false)&&Result.UnwrapOr(FontEngine.Close(dp),false)&&Result.UnwrapOr(FontEngine.Close(df),false));
++}
