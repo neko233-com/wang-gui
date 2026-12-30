@@ -12,7 +12,7 @@ This independent Wang subpackage has no dependency on ordinary `gui` and is not 
 - App-local keyboard accessibility capabilities use `SemanticCapability` kinds `focus` and `focus-navigation` (MaxBytes=0) for explicitly opted focusable roles: button, tab, treeitem, menuitem, slider, textfield, checkbox, link, splitter, listitem. Disabled/busy controls cannot opt in; readable readonly/sensitive fields may focus but never accept typed edits. Navigation is admitted for at most one currently `focused` control per surface and requires that control's explicit focus capability; it advertises `focus-next`/`focus-previous`. The application dispatches these operations into its own event router with modal/disabled/focus-order policy, not OS keyboard injection.
 - Optional `SemanticNumeric {Id,Ordinal,Minimum,Maximum,Step,Value}` and `PublishNumericContext(width,height,controls,metadata,links,capabilities,numerics,context)` opt exact enabled, non-sensitive `slider` controls into `set-value`. Integers are bounded to ±9,007,199,254,740,990; positive step, minimum < maximum, both maximum and current value reachable from minimum by exact integral steps. Query exposes `numeric:{minimum,maximum,step,value}` and `set-value` only for this explicitly opted control. No clamping, float, rounding or arbitrary pointer movement.
 - Verified native capture opt-in: call `EnableVerifiedCapture()` before first publication. Captures admit the exact current semantic frame/fingerprint before any handler runs. `CaptureCurrent()` confirms the admitted request is still live; `PublishStableContext` (and stable semantic/tree/action/numeric variants) retains a previously valid stamp only for byte-identical published controls/context. If redraw changes any published state, or an action invalidated the frame, the stamp advances and capture refuses. The app must actually render and capture the confirmed framebuffer; semantic equality alone is not a pixel-equality guarantee. Use `CaptureNameAvailable(name)` before writing a new private basename (`.bmp`, case-insensitive nonreuse, reserved device names refused), check current again after actual GPU capture, then `ReplyCapture(name,data)` for a frame-bound `wang-gui-capture/v1` receipt containing exact name, width, height, expected bytes and admitted frame/fingerprint. Max 2048×1536 and 2,097,152 pixels; at most 128 distinct receipts per session. On changed frame refuse/discard unpublished capture; do not return it. Generic successful `Reply` is refused in verified mode. Client never chooses a filename. This transport declaration is separate from host verification of actual file bytes.
-- `Poll()->Request` is nonblocking and serialized; call on owner UI loop. It accepts one client and polls small bounded progress per call; no background GUI threads. `inspect`, `query` and `children` return automatic responses. Action/capture/close return `Ready=true` with `Operation`, `Id`, zero-based per-ID `Ordinal`, and validated `X/Y`; explicit typed actions instead dispatch `Operation="set-text"` with bounded `Value` or `Operation="toggle"`; numeric controls dispatch `Operation="set-value"` with exact `NumericValue:int64`; logical keyboard focus dispatches `focus`, `focus-next` or `focus-previous` without coordinates/value. The app must implement that exact typed handler and redraw/publish; never fall through to a generic click or evaluate supplied text. Only call explicit application actions authorized by your Dev entry; no arbitrary commands/eval or filesystem access. On action, old frame invalidates immediately. Redraw/present and publish coherent context before `Reply(ok,code,data)` (application-defined bounded data string; safe 1–64 ASCII code). Capture uses a fixed app-owned path and actual framebuffer, never a caller-provided path. Close: reply then advance `Flush()` until done before `Close()`. `Flush()` drains or times out a peer, not proof the client got the reply; a client that loses response must inspect again, not replay a mutation. `Close()` closes only this session and accepted peer.
+- `Poll()->Request` is nonblocking and serialized; call on owner UI loop. It accepts one client and polls small bounded progress per call; no background GUI threads. `inspect`, `query`, `children`, `query-batch` and `ancestors` return automatic responses. Action/capture/close return `Ready=true` with `Operation`, `Id`, zero-based per-ID `Ordinal`, and validated `X/Y`; explicit typed actions instead dispatch `Operation="set-text"` with bounded `Value` or `Operation="toggle"`; numeric controls dispatch `Operation="set-value"` with exact `NumericValue:int64`; logical keyboard focus dispatches `focus`, `focus-next` or `focus-previous` without coordinates/value. The app must implement that exact typed handler and redraw/publish; never fall through to a generic click or evaluate supplied text. Only call explicit application actions authorized by your Dev entry; no arbitrary commands/eval or filesystem access. On action, old frame invalidates immediately. Redraw/present and publish coherent context before `Reply(ok,code,data)` (application-defined bounded data string; safe 1–64 ASCII code). Capture uses a fixed app-owned path and actual framebuffer, never a caller-provided path. Close: reply then advance `Flush()` until done before `Close()`. `Flush()` drains or times out a peer, not proof the client got the reply; a client that loses response must inspect again, not replay a mutation. `Close()` closes only this session and accepted peer.
 
 ## Local one-line JSON protocol (UTF-8)
 
@@ -157,3 +157,50 @@ One reply has the same current frame/fingerprint, ordered `results` with zero-ba
 Actual native M4 `BatchQueryProbe.wang` with separate external `VerifyBatchProtocol.py` processes: 323 synthetic controls; exact ordered five-selector query/children/ambiguity/unknown/empty, 16 short pages hit row cap128 and 16 long pages hit byte budget120 rows, 64 KiB full response cap; malformed/duplicate/stale/unauthorized/selector-action rejection, instance B unchanged, explicit close. Frozen compiler SHA `abd2cf4a27d82b7b302a1d3ef65206443a989156a9d6f833920939f9d02309a3`, native fixture `462c00ddee217ee6100e5eaa78ffdd3145aa9cd149971070336ba67eed939b7b`. Existing native dual query/typed actions/timeout regression also passed. This is transport-level actual native proof, not a whole-app latency claim.
 
 Host CLI: `python3 scripts/gui_dev.py query-batch --output-root ROOT --generation GEN --frame FRAME --fingerprint HASH --selectors '[{"op":"query","role":"tab","limit":8},{"op":"children","id":"group","ordinal":0,"limit":8}]'`. Always use current inspector generation/frame/fingerprint; a stale generation refuses before forwarding and stale frame refuses at the app. JSON selector text is bounded, duplicate keys and non-read-only fields are refused, no automatic fallback to full inspect. The supervisor independently caps the app wire reply to 64 KiB, verifies exact receipt/order/row schema and aggregate counts before forwarding, and refuses arbitrary context fields. Older pinned endpoints explicitly reject unsupported operation; no fake compatibility. Native semantic app data remains app-owned; do not place credentials in selector text/argv. Actual two packaged native Mac sessions `VerifyBatchTool.py --compiler <reviewed> --gui-commit 8f7e29cc216577fd737611447dc6bb5403bca984` passed CLI exact frame and generation, 128/120 caps, ambiguity/unknown, malformed and tampered-response rejection, context omitted, B unchanged and exact stop/cleanup. Existing actual packaged single-query/typed CLI regression passed; no benchmark latency or production OS-input claim.
+
+### Exact stamped ancestor breadcrumbs
+
+Use `op:"ancestors"` with exact authenticated `instance`/`token`, positive
+current `frame` and matching `fingerprint` even on the first page, exact
+target `id` and optional `ordinal`. `offset` defaults to 0 (0–4096);
+`limit` defaults to 32 (1–32). No role filter, coordinates, action, value,
+selectors or capture flags. Duplicate or unknown fields refuse under the
+existing parser. `unknown-target`, `ambiguous-target` (compact bounded
+identity-only candidates and total), `stale-frame`, `frame-unavailable` and
+out-of-range offset are explicit; no automatic inspect fallback.
+
+Successful response has the compact `target`, ordered `ancestors` (immediate
+parent toward root, excluding the target), `total`, `offset`, `nextOffset`,
+`truncated`, `budgetLimited`, fixed rowLimit32 and byteLimit65536. Each
+row has only existing semantic `id`, `ordinal`, `role`, admitted `states`
+and exact `parent` identity/null. No labels (may embed application text),
+raw values, action metadata, coordinates, app context or secrets are returned.
+Root has no ancestors; an exact end offset returns an empty terminal page.
+The query walks only the already validated immutable parent chain, at most
+4095 ancestors, allocates at most 32 page rows, and never dispatches an app
+action or changes the published frame. Continue only with the same stamp;
+combine adjacent page parent identities if inspecting the entire path.
+Application chooses stable semantic IDs; do not place private values in IDs.
+
+CLI: `python3 scripts/gui_dev.py ancestors --output-root ROOT --generation GEN
+--frame FRAME --fingerprint HASH --id ID --ordinal N --offset 0 --limit 32`
+(ordinal optional only for unique ID). Supervisor refuses stale generation
+before forwarding and verifies the exact response shape, stamp, row count,
+identity/parent linkage, continuation and 64KiB app wire cap; no extra
+content fields or fallback.
+
+Actual official Wang 1.0.11 Mac ARM64 SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`,
+CWANG=0 and empty PATH: Dev strict161 functions/5 modules, probe254/7,
+zero diagnostics, actual native `AncestorProbe.wang`
+SHA256 `2fc3da1fe329af5e170b28df7bf65c827fd88af2eb2ac6e4f54cee1be55fabb5`,
+with `VerifyAncestors.py`: two own localhost synthetic sessions, 70-node
+parent chain 32/32/6 pages, exact ambiguity/unknown/stale/auth/duplicate-key,
+wire limit, chain tamper refusal, no label/context leakage, unchanged second
+instance and acknowledged close. Actual `gui_dev.py ancestors` CLI argv and
+loopback using the same production per-command supervisor handler, with a
+private synthetic supervisor endpoint (not a full packaged Dev launcher or
+retention proof). Unchanged `SemanticTree.test.wang` Source/native 2/2 each.
+No WBC native socket, actual OS accessibility, physical input or window
+qualification. A separate packaged consumer can be qualified once it pins
+this public source; existing native launcher evidence remains historical.

@@ -137,6 +137,15 @@ fn Rectangle(c:Registered)->json{
     if(c.CanSetValue){Json.Push(actions,Json.FromString("set-value"));const numeric=Json.Object();numeric.Put("minimum",Json.FromI64(c.Minimum));numeric.Put("maximum",Json.FromI64(c.Maximum));numeric.Put("step",Json.FromI64(c.Step));numeric.Put("value",Json.FromI64(c.NumericValue));d.Put("numeric",numeric);}d.Put("actions",actions);
     if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
 }
+// Ancestor breadcrumb deliberately excludes label, text/value, coordinates,
+// actions and app context. Stable semantic identity/role/states and the
+// already validated parent link suffice to navigate a nested Dev tree.
+fn AncestorIdentity(c:Registered)->json{const d=Json.Object();d.Put("id",Json.FromString(c.Id));d.Put("ordinal",Json.FromI64(c.Ordinal));return d;}
+fn AncestorRow(c:Registered)->json{
+    const d=AncestorIdentity(c);d.Put("role",Json.FromString(c.Role));const states=Json.Array();
+    for i in 0..c.States.Len(){Json.Push(states,Json.FromString(c.States.Get(i)));}d.Put("states",states);
+    if(c.ParentIndex<0){d.Put("parent",Json.Null());}else{const parent=Json.Object();parent.Put("id",Json.FromString(c.ParentId));parent.Put("ordinal",Json.FromI64(c.ParentOrdinal));d.Put("parent",parent);}return d;
+}
 // Complete exact equality of the admitted owned snapshot. Do not shortcut
 // validation or use a probabilistic hash to decide semantic identity.
 fn SameRegistered(a:Registered,b:Registered)->bool{
@@ -349,6 +358,34 @@ pub class Session {
         const d=self.Response(true,"ok");d.Put("width",Json.FromI64(self.width));d.Put("height",Json.FromI64(self.height));d.Put("controls",page);
         d.Put("total",Json.FromI64(total));d.Put("offset",Json.FromI64(input.Offset));d.Put("nextOffset",Json.FromI64(next));self.Queue(d);return NotReady();
     }
+    // Exact stamped read-only breadcrumb, immediate parent to root. Never
+    // returns app context, labels, values/coordinates/actions or a Request.
+    // The admitted snapshot already proved every parent link and acyclicity.
+    fn Ancestors(input:Input)->Request{
+        if(!input.HasId||!ValidId(input.Id)||input.HasRole||input.HasX||input.HasY||!input.HasFrame||!input.HasFingerprint||input.Limit<1||input.Limit>32){return self.Reject("invalid-request");}
+        if(!self.published){return self.Reject("frame-unavailable");}
+        if(input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
+        var selected:int32= -1;var matches:int32=0;var i:int32=0;
+        while(i<self.controls.Len()){const c=self.controls.Get(i);if(c.Id==input.Id){matches+=1;if(!input.HasOrdinal||c.Ordinal==input.Ordinal){selected=i;}}i+=1;}
+        if(matches==0||selected<0){return self.Reject("unknown-target");}
+        const budget=new BatchBudget{Controls:32,Bytes:49152};
+        if(!input.HasOrdinal&&matches>1){
+            const candidates=Json.Array();i=0;
+            while(i<self.controls.Len()&&candidates.Len()<input.Limit){const c=self.controls.Get(i);if(c.Id==input.Id){const row=AncestorIdentity(c);if(!budget.Take(row)){break;}Json.Push(candidates,row);}i+=1;}
+            const d=self.Response(false,"ambiguous-target");d.Put("candidates",candidates);d.Put("candidateTotal",Json.FromI64(matches));d.Put("truncated",Json.FromBool(candidates.Len()<matches));
+            if(Bytes.FromString(Json.Stringify(d)).Len()+1>65536){return self.Reject("ancestor-response-limit");}self.Queue(d);return NotReady();
+        }
+        const target=self.controls.Get(selected);const page=Json.Array();var at=target.ParentIndex;var total:int32=0;var limited=false;
+        while(at>=0){
+            if(at>=self.controls.Len()||total>=self.controls.Len()-1||at==selected){return self.Reject("invalid-tree");}
+            const c=self.controls.Get(at);if(total>=input.Offset&&page.Len()<input.Limit&&!limited){const row=AncestorRow(c);if(budget.Take(row)){Json.Push(page,row);}else{limited=true;}}
+            total+=1;at=c.ParentIndex;
+        }
+        if(input.Offset>total){return self.Reject("offset-out-of-range");}
+        const more=input.Offset+page.Len()<total;var next:int32= -1;if(more){next=input.Offset+page.Len();if(page.Len()==0){return self.Reject("ancestor-response-limit");}}
+        const d=self.Response(true,"ok");d.Put("target",AncestorRow(target));d.Put("ancestors",page);d.Put("total",Json.FromI64(total));d.Put("offset",Json.FromI64(input.Offset));d.Put("nextOffset",Json.FromI64(next));d.Put("truncated",Json.FromBool(more));d.Put("budgetLimited",Json.FromBool(limited));d.Put("rowLimit",Json.FromI64(32));d.Put("byteLimit",Json.FromI64(65536));
+        if(Bytes.FromString(Json.Stringify(d)).Len()+1>65536){return self.Reject("ancestor-response-limit");}self.Queue(d);return NotReady();
+    }
     // Every selector reads the same admitted frame; no action/event callback.
     // Page and ambiguity results share a bounded row/serialized-byte budget.
     fn BatchPage(selector:Selector,index:int32,budget:BatchBudget)->json{
@@ -392,6 +429,7 @@ pub class Session {
         if(input.Operation!="capture"&&input.HasVerified){return self.Reject("invalid-request");}
         if(input.Operation!="action"&&(input.HasAction||input.HasValue)){return self.Reject("invalid-request");}
         if(input.Operation=="query"||input.Operation=="children"){return self.Query(input,input.Operation=="children");}
+        if(input.Operation=="ancestors"){return self.Ancestors(input);}
         if(input.HasRole||input.HasOffset||input.HasLimit){return self.Reject("invalid-request");}
         if(input.Operation=="inspect"){
             if(input.HasFrame||input.HasFingerprint||input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}

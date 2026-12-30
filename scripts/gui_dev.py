@@ -510,7 +510,7 @@ def app_request(active, operation, fields=None):
     payload = {"instance": active["instance"], "token": active["token"], "op": operation}
     if fields:
         payload.update(fields)
-    result = rpc(active["address"], payload, 5, cap=65536 if operation=="query-batch" else 2_200_000)
+    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors") else 2_200_000)
     return sanitized(result, active["token"])
 
 
@@ -557,6 +557,97 @@ def validate_query_fields(op, fields):
 
 
 BATCH_ROLES={"control","button","tab","treeitem","menuitem","slider","textfield","checkbox","link","canvas","splitter","listitem","label"}
+
+
+def validate_ancestor_fields(fields):
+    required={"generation","frame","fingerprint","id"}
+    if not required<=fields.keys() or not fields.keys()<=required|{"ordinal","offset","limit"}:
+        fail("invalid ancestor fields")
+    validate_stamp(fields,required=True)
+    if not bounded_semantic_text(fields["id"],256) or ("ordinal" in fields and not exact_integer(fields["ordinal"],0,4095)):
+        fail("invalid ancestor identity")
+    if not exact_integer(fields.get("offset",0),0,4096) or not exact_integer(fields.get("limit",32),1,32):
+        fail("ancestor offset/limit out of range")
+
+
+def valid_ancestor_identity(row):
+    return isinstance(row,dict) and row.keys()=={"id","ordinal"} and bounded_semantic_text(row["id"],256) and exact_integer(row["ordinal"],0,4095)
+
+
+def ancestor_identity(row):
+    return {"id":row["id"],"ordinal":row["ordinal"]}
+
+
+def valid_ancestor_row(row):
+    if not isinstance(row,dict) or row.keys()!={"id","ordinal","role","states","parent"} or not valid_ancestor_identity(ancestor_identity(row)):
+        return False
+    if not isinstance(row["role"],str) or row["role"] not in BATCH_ROLES:
+        return False
+    valid_states={"enabled","disabled","readonly","selected","expanded","collapsed","checked","unchecked","focused","busy","sensitive"}
+    states=row["states"]
+    if not isinstance(states,list) or len(states)>8 or not all(isinstance(x,str) and x in valid_states for x in states) or len(set(states))!=len(states):
+        return False
+    if any(a in states and b in states for a,b in (("enabled","disabled"),("expanded","collapsed"),("checked","unchecked"))):
+        return False
+    return row["parent"] is None or valid_ancestor_identity(row["parent"])
+
+
+def verify_ancestor_response(active, fields, result):
+    # Independently enforce compact semantic-only shape and page linkage;
+    # no value, label, coordinate/action metadata or arbitrary app context.
+    common={"ok","code","instance","frame","fingerprint"}
+    if not isinstance(result,dict):
+        fail("invalid ancestor response")
+    if result.get("ok") is False and result.keys()=={"ok","code"} and result.get("code") in ("invalid-request","unauthorized"):
+        return result
+    if result.get("instance")!=active["instance"] or not exact_integer(result.get("frame"),0,9007199254740990) or not isinstance(result.get("fingerprint"),str) or (result["frame"]==0 and result["fingerprint"]!="") or (result["frame"]>0 and not SHA.fullmatch(result["fingerprint"])):
+        fail("invalid ancestor response identity")
+    if result.get("ok") is False and result.get("code")!="ambiguous-target":
+        if result.keys()!=common or result.get("code") not in ("invalid-request","frame-unavailable","stale-frame","unknown-target","offset-out-of-range","ancestor-response-limit","invalid-tree"):
+            fail("invalid ancestor refusal")
+        if result["code"] in ("unknown-target","offset-out-of-range","ancestor-response-limit","invalid-tree") and (result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"]):
+            fail("ancestor refusal stamp mismatch")
+        return result
+    if result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"]:
+        fail("ancestor frame receipt mismatch")
+    limit=fields.get("limit",32)
+    if result.get("ok") is False:
+        if result.keys()!=common|{"candidates","candidateTotal","truncated"} or result.get("code")!="ambiguous-target" or "ordinal" in fields:
+            fail("invalid ancestor ambiguity")
+        candidates=result.get("candidates");total=result.get("candidateTotal")
+        if not isinstance(candidates,list) or not exact_integer(total,2,4096) or not 1<=len(candidates)<=min(limit,total) or not all(valid_ancestor_identity(c) and c["id"]==fields["id"] for c in candidates) or any(a["ordinal"]>=b["ordinal"] for a,b in zip(candidates,candidates[1:])) or result.get("truncated") is not (len(candidates)<total):
+            fail("invalid ancestor candidates")
+    elif result.get("ok") is True:
+        allowed=common|{"target","ancestors","total","offset","nextOffset","truncated","budgetLimited","rowLimit","byteLimit"}
+        if result.keys()!=allowed or result.get("code")!="ok" or not exact_integer(result.get("rowLimit"),32,32) or not exact_integer(result.get("byteLimit"),65536,65536):
+            fail("invalid ancestor page shape")
+        target=result.get("target");page=result.get("ancestors");total=result.get("total");offset=result.get("offset")
+        if not valid_ancestor_row(target) or target["id"]!=fields["id"] or ("ordinal" in fields and target["ordinal"]!=fields["ordinal"]) or not isinstance(page,list) or not exact_integer(total,0,4095) or not exact_integer(offset,fields.get("offset",0),fields.get("offset",0)) or offset>total or len(page)>min(limit,total-offset) or not all(valid_ancestor_row(c) for c in page):
+            fail("invalid ancestor page bounds")
+        more=offset+len(page)<total
+        if result.get("truncated") is not more or not exact_integer(result.get("nextOffset"),offset+len(page) if more else -1,offset+len(page) if more else -1) or type(result.get("budgetLimited")) is not bool or (result["budgetLimited"] and not more) or (more and not page) or (len(page)<min(limit,total-offset) and not result["budgetLimited"]):
+            fail("invalid ancestor continuation")
+        identities=[(c["id"],c["ordinal"]) for c in [target,*page]]
+        if len(set(identities))!=len(identities) or (total==0)!=(target["parent"] is None) or (offset==0 and page and target["parent"]!=ancestor_identity(page[0])) or any(a["parent"]!=ancestor_identity(b) for a,b in zip(page,page[1:])):
+            fail("invalid ancestor chain")
+        if page:
+            last=page[-1]["parent"]
+            if (last is not None)!=more or (last is not None and (last["id"],last["ordinal"]) in identities):
+                fail("invalid ancestor terminal link")
+    else:
+        fail("invalid ancestor response status")
+    if len((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8"))>65536:
+        fail("ancestor response limit")
+    return result
+
+
+def ancestor_request(active, fields):
+    validate_ancestor_fields(fields)
+    if fields["generation"]!=active["receipt"]["generation"]:
+        fail("stale generation")
+    query={k:v for k,v in fields.items() if k!="generation"}
+    answer=verify_ancestor_response(active,query,app_request(active,"ancestors",query))
+    return {**answer,"generation":active["receipt"]["generation"]}
 
 
 def parse_batch_selectors(text):
@@ -978,6 +1069,8 @@ def supervise(args):
                             fail("stale generation")
                         answer=verify_batch_response(active,req,app_request(active,op,req))
                         result={**answer,"generation":active["receipt"]["generation"]}
+                    elif op=="ancestors":
+                        result=ancestor_request(active,req)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -1063,6 +1156,9 @@ def command(args):
         fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"selectors":parse_batch_selectors(args.selectors)}
         validate_batch_fields(fields)
         payload.update(fields)
+    if args.command=="ancestors":
+        fields={key:getattr(args,key) for key in ("id","ordinal","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
+        validate_ancestor_fields(fields);payload.update(fields)
     if args.command in ("query","children"):
         fields={key:getattr(args,key) for key in ("id","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         if args.command=="children" and args.ordinal is not None:
@@ -1082,7 +1178,7 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command=="query-batch" else 2_200_000),secret)
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors") else 2_200_000),secret)
 
 
 def main():
@@ -1093,22 +1189,23 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","query-batch"):
-            required=name in ("action","capture","query-batch")
+        if name in ("action","capture","query","children","ancestors","query-batch"):
+            required=name in ("action","capture","ancestors","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
         if name=="query-batch":
             control.add_argument("--selectors",required=True,help="bounded JSON array of exact read-only selectors")
-        if name in ("action","query","children"):
-            control.add_argument("--id",required=name=="action")
-        if name in ("action","children"):
+        if name in ("action","query","children","ancestors"):
+            control.add_argument("--id",required=name in ("action","ancestors"))
+        if name in ("action","children","ancestors"):
             control.add_argument("--ordinal",type=int)
         if name in ("query","children"):
             control.add_argument("--role")
+        if name in ("query","children","ancestors"):
             control.add_argument("--offset",type=int,default=0)
             control.add_argument("--limit",type=int,default=32)
         if name=="capture":
