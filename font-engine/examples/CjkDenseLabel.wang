@@ -31,6 +31,27 @@ fn Draw(layout:LabelLayout.LabelLayout)->bytes{
     }
     Assert(ink);const rendered=DrawList.RenderCpuV1(draw.Packet().Data,640,96,1048576);Assert(rendered.Ok);return rendered.Data;
 }
+// Independent bounded reference for the editor-like viewport crop. The
+// old AlphaMask row-run bridge has a command budget and cannot represent
+// this dense near-limit label. Composite the already direct-verified masks
+// in screen order instead; this is a TEST oracle, not a product renderer.
+fn RefBlend(source:int32,dest:int32,alpha:int32)->int32{return (source*alpha+dest*(255-alpha)+127)/255;}
+fn DrawClipped(layout:LabelLayout.LabelLayout)->bytes{
+    const pixels=Bytes.New(640*96*4);var ink=false;
+    for i in 0..640*96{const at=i*4;pixels[at]=32;pixels[at+1]=33;pixels[at+2]=38;pixels[at+3]=255;}
+    for i in 0..layout.Glyphs.Len(){const g=layout.Glyphs[i];if(g.MaskIndex<0){continue;}
+        const m=layout.Masks[g.MaskIndex];Assert(m.Width>0&&m.Height>0);
+        const x0=Math.Imax(0,g.ScreenX);const y0=Math.Imax(0,g.ScreenY);
+        const x1=Math.Imin(640,g.ScreenX+m.Width as int64);const y1=Math.Imin(96,g.ScreenY+m.Height as int64);
+        if(x1<=x0||y1<=y0){continue;}
+        for y in y0..y1{for x in x0..x1{
+            const source=(((y-g.ScreenY)*m.Width as int64)+(x-g.ScreenX)) as int32;
+            const at=((y*640+x)*4) as int32;const alpha=m.Alpha[source] as int32;
+            if(alpha>0){ink=true;pixels[at]=RefBlend(242,pixels[at] as int32,alpha);pixels[at+1]=RefBlend(244,pixels[at+1] as int32,alpha);pixels[at+2]=RefBlend(247,pixels[at+2] as int32,alpha);}
+        }}
+    }
+    Assert(ink);return pixels;
+}
 fn AtlasDraw(layout:LabelLayout.LabelLayout,owner:int64)->bytes{
     const prepared=LabelAtlas.Prepare(layout,0xf2f4f7,255);Assert(prepared.Ok);
     var cpu=DrawList.CreateCpuTextureSurface(640,96,1048576,owner);Assert(cpu.Ok);
@@ -123,6 +144,26 @@ fn main(){
         Io.Println("zoom="+ToString(zoom[i])+" ppem_quarter="+ToString(a.PpemQuarter)+" rgba="+Crypto.Sha256Hex(Crypto.HexEncode(raster)));
     }
     Assert(!LabelLayout.PrepareScaledLabel(sans,serif,mixed,"zh-cn","en",768,100,800,784,4608,2097152).Ok);
+    // Actual requested editor row at the current physical-64px boundary.
+    // 12 logical px * DPI200% * zoom260%=62.4px, raster at 62.5px.
+    const editorRow="骨骼 · 变换 · 齿轮  AV  Il1  é  00:12.5";
+    const row=LabelLayout.PrepareScaledLabel(sans,serif,editorRow,"zh-cn","en",768,200,260,784,4608,2097152);
+    Assert(row.Ok);AssertEq(row.PpemQuarter,250);CompareDirect(row,directSans,directSerif,editorRow,784,4608);
+    const rowCrop=DrawClipped(row);Equal(rowCrop,AtlasDraw(row,980));
+    const again=LabelLayout.PrepareScaledLabel(sans,serif,editorRow,"zh-cn","en",768,200,260,784,4608,2097152);Compare(row,again);Equal(rowCrop,DrawClipped(again));
+    const beforeSans=sans.Stats();const beforeSerif=serif.Stats();
+    // Physical64.8px and96px are unsupported. No cache miss/hit/eviction
+    // or shape effects, refused before raster rather than stretching 62.5px.
+    Assert(!LabelLayout.PrepareScaledLabel(sans,serif,editorRow,"zh-cn","en",768,200,270,784,4608,2097152).Ok);
+    Assert(!LabelLayout.PrepareScaledLabel(sans,serif,editorRow,"zh-cn","en",768,200,400,784,4608,2097152).Ok);
+    const afterSans=sans.Stats();const afterSerif=serif.Stats();
+    AssertEq(afterSans.MaskHits,beforeSans.MaskHits);AssertEq(afterSans.MaskMisses,beforeSans.MaskMisses);AssertEq(afterSans.MaskEvictions,beforeSans.MaskEvictions);
+    AssertEq(afterSans.ShapeHits,beforeSans.ShapeHits);AssertEq(afterSans.ShapeMisses,beforeSans.ShapeMisses);AssertEq(afterSans.ShapeEvictions,beforeSans.ShapeEvictions);
+    AssertEq(afterSans.MaskAlphaBytes,beforeSans.MaskAlphaBytes);AssertEq(afterSans.MaskEntries,beforeSans.MaskEntries);AssertEq(afterSans.ShapeGlyphs,beforeSans.ShapeGlyphs);
+    AssertEq(afterSerif.MaskHits,beforeSerif.MaskHits);AssertEq(afterSerif.MaskMisses,beforeSerif.MaskMisses);AssertEq(afterSerif.MaskEvictions,beforeSerif.MaskEvictions);
+    AssertEq(afterSerif.ShapeHits,beforeSerif.ShapeHits);AssertEq(afterSerif.ShapeMisses,beforeSerif.ShapeMisses);AssertEq(afterSerif.ShapeEvictions,beforeSerif.ShapeEvictions);
+    AssertEq(afterSerif.MaskAlphaBytes,beforeSerif.MaskAlphaBytes);AssertEq(afterSerif.MaskEntries,beforeSerif.MaskEntries);AssertEq(afterSerif.ShapeGlyphs,beforeSerif.ShapeGlyphs);
+    Io.Println("editor_row_ppem_quarter=250 crop_rgba="+Crypto.Sha256Hex(Crypto.HexEncode(rowCrop))+" above64_refused_before_cache=true");
     Assert(Result.UnwrapOr(FontEngine.Close(directSans),false)&&Result.UnwrapOr(FontEngine.Close(directSerif),false));
     const stats=sans.Stats();Io.Println("mask_hits="+ToString(stats.MaskHits)+" mask_misses="+ToString(stats.MaskMisses)+" alpha_bytes="+ToString(stats.MaskAlphaBytes)+" run_hits="+ToString(stats.ShapeHits));
     Assert(Result.UnwrapOr(FontEngine.CloseCache(sans),false)&&Result.UnwrapOr(FontEngine.CloseCache(serif),false));

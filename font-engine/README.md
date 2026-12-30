@@ -312,3 +312,18 @@ owned copy survives mutation of original input. Native `Sys.FontFaceOutline`
 is not in released 1.0.11. This pure decoder is compatible with the proposed
 format but does not claim actual provider availability, vector/region
 rendering, larger raster or final editor quality.
+
+## Mixed editor row at the released raster boundary
+
+Actual official Wang 1.0.11 Apple ARM64 CWANG=0: strict ownership 0,
+native fixture passes the prior 16 dense samples and six zoom ratios,
+plus a clipped 640x96 mixed Chinese/English inspector row. Logical 12px,
+DPI 200%, zoom 260% gives requested 62.4px and exact quantized 62.5px
+(quarter-ppem 250). Direct uncached glyph reference and atlas CPU crop
+are byte-identical, RGBA SHA256
+`6495f43958fd2acbe6f9b0eeb14443f73014c2367180f935c0e328265de34654`.
+The independent reference iterates visible alpha pixels directly with integer
+code-value blending, not draw commands. Zoom 270% (64.8px, would quantize
+to 64.75px) and 400% (96px) refuse before cache counters/bytes change.
+The size/zoom boundary test passes source VM 3/3; no stretch, raised
+command budget, physical editor/framebuffer, GPU or >64px support claim.

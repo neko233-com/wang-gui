@@ -16,6 +16,9 @@ fn DestinationZoomQuarterAndMetrics(){
     const zoom:[int32]=[100,125,150,200,400,800];const expected:[int32]=[32,40,48,64,128,256];
     for i in 0..zoom.Len(){AssertEq(FontEngine.DestinationPpemQuarter(512,100,zoom[i]),expected[i]);}
     AssertEq(FontEngine.DestinationPpemQuarter(768,100,800),0);
+    AssertEq(FontEngine.DestinationPpemQuarter(768,200,260),250);
+    AssertEq(FontEngine.DestinationPpemQuarter(768,200,270),0);
+    AssertEq(FontEngine.DestinationPpemQuarter(768,200,400),0);
     AssertEq(FontEngine.DestinationPpemQuarter(768,200,400),0);
     AssertEq(FontEngine.DestinationPpemQuarter(641,125,100),50);
     AssertEq(FontEngine.DestinationPpemQuarter(648,100,100),41); // exact half quarter, rounds up
