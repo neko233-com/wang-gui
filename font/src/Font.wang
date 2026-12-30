@@ -1,10 +1,10 @@
 // Held bounded pinned OFL TrueType reader, own sfnt/cmap and hmtx metrics.
-import fs;
-import binary;
-import utf8;
-import "Glyph.wang" as glyph;
-import "NotoPin.wang" as pin;
-import "Kerning.wang" as kern;
+import FileSystem;
+import Binary;
+import Utf8;
+import "Glyph.wang" as Glyph;
+import "NotoPin.wang" as NotoPin;
+import "Kerning.wang" as Kerning;
 @Version("1")
 const FontSize:int64=10559284;
 const ChunkSize:int64=262144;
@@ -31,9 +31,9 @@ fn BadLayout(code:string)->Layout{return new Layout{Ok:false,Code:code,Glyphs:[]
 pub class Measure { Ok:bool;Code:string;Scalars:int32;AdvanceUnits:int64;Units:int64; }
 fn BadMetrics(code:string)->Metrics{return new Metrics{Ok:false,Code:code,Glyph:0,Advance:0,LeftBearing:0,Units:0,Ascender:0,Descender:0,LineGap:0};}
 fn BadMeasure(code:string)->Measure{return new Measure{Ok:false,Code:code,Scalars:0,AdvanceUnits:0,Units:0};}
-fn U16(b:bytes,at:int32)->int64{return binary.read_be(b,at,2);}
-fn U32(b:bytes,at:int32)->int64{return binary.read_be(b,at,4);}
-fn I16(b:bytes,at:int32)->int64{return binary.read_signed_be(b,at,2);}
+fn U16(b:bytes,at:int32)->int64{return Binary.read_be(b,at,2);}
+fn U32(b:bytes,at:int32)->int64{return Binary.read_be(b,at,4);}
+fn I16(b:bytes,at:int32)->int64{return Binary.read_signed_be(b,at,2);}
 fn ValidScalar(cp:int32)->bool{return cp>=0&&cp<=1114111&&(cp<55296||cp>57343);}
 fn LayoutScalar(cp:int32)->bool{return (cp>=32&&cp<=126)||(cp>=0x3000&&cp<=0x303f)||(cp>=0x4e00&&cp<=0x9fff);}
 fn TableTag(s:string)->bool{
@@ -72,12 +72,12 @@ pub class Face{
     Units:int64;Ascender:int64;Descender:int64;LineGap:int64;Glyphs:int32;HMetrics:int32;LongLoca:bool;
     pub fn FontSha256()->string{if(!self.Ok){return "";}return WholeSha;}
     pub fn Close()->bool{
-        if(self.Handle<=0){return false;}const old=self.Handle;self.Handle=0;self.Ok=false;self.ChunkIndex=-1;self.ChunkData=Bytes.New(0);self.Cmap=Bytes.New(0);return Result.IsOk(fs.close_byte_reader(old));
+        if(self.Handle<=0){return false;}const old=self.Handle;self.Handle=0;self.Ok=false;self.ChunkIndex=-1;self.ChunkData=Bytes.New(0);self.Cmap=Bytes.New(0);return Result.IsOk(FileSystem.close_byte_reader(old));
     }
     fn Fail(code:string)->bool{self.Code=code.AsBytes().AsString();self.Ok=false;return false;}
     fn Chunk(index:int32)->bool{
         if(!self.Ok||index<0||index>=self.Hashes.Len()){return false;}if(self.ChunkIndex==index){return true;}
-        const offset=(index as int64)*ChunkSize;const count=Math.Imin(ChunkSize,FontSize-offset);const read=fs.read_byte_reader_range(self.Handle,offset,count);
+        const offset=(index as int64)*ChunkSize;const count=Math.Imin(ChunkSize,FontSize-offset);const read=FileSystem.read_byte_reader_range(self.Handle,offset,count);
         if(!Result.IsOk(read)){return self.Fail("font_read_failed");}const raw=Result.UnwrapOr(read,Bytes.New(0));if(raw.Len() as int64!=count||Crypto.Sha256Hex(Crypto.HexEncode(raw))!=self.Hashes[index]){return self.Fail("font_chunk_pin_mismatch");}
         self.ChunkData=raw.Slice(0,raw.Len());self.ChunkIndex=index;return true;
     }
@@ -86,7 +86,7 @@ pub class Face{
         const output=Bytes.New(length);var done:int32=0;
         while(done<length){const absolute=offset+done;const index=(absolute/ChunkSize) as int32;const pos=(absolute%ChunkSize) as int32;
             if(!self.Chunk(index)){return Bytes.New(0);}const n=Math.Imin(length-done,self.ChunkData.Len()-pos) as int32;if(n<=0){self.Fail("font_short_window");return Bytes.New(0);}
-            binary.copy(output,done,self.ChunkData,pos,n);done+=n;
+            Binary.copy(output,done,self.ChunkData,pos,n);done+=n;
         }return output;
     }
     fn TableIndex(tag:string)->int32{for i in 0..self.Tables.Len(){if(self.Tables[i].Tag==tag){return i;}}return -1;}
@@ -98,7 +98,7 @@ pub class Face{
         // Verify every known block independently with one bounded held buffer;
         // future reads re-check evicted block pins before exposure.
         for i in 0..self.Hashes.Len(){if(!self.Chunk(i)){return false;}}
-        const size=fs.byte_reader_size(self.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){return self.Fail("font_size_mismatch");}
+        const size=FileSystem.byte_reader_size(self.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){return self.Fail("font_size_mismatch");}
         const header=self.ReadWindow(0,12);if(header.Len()!=12||U32(header,0)!=65536){return self.Fail("unsupported_sfnt");}
         const n=U16(header,4) as int32;if(n<1||n>64){return self.Fail("table_count_limit");}
         const directory=self.ReadWindow(12,n*16);if(directory.Len()!=n*16){return self.Fail("table_directory_read");}
@@ -136,8 +136,8 @@ pub class Face{
         return new Metrics{Ok:true,Code:"",Glyph:g,Advance:advance,LeftBearing:left,Units:self.Units,Ascender:self.Ascender,Descender:self.Descender,LineGap:self.LineGap};
     }
     pub fn MeasureScalars(text:string)->Measure{
-        if(!self.Ok){return BadMeasure("closed_font");}const raw=text.AsBytes();if(raw.Len()>1024||utf8.first_error(raw)>=0){return BadMeasure("invalid_text");}
-        var at:int32=0;var count:int32=0;var sum:int64=0;while(at<raw.Len()){const scalar=utf8.read(raw,at);if(!LayoutScalar(scalar.point)||scalar.size<=0||count>=256){return BadMeasure("unsupported_scalar_layout");}
+        if(!self.Ok){return BadMeasure("closed_font");}const raw=text.AsBytes();if(raw.Len()>1024||Utf8.first_error(raw)>=0){return BadMeasure("invalid_text");}
+        var at:int32=0;var count:int32=0;var sum:int64=0;while(at<raw.Len()){const scalar=Utf8.read(raw,at);if(!LayoutScalar(scalar.point)||scalar.size<=0||count>=256){return BadMeasure("unsupported_scalar_layout");}
             const m=self.Metrics(scalar.point);if(!m.Ok){return BadMeasure(m.Code);}sum+=m.Advance;count+=1;at+=scalar.size;}
         return new Measure{Ok:true,Code:"",Scalars:count,AdvanceUnits:sum,Units:self.Units};
     }
@@ -145,53 +145,53 @@ pub class Face{
     // No shaping, bidi, word-boundary algorithm, hinting or fallback fonts.
     pub fn LayoutScalars(text:string,maxWidthUnits:int64,kerning:bool)->Layout{
         if(!self.Ok||maxWidthUnits<1||maxWidthUnits>1000000){return BadLayout("invalid_layout_width_or_face");}
-        const raw=text.AsBytes();if(raw.Len()>1024||utf8.first_error(raw)>=0){return BadLayout("invalid_text");}
+        const raw=text.AsBytes();if(raw.Len()>1024||Utf8.first_error(raw)>=0){return BadLayout("invalid_text");}
         var table=Bytes.New(0);if(kerning){table=self.ReadTable("GPOS",0,41080);if(table.Len()!=41080){return BadLayout("unsupported_kerning");}}
         var at:int32=0;var count:int32=0;var line:int32=0;var x:int64=0;var previous:int32=0;
         var rows:[LayoutGlyph]=[];var widths:[int64]=[];
         while(at<raw.Len()){
-            const scalar=utf8.read(raw,at);if(scalar.size<=0||count>=256){return BadLayout("scalar_limit");}at+=scalar.size;count+=1;
+            const scalar=Utf8.read(raw,at);if(scalar.size<=0||count>=256){return BadLayout("scalar_limit");}at+=scalar.size;count+=1;
             if(scalar.point==10){widths.Push(x);line+=1;x=0;previous=0;continue;}
             if(!LayoutScalar(scalar.point)){return BadLayout("unsupported_scalar_layout");}const m=self.Metrics(scalar.point);if(!m.Ok){return BadLayout(m.Code);}
-            var adjustment:int64=0;if(kerning&&previous!=0){const pair=kern.PinnedHorizontalPair(table,previous,m.Glyph);if(!pair.Ok){return BadLayout("invalid_kerning_table");}adjustment=pair.Adjustment;}
+            var adjustment:int64=0;if(kerning&&previous!=0){const pair=Kerning.PinnedHorizontalPair(table,previous,m.Glyph);if(!pair.Ok){return BadLayout("invalid_kerning_table");}adjustment=pair.Adjustment;}
             if(m.Advance>maxWidthUnits){return BadLayout("glyph_exceeds_line_width");}
             if(previous!=0&&x+adjustment+m.Advance>maxWidthUnits){widths.Push(x);line+=1;x=0;previous=0;adjustment=0;}
             if(x+adjustment<0||x+adjustment+m.Advance<0){return BadLayout("invalid_kerning_advance");}
             x+=adjustment;rows.Push(new LayoutGlyph{Scalar:scalar.point,Glyph:m.Glyph,Line:line,XUnits:x,AdvanceUnits:m.Advance});x+=m.Advance;previous=m.Glyph;
         }widths.Push(x);return new Layout{Ok:true,Code:"",Glyphs:rows,LineWidths:widths,Units:self.Units,LineAdvanceUnits:self.Ascender-self.Descender+self.LineGap,Kerning:kerning};
     }
-    pub fn Outline(cp:int32)->glyph.Outline{
-        const g=self.GlyphIndex(cp);if(g<=0){return new glyph.Outline{Ok:false,Code:"missing_glyph",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
-        var step:int32=2;if(self.LongLoca){step=4;}const range=self.ReadTable("loca",g*step,step*2);if(range.Len()!=step*2){return new glyph.Outline{Ok:false,Code:"loca_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+    pub fn Outline(cp:int32)->Glyph.Outline{
+        const g=self.GlyphIndex(cp);if(g<=0){return new Glyph.Outline{Ok:false,Code:"missing_glyph",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+        var step:int32=2;if(self.LongLoca){step=4;}const range=self.ReadTable("loca",g*step,step*2);if(range.Len()!=step*2){return new Glyph.Outline{Ok:false,Code:"loca_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
         var start=U16(range,0)*2;var end=U16(range,2)*2;if(self.LongLoca){start=U32(range,0);end=U32(range,4);}
-        if(start>end||end>self.TableLength("glyf")||end-start>262144){return new glyph.Outline{Ok:false,Code:"invalid_glyph_window",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
-        const raw=self.ReadTable("glyf",start,(end-start) as int32);if(raw.Len()!=end-start){return new glyph.Outline{Ok:false,Code:"glyph_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}return glyph.ParseSimple(raw);
+        if(start>end||end>self.TableLength("glyf")||end-start>262144){return new Glyph.Outline{Ok:false,Code:"invalid_glyph_window",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}
+        const raw=self.ReadTable("glyf",start,(end-start) as int32);if(raw.Len()!=end-start){return new Glyph.Outline{Ok:false,Code:"glyph_read",MinX:0,MinY:0,MaxX:0,MaxY:0,Points:[],Ends:[]};}return Glyph.ParseSimple(raw);
     }
-    pub fn RasterScalar(cp:int32,ppem:int64)->glyph.Mask{return glyph.Raster(self.Outline(cp),self.Units,ppem);}
-    pub fn RasterScalarPhase(cp:int32,ppem:int64,phaseX:int32,phaseY:int32)->glyph.Mask{return glyph.RasterPhase(self.Outline(cp),self.Units,ppem,phaseX,phaseY);}
-    pub fn RasterScalarDevice(cp:int32,ppemQuarter:int64,phaseX:int32,phaseY:int32)->glyph.Mask{return glyph.RasterDeviceQuarter(self.Outline(cp),self.Units,ppemQuarter,phaseX,phaseY);}
+    pub fn RasterScalar(cp:int32,ppem:int64)->Glyph.Mask{return Glyph.Raster(self.Outline(cp),self.Units,ppem);}
+    pub fn RasterScalarPhase(cp:int32,ppem:int64,phaseX:int32,phaseY:int32)->Glyph.Mask{return Glyph.RasterPhase(self.Outline(cp),self.Units,ppem,phaseX,phaseY);}
+    pub fn RasterScalarDevice(cp:int32,ppemQuarter:int64,phaseX:int32,phaseY:int32)->Glyph.Mask{return Glyph.RasterDeviceQuarter(self.Outline(cp),self.Units,ppemQuarter,phaseX,phaseY);}
 }
-fn BlankFace()->Face{return new Face{Ok:false,Code:"font_open_failed",Handle:0,ChunkIndex:-1,ChunkData:Bytes.New(0),Hashes:pin.Hashes(),Tables:List.New(),Cmap:Bytes.New(0),Cmap4:-1,Cmap12:-1,Units:0,Ascender:0,Descender:0,LineGap:0,Glyphs:0,HMetrics:0,LongLoca:false};}
+fn BlankFace()->Face{return new Face{Ok:false,Code:"font_open_failed",Handle:0,ChunkIndex:-1,ChunkData:Bytes.New(0),Hashes:NotoPin.Hashes(),Tables:List.New(),Cmap:Bytes.New(0),Cmap4:-1,Cmap12:-1,Units:0,Ascender:0,Descender:0,LineGap:0,Glyphs:0,HMetrics:0,LongLoca:false};}
 pub fn OpenNotoSansSC(path:string)->Face{
     var face=BlankFace();
-    const opened=fs.open_byte_reader(path);if(!Result.IsOk(opened)){return face;}face.Handle=Result.UnwrapOr(opened,0 as int64);
-    const size=fs.byte_reader_size(face.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){face.Code="font_size_mismatch";face.Close();return face;}
+    const opened=FileSystem.open_byte_reader(path);if(!Result.IsOk(opened)){return face;}face.Handle=Result.UnwrapOr(opened,0 as int64);
+    const size=FileSystem.byte_reader_size(face.Handle);if(!Result.IsOk(size)||Result.UnwrapOr(size,0 as int64)!=FontSize){face.Code="font_size_mismatch";face.Close();return face;}
     face.Ok=true;face.Code="";if(!face.Init()){face.Close();}return face;
 }
 
 // The cache owns its exact pinned Face; no caller can inject a face, key or
 // mutate resident bytes. Deterministic single-owner FIFO eviction.
-class CachedGlyph { Glyph:int32;PpemQuarter:int64;PhaseX:int32;PhaseY:int32;Mask:glyph.Mask; }
+class CachedGlyph { Glyph:int32;PpemQuarter:int64;PhaseX:int32;PhaseY:int32;Mask:Glyph.Mask; }
 pub class GlyphCacheStats { Entries:int32;AlphaBytes:int64;PeakAlphaBytes:int64;Hits:int64;Misses:int64;Evictions:int64; }
-fn CacheError(code:string)->glyph.Mask{return new glyph.Mask{Ok:false,Code:code,Width:0,Height:0,OffsetX:0,OffsetY:0,Alpha:Bytes.New(0)};}
-fn CopyMask(m:glyph.Mask)->glyph.Mask{return new glyph.Mask{Ok:m.Ok,Code:m.Code,Width:m.Width,Height:m.Height,OffsetX:m.OffsetX,OffsetY:m.OffsetY,Alpha:m.Alpha.Slice(0,m.Alpha.Len())};}
+fn CacheError(code:string)->Glyph.Mask{return new Glyph.Mask{Ok:false,Code:code,Width:0,Height:0,OffsetX:0,OffsetY:0,Alpha:Bytes.New(0)};}
+fn CopyMask(m:Glyph.Mask)->Glyph.Mask{return new Glyph.Mask{Ok:m.Ok,Code:m.Code,Width:m.Width,Height:m.Height,OffsetX:m.OffsetX,OffsetY:m.OffsetY,Alpha:m.Alpha.Slice(0,m.Alpha.Len())};}
 pub class GlyphCache{
     private readonly Face:Face;private readonly EntryCap:int32;private readonly ByteCap:int64;
     private Entries:[CachedGlyph];private Used:int64;private Peak:int64;private Hits:int64;private Misses:int64;private Evictions:int64;private Closed:bool;
     pub fn Ready()->bool{return !self.Closed&&self.Face.Ok&&self.EntryCap>0;}
     pub fn Status()->GlyphCacheStats{return new GlyphCacheStats{Entries:self.Entries.Len(),AlphaBytes:self.Used,PeakAlphaBytes:self.Peak,Hits:self.Hits,Misses:self.Misses,Evictions:self.Evictions};}
     pub fn Layout(text:string,maxWidthUnits:int64,kerning:bool)->Layout{if(!self.Ready()){return BadLayout("cache_closed_or_invalid");}return self.Face.LayoutScalars(text,maxWidthUnits,kerning);}
-    pub fn Get(cp:int32,ppemQuarter:int64,phaseX:int32,phaseY:int32)->glyph.Mask{
+    pub fn Get(cp:int32,ppemQuarter:int64,phaseX:int32,phaseY:int32)->Glyph.Mask{
         if(!self.Ready()){return CacheError("cache_closed_or_invalid");}if(ppemQuarter<32||ppemQuarter>256||phaseX<0||phaseX>3||phaseY<0||phaseY>3){return CacheError("invalid_device_raster_key");}
         const id=self.Face.GlyphIndex(cp);if(id<=0){return CacheError("missing_glyph");}
         for i in 0..self.Entries.Len(){const e=self.Entries[i];if(e.Glyph==id&&e.PpemQuarter==ppemQuarter&&e.PhaseX==phaseX&&e.PhaseY==phaseY){

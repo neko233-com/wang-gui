@@ -1,12 +1,12 @@
-import "../src/FontEngine.wang" as font;
+import "../src/FontEngine.wang" as FontEngine;
 @Version("1")
 @Test
 fn DeviceQuarterAndSignedPlacement(){
-    AssertEq(font.PhysicalPpemQuarter(10,100),40);AssertEq(font.PhysicalPpemQuarter(10,125),50);AssertEq(font.PhysicalPpemQuarter(12,150),72);AssertEq(font.PhysicalPpemQuarter(14,200),112);AssertEq(font.PhysicalPpemQuarter(10,101),0);AssertEq(font.PhysicalPpemQuarter(64,200),0);
-    const a=font.PositionFromQ6(-12);Assert(a.Ok);AssertEq(a.Pixel,-1);AssertEq(a.Phase,3);const b=font.PositionFromQ6(24);Assert(b.Ok);AssertEq(b.Pixel,0);AssertEq(b.Phase,2);Assert(!font.PositionFromQ6(268435457).Ok);Assert(font.ScriptTag("Hani")>0);AssertEq(font.ScriptTag("H4ni"),0);
+    AssertEq(FontEngine.PhysicalPpemQuarter(10,100),40);AssertEq(FontEngine.PhysicalPpemQuarter(10,125),50);AssertEq(FontEngine.PhysicalPpemQuarter(12,150),72);AssertEq(FontEngine.PhysicalPpemQuarter(14,200),112);AssertEq(FontEngine.PhysicalPpemQuarter(10,101),0);AssertEq(FontEngine.PhysicalPpemQuarter(64,200),0);
+    const a=FontEngine.PositionFromQ6(-12);Assert(a.Ok);AssertEq(a.Pixel,-1);AssertEq(a.Phase,3);const b=FontEngine.PositionFromQ6(24);Assert(b.Ok);AssertEq(b.Pixel,0);AssertEq(b.Phase,2);Assert(!FontEngine.PositionFromQ6(268435457).Ok);Assert(FontEngine.ScriptTag("Hani")>0);AssertEq(FontEngine.ScriptTag("H4ni"),0);
 }
 @Test
 fn InvalidCacheAndDigestFailBeforeFileAccess(){
-    var c=font.OpenCachedFont("no-evidence-missing-file","bad",0,513,4096);Assert(!c.Ready());AssertEq(c.Code(),"InvalidFontCacheCapacity");Assert(!c.Raster(1,40,0,0,0).Ok);Assert(!Result.IsOk(font.CloseCache(c)));
-    var face=font.OpenFont("no-evidence-missing-file","bad",0);Assert(!face.Ready());AssertEq(face.Code(),"InvalidFontArgument");Assert(!face.Info().Ok);Assert(!Result.IsOk(font.Close(face)));
+    var c=FontEngine.OpenCachedFont("no-evidence-missing-file","bad",0,513,4096);Assert(!c.Ready());AssertEq(c.Code(),"InvalidFontCacheCapacity");Assert(!c.Raster(1,40,0,0,0).Ok);Assert(!Result.IsOk(FontEngine.CloseCache(c)));
+    var face=FontEngine.OpenFont("no-evidence-missing-file","bad",0);Assert(!face.Ready());AssertEq(face.Code(),"InvalidFontArgument");Assert(!face.Info().Ok);Assert(!Result.IsOk(FontEngine.Close(face)));
 }

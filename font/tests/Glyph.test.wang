@@ -1,38 +1,38 @@
-import "../src/Glyph.wang" as glyph;
-import binary;
+import "../src/Glyph.wang" as Glyph;
+import Binary;
 @Version("1")
 fn SquareBytes()->bytes{
-    const data=Bytes.New(36);binary.write_signed_be(data,0,2,1);binary.write_signed_be(data,6,2,1000);binary.write_signed_be(data,8,2,1000);
-    binary.write_be(data,10,2,3);for i in 0..4{data[14+i]=1;}binary.write_signed_be(data,20,2,1000);binary.write_signed_be(data,24,2,-1000);binary.write_signed_be(data,30,2,1000);return data;
+    const data=Bytes.New(36);Binary.write_signed_be(data,0,2,1);Binary.write_signed_be(data,6,2,1000);Binary.write_signed_be(data,8,2,1000);
+    Binary.write_be(data,10,2,3);for i in 0..4{data[14+i]=1;}Binary.write_signed_be(data,20,2,1000);Binary.write_signed_be(data,24,2,-1000);Binary.write_signed_be(data,30,2,1000);return data;
 }
-fn P(x:int64,y:int64,on:bool)->glyph.Point{return new glyph.Point{X:x,Y:y,On:on};}
+fn P(x:int64,y:int64,on:bool)->Glyph.Point{return new Glyph.Point{X:x,Y:y,On:on};}
 @Test
 fn ExactSimpleGlyfSquareAndMalformedData(){
-    const bytes=SquareBytes();const outline=glyph.ParseSimple(bytes);Assert(outline.Ok);AssertEq(outline.Points.Len(),4);AssertEq(outline.Ends[0],3);
+    const bytes=SquareBytes();const outline=Glyph.ParseSimple(bytes);Assert(outline.Ok);AssertEq(outline.Points.Len(),4);AssertEq(outline.Ends[0],3);
     AssertEq(outline.Points[0].X,0);AssertEq(outline.Points[1].X,1000);AssertEq(outline.Points[2].Y,1000);AssertEq(outline.Points[3].X,0);
-    const mask=glyph.Raster(outline,1000,8);Assert(mask.Ok);AssertEq(mask.Width,8);AssertEq(mask.Height,8);AssertEq(mask.OffsetX,0);AssertEq(mask.OffsetY,-8);for i in 0..mask.Alpha.Len(){AssertEq(mask.Alpha[i],255);}
-    Assert(!glyph.ParseSimple(bytes.Slice(0,17)).Ok);
-    var bad=bytes.Slice(0,bytes.Len());binary.write_signed_be(bad,0,2,-1);const composite=glyph.ParseSimple(bad);Assert(!composite.Ok);AssertEq(glyph.Raster(composite,1000,8).Code,"unsupported_composite");
-    bad=bytes.Slice(0,bytes.Len());bad[14]=128;AssertEq(glyph.ParseSimple(bad).Code,"reserved_glyph_flag");
-    bad=bytes.Slice(0,bytes.Len());bad[14]=9;bad[15]=255;AssertEq(glyph.ParseSimple(bad).Code,"flag_repeat_overflow");
+    const mask=Glyph.Raster(outline,1000,8);Assert(mask.Ok);AssertEq(mask.Width,8);AssertEq(mask.Height,8);AssertEq(mask.OffsetX,0);AssertEq(mask.OffsetY,-8);for i in 0..mask.Alpha.Len(){AssertEq(mask.Alpha[i],255);}
+    Assert(!Glyph.ParseSimple(bytes.Slice(0,17)).Ok);
+    var bad=bytes.Slice(0,bytes.Len());Binary.write_signed_be(bad,0,2,-1);const composite=Glyph.ParseSimple(bad);Assert(!composite.Ok);AssertEq(Glyph.Raster(composite,1000,8).Code,"unsupported_composite");
+    bad=bytes.Slice(0,bytes.Len());bad[14]=128;AssertEq(Glyph.ParseSimple(bad).Code,"reserved_glyph_flag");
+    bad=bytes.Slice(0,bytes.Len());bad[14]=9;bad[15]=255;AssertEq(Glyph.ParseSimple(bad).Code,"flag_repeat_overflow");
 }
 @Test
 fn NonzeroWindingHoleAndBaseline(){
-    const o=new glyph.Outline{Ok:true,Code:"",MinX:-500,MinY:-500,MaxX:500,MaxY:500,Points:[P(-500,-500,true),P(500,-500,true),P(500,500,true),P(-500,500,true),P(-250,-250,true),P(-250,250,true),P(250,250,true),P(250,-250,true)],Ends:[3,7]};
-    const m=glyph.Raster(o,1000,8);Assert(m.Ok);AssertEq(m.Width,8);AssertEq(m.Height,8);AssertEq(m.OffsetX,-4);AssertEq(m.OffsetY,-4);
+    const o=new Glyph.Outline{Ok:true,Code:"",MinX:-500,MinY:-500,MaxX:500,MaxY:500,Points:[P(-500,-500,true),P(500,-500,true),P(500,500,true),P(-500,500,true),P(-250,-250,true),P(-250,250,true),P(250,250,true),P(250,-250,true)],Ends:[3,7]};
+    const m=Glyph.Raster(o,1000,8);Assert(m.Ok);AssertEq(m.Width,8);AssertEq(m.Height,8);AssertEq(m.OffsetX,-4);AssertEq(m.OffsetY,-4);
     for y in 0..8{for x in 0..8{var expected:int32=255;if(x>=2&&x<6&&y>=2&&y<6){expected=0;}AssertEq(m.Alpha[y*8+x],expected);}}
 }
 @Test
 fn QuadraticImpliedPointsDeterministicAndBounded(){
-    const o=new glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true),P(0,1000,false),P(1000,1000,false),P(1000,0,true)],Ends:[3]};
-    const a=glyph.Raster(o,1000,16);const b=glyph.Raster(o,1000,16);Assert(a.Ok&&b.Ok);AssertEq(a.Width,16);AssertEq(a.Height,16);AssertEq(Crypto.HexEncode(a.Alpha),Crypto.HexEncode(b.Alpha));
+    const o=new Glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true),P(0,1000,false),P(1000,1000,false),P(1000,0,true)],Ends:[3]};
+    const a=Glyph.Raster(o,1000,16);const b=Glyph.Raster(o,1000,16);Assert(a.Ok&&b.Ok);AssertEq(a.Width,16);AssertEq(a.Height,16);AssertEq(Crypto.HexEncode(a.Alpha),Crypto.HexEncode(b.Alpha));
     var partial:int32=0;var full:int32=0;for i in 0..a.Alpha.Len(){if(a.Alpha[i]>0&&a.Alpha[i]<255){partial+=1;}if(a.Alpha[i]==255){full+=1;}}Assert(partial>0&&full>0);
-    Assert(!glyph.Raster(o,1000,65).Ok);Assert(!glyph.Raster(o,16,64).Ok);
-    const malformed=new glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true)],Ends:[3]};Assert(!glyph.Raster(malformed,1000,16).Ok);
+    Assert(!Glyph.Raster(o,1000,65).Ok);Assert(!Glyph.Raster(o,16,64).Ok);
+    const malformed=new Glyph.Outline{Ok:true,Code:"",MinX:0,MinY:0,MaxX:1000,MaxY:1000,Points:[P(0,0,true)],Ends:[3]};Assert(!Glyph.Raster(malformed,1000,16).Ok);
 }
 // Independent brute sample oracle for straight contours; strict crossing ties
 // and opposite directions include negative bounds and overlapping contours.
-fn PolygonOracle(o:glyph.Outline,units:int64,ppem:int64,m:glyph.Mask)->bytes{
+fn PolygonOracle(o:Glyph.Outline,units:int64,ppem:int64,m:Glyph.Mask)->bytes{
     const out=Bytes.New(m.Width*m.Height);for y in 0..m.Height{for x in 0..m.Width{var count:int32=0;
         for sy in 0..4{for sx in 0..4{const px=((m.OffsetX+x as int64)*8+2*sx+1)*units;const py=((-m.OffsetY-y as int64)*8-2*sy-1)*units;
             var winding:int32=0;var first:int32=0;for c in 0..o.Ends.Len(){const last=o.Ends[c];for i in first..last+1{const a=o.Points[i];var j=i+1;if(j>last){j=first;}const b=o.Points[j];const ay=a.Y*ppem*8;const by=b.Y*ppem*8;
@@ -43,19 +43,19 @@ fn PolygonOracle(o:glyph.Outline,units:int64,ppem:int64,m:glyph.Mask)->bytes{
 }
 @Test
 fn ExactSweepCrossingTiesAndOverlappingContours(){
-    const o=new glyph.Outline{Ok:true,Code:"",MinX:-1000,MinY:-1000,MaxX:1000,MaxY:1000,Points:[P(-1000,-1000,true),P(1000,1000,true),P(-1000,1000,true),P(-875,-875,true),P(875,-875,true),P(875,875,true),P(-875,875,true),P(-750,-750,true),P(-750,750,true),P(750,750,true),P(750,-750,true)],Ends:[2,6,10]};
-    for size in 8..13{const m=glyph.Raster(o,1000,size as int64);Assert(m.Ok);AssertEq(Crypto.HexEncode(m.Alpha),Crypto.HexEncode(PolygonOracle(o,1000,size as int64,m)));}
+    const o=new Glyph.Outline{Ok:true,Code:"",MinX:-1000,MinY:-1000,MaxX:1000,MaxY:1000,Points:[P(-1000,-1000,true),P(1000,1000,true),P(-1000,1000,true),P(-875,-875,true),P(875,-875,true),P(875,875,true),P(-875,875,true),P(-750,-750,true),P(-750,750,true),P(750,750,true),P(750,-750,true)],Ends:[2,6,10]};
+    for size in 8..13{const m=Glyph.Raster(o,1000,size as int64);Assert(m.Ok);AssertEq(Crypto.HexEncode(m.Alpha),Crypto.HexEncode(PolygonOracle(o,1000,size as int64,m)));}
 }
 @Test
 fn QuarterPixelPhasePreservesCoverageAndOffsets(){
-    const o=glyph.ParseSimple(SquareBytes());const base=glyph.Raster(o,1000,8);const zero=glyph.RasterPhase(o,1000,8,0,0);AssertEq(Crypto.HexEncode(base.Alpha),Crypto.HexEncode(zero.Alpha));
-    const m=glyph.RasterPhase(o,1000,8,1,2);Assert(m.Ok);AssertEq(m.Width,9);AssertEq(m.Height,9);AssertEq(m.OffsetX,0);AssertEq(m.OffsetY,-8);
+    const o=Glyph.ParseSimple(SquareBytes());const base=Glyph.Raster(o,1000,8);const zero=Glyph.RasterPhase(o,1000,8,0,0);AssertEq(Crypto.HexEncode(base.Alpha),Crypto.HexEncode(zero.Alpha));
+    const m=Glyph.RasterPhase(o,1000,8,1,2);Assert(m.Ok);AssertEq(m.Width,9);AssertEq(m.Height,9);AssertEq(m.OffsetX,0);AssertEq(m.OffsetY,-8);
     AssertEq(m.Alpha[0],96);AssertEq(m.Alpha[1],128);AssertEq(m.Alpha[8],32);AssertEq(m.Alpha[9],191);AssertEq(m.Alpha[10],255);AssertEq(m.Alpha[17],64);AssertEq(m.Alpha[72],96);AssertEq(m.Alpha[80],32);
-    AssertEq(glyph.RasterPhase(o,1000,8,-1,0).Code,"invalid_pixel_phase");AssertEq(glyph.RasterPhase(o,1000,8,0,4).Code,"invalid_pixel_phase");
+    AssertEq(Glyph.RasterPhase(o,1000,8,-1,0).Code,"invalid_pixel_phase");AssertEq(Glyph.RasterPhase(o,1000,8,0,4).Code,"invalid_pixel_phase");
 }
 @Test
 fn FractionalDevicePpemIsRerasterizedNotResampled(){
-    const o=glyph.ParseSimple(SquareBytes());const m=glyph.RasterDeviceQuarter(o,1000,50,0,0);Assert(m.Ok);AssertEq(m.Width,13);AssertEq(m.Height,13);AssertEq(m.OffsetY,-13);
+    const o=Glyph.ParseSimple(SquareBytes());const m=Glyph.RasterDeviceQuarter(o,1000,50,0,0);Assert(m.Ok);AssertEq(m.Width,13);AssertEq(m.Height,13);AssertEq(m.OffsetY,-13);
     AssertEq(m.Alpha[0],128);AssertEq(m.Alpha[12],64);AssertEq(m.Alpha[13],255);AssertEq(m.Alpha[25],128);AssertEq(m.Alpha[168],128);
-    const p=glyph.RasterDeviceQuarter(o,1000,50,2,2);Assert(p.Ok);AssertEq(p.Width,13);AssertEq(p.Height,13);AssertEq(p.OffsetY,-12);AssertEq(p.Alpha[0],128);AssertEq(p.Alpha[1],255);AssertEq(p.Alpha[12],255);
+    const p=Glyph.RasterDeviceQuarter(o,1000,50,2,2);Assert(p.Ok);AssertEq(p.Width,13);AssertEq(p.Height,13);AssertEq(p.OffsetY,-12);AssertEq(p.Alpha[0],128);AssertEq(p.Alpha[1],255);AssertEq(p.Alpha[12],255);
 }

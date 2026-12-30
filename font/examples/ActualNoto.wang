@@ -1,7 +1,7 @@
-import "../src/Font.wang" as font;
+import "../src/Font.wang" as Font;
 @Version("1")
 fn main(){
-    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);AssertEq(face.Units,1000);AssertEq(face.Glyphs,30898);
+    var face=Font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);AssertEq(face.Units,1000);AssertEq(face.Glyphs,30898);
     AssertEq(face.FontSha256(),"d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16");
     const a=face.Metrics(65);const z=face.Metrics(20013);const space=face.Metrics(32);
     Assert(a.Ok&&z.Ok&&space.Ok);AssertEq(a.Glyph,34);AssertEq(a.Advance,608);AssertEq(a.LeftBearing,4);AssertEq(z.Glyph,8742);AssertEq(z.Advance,1000);AssertEq(z.LeftBearing,96);AssertEq(space.Advance,224);

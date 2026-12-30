@@ -222,7 +222,7 @@ fn own_font_has_no_platform_font_or_raw_host_calls(){
     for filename in ["Font.wang","Glyph.wang","NotoPin.wang","Kerning.wang"]{
         const source=contents("font/src/"+filename);const lines=source.Split("\n");
         for i in 0..lines.Len(){const line=lines[i].Trim();
-            if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import fs;"||line=="import utf8;"||line=="import \"Glyph.wang\" as glyph;"||line=="import \"NotoPin.wang\" as pin;"||line=="import \"Kerning.wang\" as kern;");}
+            if(line.StartsWith("import ")){Assert(line=="import Binary;"||line=="import FileSystem;"||line=="import Utf8;"||line=="import \"Glyph.wang\" as Glyph;"||line=="import \"NotoPin.wang\" as NotoPin;"||line=="import \"Kerning.wang\" as Kerning;");}
             Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
         }
     }

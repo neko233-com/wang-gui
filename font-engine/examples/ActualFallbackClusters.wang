@@ -1,12 +1,12 @@
-import "../src/FontEngine.wang" as font;
+import "../src/FontEngine.wang" as FontEngine;
 @Version("1")
-fn Rows(label:string,run:font.ShapedRun){Assert(run.Ok);Io.Println(label+" digest="+run.Digest+" missing="+ToString(run.Missing));for i in 0..run.Glyphs.Len(){const g=run.Glyphs[i];Io.Println("cluster="+ToString(g.Cluster)+" glyph="+ToString(g.Glyph)+" advance_q6="+ToString(g.XAdvanceQ6)+" offset_q6="+ToString(g.XOffsetQ6)+","+ToString(g.YOffsetQ6));}}
+fn Rows(label:string,run:FontEngine.ShapedRun){Assert(run.Ok);Io.Println(label+" digest="+run.Digest+" missing="+ToString(run.Missing));for i in 0..run.Glyphs.Len(){const g=run.Glyphs[i];Io.Println("cluster="+ToString(g.Cluster)+" glyph="+ToString(g.Glyph)+" advance_q6="+ToString(g.XAdvanceQ6)+" offset_q6="+ToString(g.XOffsetQ6)+","+ToString(g.YOffsetQ6));}}
 fn main(){
  const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
- var primary=font.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,16,65536);var extra=font.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,16,65536);Assert(primary.Ready()&&extra.Ready());
- const h=font.HintNativeNormal();const d=font.DirectionLeftToRight();const han=font.ScriptTag("Hani");const latin=font.ScriptTag("Latn");const no=Bytes.New(0);
- const text="骨骼𥫗网格";const before=primary.Shape(text,48,d,han,"zh-cn",no,h);Assert(before.Ok&&before.Missing==1);Rows("primary Serif",before);const after=font.ShapeWithFallback(primary,extra,text,48,d,han,"zh-cn",no,h);Assert(after.Ok&&after.FaceChoice==1&&after.Run.Digest==sansPin&&after.Run.Missing==0);Rows("whole-run fallback Sans",after.Run);
+ var primary=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,16,65536);var extra=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,16,65536);Assert(primary.Ready()&&extra.Ready());
+ const h=FontEngine.HintNativeNormal();const d=FontEngine.DirectionLeftToRight();const han=FontEngine.ScriptTag("Hani");const latin=FontEngine.ScriptTag("Latn");const no=Bytes.New(0);
+ const text="骨骼𥫗网格";const before=primary.Shape(text,48,d,han,"zh-cn",no,h);Assert(before.Ok&&before.Missing==1);Rows("primary Serif",before);const after=FontEngine.ShapeWithFallback(primary,extra,text,48,d,han,"zh-cn",no,h);Assert(after.Ok&&after.FaceChoice==1&&after.Run.Digest==sansPin&&after.Run.Missing==0);Rows("whole-run fallback Sans",after.Run);
  AssertEq(before.Glyphs.Len(),5);AssertEq(after.Run.Glyphs.Len(),5);AssertEq(before.Glyphs[2].Cluster,6);AssertEq(before.Glyphs[2].Glyph,0);AssertEq(after.Run.Glyphs[2].Cluster,6);AssertEq(after.Run.Glyphs[2].Glyph,30105);Assert(before.Glyphs[0].Glyph!=after.Run.Glyphs[0].Glyph);Assert(before.Glyphs[4].Glyph!=after.Run.Glyphs[4].Glyph);
  const comb="Áö";const combined=extra.Shape(comb,48,d,latin,"en",no,h);Assert(combined.Ok&&combined.Missing==0);Rows("Sans combining Áö",combined);AssertEq(combined.InputBytes,6);AssertEq(combined.Glyphs[0].Cluster,0);Assert(combined.Glyphs.Len()>=2);AssertEq(combined.Glyphs[combined.Glyphs.Len()-1].Cluster,3);
- Assert(Result.UnwrapOr(font.CloseCache(primary),false));Assert(Result.UnwrapOr(font.CloseCache(extra),false));Io.Println("explicit whole-run fallback, UTF8 clusters and combining PASS");
+ Assert(Result.UnwrapOr(FontEngine.CloseCache(primary),false));Assert(Result.UnwrapOr(FontEngine.CloseCache(extra),false));Io.Println("explicit whole-run fallback, UTF8 clusters and combining PASS");
 }

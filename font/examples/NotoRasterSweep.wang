@@ -1,13 +1,13 @@
-import "../src/Font.wang" as font;
-import "../src/Glyph.wang" as glyph;
+import "../src/Font.wang" as Font;
+import "../src/Glyph.wang" as Glyph;
 @Version("1")
 fn main(){
-    var face=font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);
+    var face=Font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);
     const cps:[int32]=[65,73,108,20013,22269,30000,39729];const sizes:[int64]=[8,12,20,32,48];
-    var outlines:[glyph.Outline]=[];for i in 0..cps.Len(){const o=face.Outline(cps[i]);Assert(o.Ok);outlines.Push(o);}Assert(face.Close());
-    const firstStart=Time.NowUs();const first=glyph.Raster(outlines[3],1000,20);const firstElapsed=Time.NowUs()-firstStart;Assert(first.Ok);
-    for i in 0..outlines.Len(){for j in 0..sizes.Len(){const m=glyph.Raster(outlines[i],1000,sizes[j]);if(i==6&&j==4){AssertEq(m.Code,"raster_work_limit");Io.Println("39729/48 raster_work_limit");continue;}Assert(m.Ok);Io.Println(ToString(cps[i])+"/"+ToString(sizes[j])+" "+ToString(m.Width)+"x"+ToString(m.Height)+" "+ToString(m.OffsetX)+","+ToString(m.OffsetY)+" "+Crypto.Sha256Hex(Crypto.HexEncode(m.Alpha)));}}
+    var outlines:[Glyph.Outline]=[];for i in 0..cps.Len(){const o=face.Outline(cps[i]);Assert(o.Ok);outlines.Push(o);}Assert(face.Close());
+    const firstStart=Time.NowUs();const first=Glyph.Raster(outlines[3],1000,20);const firstElapsed=Time.NowUs()-firstStart;Assert(first.Ok);
+    for i in 0..outlines.Len(){for j in 0..sizes.Len(){const m=Glyph.Raster(outlines[i],1000,sizes[j]);if(i==6&&j==4){AssertEq(m.Code,"raster_work_limit");Io.Println("39729/48 raster_work_limit");continue;}Assert(m.Ok);Io.Println(ToString(cps[i])+"/"+ToString(sizes[j])+" "+ToString(m.Width)+"x"+ToString(m.Height)+" "+ToString(m.OffsetX)+","+ToString(m.OffsetY)+" "+Crypto.Sha256Hex(Crypto.HexEncode(m.Alpha)));}}
     var checksum:int64=0;const start=Time.NowUs();
-    for repeat in 0..3{for i in 0..outlines.Len(){for j in 0..sizes.Len(){const m=glyph.Raster(outlines[i],1000,sizes[j]);if(i==6&&j==4){AssertEq(m.Code,"raster_work_limit");continue;}Assert(m.Ok);checksum+=m.Alpha.Len() as int64;if(m.Alpha.Len()>0){checksum+=m.Alpha[m.Alpha.Len()/2] as int64;}}}}
+    for repeat in 0..3{for i in 0..outlines.Len(){for j in 0..sizes.Len(){const m=Glyph.Raster(outlines[i],1000,sizes[j]);if(i==6&&j==4){AssertEq(m.Code,"raster_work_limit");continue;}Assert(m.Ok);checksum+=m.Alpha.Len() as int64;if(m.Alpha.Len()>0){checksum+=m.Alpha[m.Alpha.Len()/2] as int64;}}}}
     Io.Println("first_outline_us="+ToString(firstElapsed));Io.Println("timing_us="+ToString(Time.NowUs()-start)+" checksum="+ToString(checksum));
 }
