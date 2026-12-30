@@ -1,0 +1,31 @@
+// Synthetic own Dev hit map, no visible window or physical pointer.
+import "../src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
+fn main(){
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
+    const controls:List<Dev.Control> = List.New();const meta:List<Dev.Semantic> = List.New();const links:List<Dev.SemanticLink> = List.New();
+    controls.Push(new Dev.Control{Id:"surface",X:0,Y:0,Width:8,Height:8});
+    controls.Push(new Dev.Control{Id:"under",X:1,Y:1,Width:4,Height:4});
+    controls.Push(new Dev.Control{Id:"disabled",X:2,Y:2,Width:2,Height:2});
+    controls.Push(new Dev.Control{Id:"label",X:3,Y:3,Width:2,Height:2});
+    controls.Push(new Dev.Control{Id:"duplicate",X:6,Y:1,Width:1,Height:2});controls.Push(new Dev.Control{Id:"duplicate",X:6,Y:3,Width:1,Height:2});
+    controls.Push(new Dev.Control{Id:"bump",X:8,Y:0,Width:1,Height:1});
+    const enabled:List<string> = List.New();enabled.Push("enabled");const disabled:List<string> = List.New();disabled.Push("disabled");const readStates:List<string> = List.New();readStates.Push("readonly");
+    meta.Push(new Dev.Semantic{Id:"surface",Ordinal:0,Role:"canvas",Label:"synthetic-hit-label-excluded",States:enabled,CanActivate:false});
+    const underStates:List<string> = List.New();underStates.Push("enabled");meta.Push(new Dev.Semantic{Id:"under",Ordinal:0,Role:"button",Label:"synthetic-hit-label-excluded",States:underStates,CanActivate:true});
+    meta.Push(new Dev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"synthetic-hit-label-excluded",States:disabled,CanActivate:false});
+    meta.Push(new Dev.Semantic{Id:"label",Ordinal:0,Role:"label",Label:"synthetic-hit-label-excluded",States:readStates,CanActivate:false});
+    links.Push(new Dev.SemanticLink{ChildId:"under",ChildOrdinal:0,ParentId:"surface",ParentOrdinal:0});
+    links.Push(new Dev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
+    links.Push(new Dev.SemanticLink{ChildId:"label",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
+    links.Push(new Dev.SemanticLink{ChildId:"duplicate",ChildOrdinal:0,ParentId:"surface",ParentOrdinal:0});links.Push(new Dev.SemanticLink{ChildId:"duplicate",ChildOrdinal:1,ParentId:"surface",ParentOrdinal:0});
+    var count:int64=0;Assert(s.PublishTreeContext(10,10,controls,meta,links,"synthetic-hit-context-excluded:0"));Io.Println("ready "+s.Address());const deadline=Time.NowUs()+30000000;
+    while(Time.NowUs()<deadline){
+        const request=s.Poll();if(request.Ready){
+            if(request.Operation=="action"){AssertEq(request.Id,"bump");count+=1;Assert(s.PublishTreeContext(10,10,controls,meta,links,"synthetic-hit-context-excluded:"+ToString(count)));Assert(s.Reply(true,"ok","changed"));}
+            else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}
+            else{Assert(false);}
+        }Time.SleepMs(1);
+    }s.Close();Assert(false);
+}

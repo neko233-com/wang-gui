@@ -510,7 +510,7 @@ def app_request(active, operation, fields=None):
     payload = {"instance": active["instance"], "token": active["token"], "op": operation}
     if fields:
         payload.update(fields)
-    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors") else 2_200_000)
+    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors","hit") else 2_200_000)
     return sanitized(result, active["token"])
 
 
@@ -647,6 +647,47 @@ def ancestor_request(active, fields):
         fail("stale generation")
     query={k:v for k,v in fields.items() if k!="generation"}
     answer=verify_ancestor_response(active,query,app_request(active,"ancestors",query))
+    return {**answer,"generation":active["receipt"]["generation"]}
+
+
+def validate_hit_fields(fields):
+    if fields.keys()!={"generation","frame","fingerprint","x","y"}:
+        fail("invalid hit fields")
+    validate_stamp(fields,required=True)
+    if not exact_integer(fields["x"],0,16383) or not exact_integer(fields["y"],0,16383):
+        fail("hit coordinates must be exact in admitted surface range")
+
+
+def verify_hit_response(active, fields, result):
+    common={"ok","code","instance","frame","fingerprint"}
+    if not isinstance(result,dict):
+        fail("invalid hit response")
+    if result.get("ok") is False and result.keys()=={"ok","code"} and result.get("code") in ("invalid-request","unauthorized"):
+        return result
+    if result.get("instance")!=active["instance"] or not exact_integer(result.get("frame"),0,9007199254740990) or not isinstance(result.get("fingerprint"),str) or (result["frame"]==0 and result["fingerprint"]!="") or (result["frame"]>0 and not SHA.fullmatch(result["fingerprint"])):
+        fail("invalid hit response identity")
+    if result.get("ok") is False:
+        if result.keys()!=common or result.get("code") not in ("invalid-request","frame-unavailable","stale-frame","outside-surface","hit-response-limit"):
+            fail("invalid hit refusal")
+        if result["code"] in ("outside-surface","hit-response-limit") and (result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"]):
+            fail("hit refusal stamp mismatch")
+        return result
+    if result.get("ok") is not True or result.keys()!=common|{"hit","rowLimit","byteLimit"} or result.get("code")!="ok" or result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"] or not exact_integer(result.get("rowLimit"),1,1) or not exact_integer(result.get("byteLimit"),65536,65536):
+        fail("invalid hit frame receipt")
+    row=result["hit"]
+    if row is not None and (not valid_ancestor_row(row) or row["parent"]==ancestor_identity(row)):
+        fail("invalid compact hit row")
+    if len((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8"))>65536:
+        fail("hit response limit")
+    return result
+
+
+def hit_request(active,fields):
+    validate_hit_fields(fields)
+    if fields["generation"]!=active["receipt"]["generation"]:
+        fail("stale generation")
+    query={k:v for k,v in fields.items() if k!="generation"}
+    answer=verify_hit_response(active,query,app_request(active,"hit",query))
     return {**answer,"generation":active["receipt"]["generation"]}
 
 
@@ -1071,6 +1112,8 @@ def supervise(args):
                         result={**answer,"generation":active["receipt"]["generation"]}
                     elif op=="ancestors":
                         result=ancestor_request(active,req)
+                    elif op=="hit":
+                        result=hit_request(active,req)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -1159,6 +1202,9 @@ def command(args):
     if args.command=="ancestors":
         fields={key:getattr(args,key) for key in ("id","ordinal","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         validate_ancestor_fields(fields);payload.update(fields)
+    if args.command=="hit":
+        fields={key:getattr(args,key) for key in ("x","y","generation","frame","fingerprint")}
+        validate_hit_fields(fields);payload.update(fields)
     if args.command in ("query","children"):
         fields={key:getattr(args,key) for key in ("id","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         if args.command=="children" and args.ordinal is not None:
@@ -1178,7 +1224,7 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors") else 2_200_000),secret)
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit") else 2_200_000),secret)
 
 
 def main():
@@ -1189,11 +1235,11 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","ancestors","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","hit","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","ancestors","query-batch"):
-            required=name in ("action","capture","ancestors","query-batch")
+        if name in ("action","capture","query","children","ancestors","hit","query-batch"):
+            required=name in ("action","capture","ancestors","hit","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
@@ -1210,6 +1256,9 @@ def main():
             control.add_argument("--limit",type=int,default=32)
         if name=="capture":
             control.add_argument("--verified",action="store_true",help="require exact frame-bound BMP receipt and streamed SHA-256")
+        if name=="hit":
+            control.add_argument("--x",required=True,type=int)
+            control.add_argument("--y",required=True,type=int)
         if name=="action":
             control.add_argument("--x",type=int)
             control.add_argument("--y",type=int)
