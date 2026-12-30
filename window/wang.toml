@@ -1,0 +1,9 @@
+[package]
+name = "wang-gui-window"
+version = "0.1.0"
+entry = "src/Window.wang"
+description = "Pure CPU window receipt and transaction controller"
+
+[dependencies]
+Input = { path = "../input" }
+Presentation = { path = "../presentation" }

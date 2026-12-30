@@ -1,0 +1,127 @@
+// Pure CPU window controller. No OS operation, no provider authority.
+// A future native adapter must obtain actual native acknowledgements; a
+// caller-supplied receipt used here is only a model/synthetic observation.
+import Input;
+import Presentation;
+
+pub class WindowState {
+    Ok:bool;Code:string;Handle:int64;Epoch:int64;Width:int32;Height:int32;
+    TileExtent:int32;MetricsValid:bool;Visible:bool;Focused:bool;
+    FrameReady:bool;ActiveRevision:int64;LastIssued:int64;OwnDrawRevision:int64;
+    PendingRevision:int64;PendingWritten:int32;PendingDirty:int32;Closed:bool;
+}
+
+pub class CpuWindow {
+    private readonly Handle:int64;
+    private Info:Input.WindowInfo;
+    private Cursor:Presentation.PresentationCursor;
+    private Error:string;
+    private Closed:bool;
+
+    fn Live()->bool{return self.Error==""&&!self.Closed;}
+    fn Fail(code:string)->bool{self.Error=code;return false;}
+    fn SameShape(next:Input.WindowInfo)->bool{
+        return next.MetricsValid==self.Info.MetricsValid&&next.Width==self.Info.Width&&next.Height==self.Info.Height&&
+            next.LogicalWidthQ8==self.Info.LogicalWidthQ8&&next.LogicalHeightQ8==self.Info.LogicalHeightQ8&&next.TileExtent==self.Info.TileExtent;
+    }
+    fn SameFrame(next:Input.WindowInfo)->bool{
+        return next.FrameReady==self.Info.FrameReady&&next.ActiveRevision==self.Info.ActiveRevision&&next.LastIssued==self.Info.LastIssued&&
+            next.PaintedRevision>=self.Info.PaintedRevision;
+    }
+    fn NoPending()->bool{return !self.Cursor.Pending.Ok;}
+    pub fn State()->WindowState{
+        var rev:int64=0;var dirty:int32=0;if(self.Cursor.Pending.Ok){rev=self.Cursor.Pending.Revision;dirty=self.Cursor.Pending.Dirty;}
+        return new WindowState{Ok:self.Live(),Code:self.Error,Handle:self.Handle,Epoch:self.Info.Epoch,Width:self.Info.Width,Height:self.Info.Height,
+            TileExtent:self.Info.TileExtent,MetricsValid:self.Info.MetricsValid,Visible:self.Info.Visible,Focused:self.Info.Focused,
+            FrameReady:self.Live()&&self.Info.FrameReady,ActiveRevision:self.Info.ActiveRevision,LastIssued:self.Info.LastIssued,
+            OwnDrawRevision:self.Info.PaintedRevision,PendingRevision:rev,PendingWritten:self.Cursor.WrittenCount,PendingDirty:dirty,Closed:self.Closed};
+    }
+    // Only an authoritative poll may be acknowledged here. Wrong/malformed
+    // or unexplained revision equivocation stops this controller, never
+    // adopts a possibly partially published native frame.
+    pub fn ObserveInfo(raw:bytes)->bool{
+        if(!self.Live()){return false;}const next=Input.DecodeWindowInfo(raw,self.Handle);
+        if(!next.Ok||next.Epoch<self.Info.Epoch){return self.Fail("UnexpectedWindowInfo");}
+        if(next.Epoch==self.Info.Epoch){
+            if(!self.SameShape(next)||!self.SameFrame(next)){return self.Fail("UnexpectedWindowRevision");}
+            self.Info=next;return true;
+        }
+        // New resize epoch retires pending without reusing its revision.
+        // A previous revision is history, never current backing.
+        if(next.ActiveRevision!=self.Info.ActiveRevision||next.LastIssued!=self.Info.LastIssued||next.FrameReady||next.PaintedRevision!=0){
+            return self.Fail("UnexpectedResizeRevision");
+        }
+        if(self.Cursor.Pending.Ok&&!self.Cursor.Cancel(self.Cursor.Epoch,self.Cursor.Pending.Revision)){return self.Fail("PendingRetirementFailed");}
+        if(next.MetricsValid&&!self.Cursor.Resize(next.Epoch,next.Width,next.Height,next.TileExtent)){return self.Fail("ResizeMirrorFailed");}
+        self.Info=next;return true;
+    }
+    // Preflight manifest before future typed provider operation; no
+    // mutation or authority. Full initial/resize epoch requirement.
+    pub fn CanBegin(raw:bytes)->bool{
+        if(!self.Live()||!self.Info.MetricsValid||!self.NoPending()){return false;}const m=Presentation.Decode(raw);
+        if(!m.Ok||m.OwnerHandle!=self.Handle||m.ResizeEpoch!=self.Info.Epoch||m.Width!=self.Info.Width||m.Height!=self.Info.Height||m.TileExtent!=self.Info.TileExtent||
+            m.ExpectedRevision!=self.Info.ActiveRevision||m.Revision<=self.Info.LastIssued){return false;}
+        return self.Info.FrameReady||m.Dirty==m.Tiles;
+    }
+    // Begin acknowledgement must be exact native success + refreshed info.
+    pub fn AcceptBegin(manifest:bytes,rawInfo:bytes)->bool{
+        if(!self.Live()){return false;}if(!self.CanBegin(manifest)){return self.Fail("UnexpectedBeginAck");}
+        const m=Presentation.Decode(manifest);const next=Input.DecodeWindowInfo(rawInfo,self.Handle);
+        if(!next.Ok||next.Epoch!=self.Info.Epoch||!self.SameShape(next)||next.ActiveRevision!=self.Info.ActiveRevision||
+            next.LastIssued!=m.Revision||next.FrameReady!=self.Info.FrameReady||next.PaintedRevision<self.Info.PaintedRevision){
+            return self.Fail("UnexpectedBeginInfo");}
+        if(!self.Cursor.Begin(manifest).Ok){return self.Fail("BeginMirrorFailed");}
+        self.Info=next;return true;
+    }
+    pub fn CanTile(epoch:int64,revision:int64,index:int32,rgba:bytes)->bool{
+        if(!self.Live()||!self.Info.MetricsValid||!self.Cursor.Pending.Ok||epoch!=self.Info.Epoch||revision!=self.Cursor.Pending.Revision){return false;}
+        if(index<0||index>=self.Cursor.Pending.Tiles||self.Cursor.Written.Len()!=32){return false;}
+        var power:int32=1;for bit in 0..(index%8){power*=2;}
+        if((self.Cursor.Written[index/8]/power)%2==1){return false;}
+        // Cheap preflight only: exact dirty slot and byte length. Native
+        // provider must validate opaque alpha and its own held bytes.
+        if(!Presentation.IsDirty(self.Cursor.Pending,index)){return false;}
+        const tile=Presentation.Tile(self.Info.Width,self.Info.Height,self.Info.TileExtent,index);
+        return tile.Ok&&rgba.Len()==tile.ByteLength;
+    }
+    // No RGBA retained; call ONLY after actual provider write success.
+    pub fn AcceptTile(epoch:int64,revision:int64,index:int32,rgba:bytes)->bool{
+        if(!self.Live()){return false;}if(!self.CanTile(epoch,revision,index,rgba)){return self.Fail("UnexpectedTileAck");}
+        if(!self.Cursor.MarkTile(epoch,revision,index,rgba).Ok){return self.Fail("TileMirrorFailed");}return true;
+    }
+    pub fn CanCommit(epoch:int64,revision:int64)->bool{
+        if(!self.Live()||!self.Info.MetricsValid||!self.Cursor.Pending.Ok||epoch!=self.Info.Epoch||revision!=self.Cursor.Pending.Revision||self.Cursor.WrittenCount!=self.Cursor.Pending.Dirty){return false;}
+        for i in 0..32{if(self.Cursor.Written[i]!=self.Cursor.Pending.Mask[i]){return false;}}
+        return true;
+    }
+    pub fn AcceptCommit(epoch:int64,revision:int64,rawInfo:bytes)->bool{
+        if(!self.Live()){return false;}if(!self.CanCommit(epoch,revision)){return self.Fail("UnexpectedCommitAck");}
+        const next=Input.DecodeWindowInfo(rawInfo,self.Handle);
+        if(!next.Ok||next.Epoch!=epoch||!self.SameShape(next)||!next.FrameReady||next.ActiveRevision!=revision||next.LastIssued!=revision||next.PaintedRevision<self.Info.PaintedRevision){
+            return self.Fail("UnexpectedCommitInfo");}
+        if(!self.Cursor.Commit(epoch,revision).Ok){return self.Fail("CommitMirrorFailed");}
+        self.Info=next;return true;
+    }
+    pub fn CanCancel(epoch:int64,revision:int64)->bool{return self.Live()&&self.Cursor.Pending.Ok&&epoch==self.Info.Epoch&&revision==self.Cursor.Pending.Revision;}
+    pub fn AcceptCancel(epoch:int64,revision:int64,rawInfo:bytes)->bool{
+        if(!self.Live()){return false;}if(!self.CanCancel(epoch,revision)){return self.Fail("UnexpectedCancelAck");}
+        const next=Input.DecodeWindowInfo(rawInfo,self.Handle);
+        if(!next.Ok||next.Epoch!=epoch||!self.SameShape(next)||!self.SameFrame(next)){return self.Fail("UnexpectedCancelInfo");}
+        if(!self.Cursor.Cancel(epoch,revision)){return self.Fail("CancelMirrorFailed");}
+        self.Info=next;return true;
+    }
+    // A transport/provider result whose outcome is unknown must never be
+    // retried as a new revision, nor treated as successful based on guess.
+    pub fn MarkUncertain()->bool{if(!self.Live()){return false;}self.Error="NativeOutcomeUncertain";return true;}
+    // Exact provider close acknowledgement only; available even on a
+    // faulted model. No caller-supplied state creates a native close.
+    pub fn AcceptClose(handle:int64,success:bool)->bool{
+        if(self.Closed||self.Handle<=0||!self.Info.Ok||handle!=self.Handle||!success){return false;}self.Cursor.Close();self.Closed=true;self.Error="Closed";return true;
+    }
+}
+pub fn CreateCpuWindow(expectedHandle:int64,rawInfo:bytes)->CpuWindow{
+    const info=Input.DecodeWindowInfo(rawInfo,expectedHandle);
+    const valid=info.Ok&&info.MetricsValid&&!info.FrameReady&&info.ActiveRevision==0&&info.LastIssued==0&&info.PaintedRevision==0;
+    var code="InvalidFreshWindowInfo";if(valid){code="";}
+    return new CpuWindow{Handle:expectedHandle,Info:info,Cursor:Presentation.CreateCursor(expectedHandle,info.Epoch,info.Width,info.Height,info.TileExtent),Error:code,Closed:false};
+}
