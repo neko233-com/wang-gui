@@ -131,7 +131,7 @@ Scoped Apple offscreen typed AOT, not full VM GUI, onscreen renderer, other
 targets, all Unicode shaping or general FPS throughput.
 
 
-## Dense CJK candidate stage (unqualified)
+## Dense CJK layout and cache — qualified Apple arm64 stock0 subset
 The new LabelSegments / LabelLayout / LabelAtlas path is a conservative one-line LTR
 Han/Latin/common-punctuation cohort (explicit zh-cn / zh-tw and en). Exact UTF-8 byte
 ranges and paired UTF-8/UTF-16 caret stops support admitted Han scalars and Latin
@@ -148,21 +148,71 @@ original face order, max two faces × four 512² pages. Candidate data is indepe
 owned; caller may not modify the accepted renderer resources. Actual native/tiled
 renderer generation commit and resource retirement remain the app's responsibility.
 
-The separate fixed mask cache draft replaces linear source scan/Remove(0) with
+The fixed mask cache replaces linear source scan/Remove(0) with
 fixed FIFO slots and ≤1024 open-address scalar buckets, backward-shift deletion,
 unique reverse slot ownership, and checked packed keys scoped to the private
 immutable face/default style+variation. It still returns owned copies; collisions
 have a bounded probe count, no measured O(1), no allocation-free or latency claim.
-Shape cache remains existing bounded FIFO. IndexedMaskCache and CjkCacheBench are
-future actual native verification, not measured evidence. The existing historical
-font-only and Mac offscreen receipts above do not qualify this new path.
+Shape cache remains existing bounded FIFO. The new indexed cache and dense-label
+path have the exact independent scoped actual qualification below.
 
-Qualification only with exact released official v1.0.11, declared in adjacent
-wang-toolchain.toml (maintainer gate until compiler-native enforcement). First
-strict source check and pure LabelSegments/MaskIndex tests; then actual licensed
-Noto Sans/Serif native examples CjkDenseLabel, IndexedMaskCache, CjkCacheBench.
-CjkDenseLabel uses the dense inspector label at logical11–14px and 100/125/150/200%,
-exact cold/repeat mask/metrics and direct CPU grayscale vs CPU atlas RGBA pixels.
+### Official v1.0.11 actual qualification
+
+Apple arm64, fresh isolated HOME, empty PATH, CWANG=0, no external C toolchain.
+[Wang scoped stable release v1.0.11](https://github.com/neko233-com/wang-mig/releases/tag/v1.0.11),
+source `4491d07a67493b749f6df4d2ac8d5968e13a9c49`; target receipt SHA256
+`7515e74d6a7ef41d7eb8e1fe5eaf632147aa6381407702826cabdab5a163d860`
+and compiler SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`.
+The native provider remains experimental; this is a scoped package proof,
+not full GUI/global language qualification.
+
+Source baseline `2f85d7000f7e233130722de5b2d52d46df5cebe3` (unchanged
+font engine, layout, index, atlas and fixtures), plus only the benchmark
+readonly-borrow correction in this checkpoint. Actual strict ownership
+diagnostics 0 in Device, LabelSegments, MaskIndex, CjkDenseLabel,
+IndexedMaskCache and corrected CjkCacheBench. Pure VM 8/8 (2 Device,
+4 segmentation/caret boundaries, 2 collision/recycle); native 3/3 exact
+examples. All use the original two licensed Noto face pins above.
+
+CjkDenseLabel: actual 16 size/DPI combinations (logical 11–14px at
+100/125/150/200%) each compare all **245,760 RGBA bytes** from direct CPU hinted
+grayscale masks vs CPU texture atlas, and compare cold/repeat masks, metrics
+and pixels. Each label emitted 19 glyphs/11 unique nonempty mask records.
+Physical quarter ppem 44–112, per-label alpha 1,279–6,942 bytes.
+Supplementary Han fallback, whitespace advance, bounded alpha refusal,
+unsupported emoji and missing-glyph refusal also passed. Example at logical
+12px / 150%: exact RGBA SHA256
+`ffdd1d76234bb6d63433e03eff07388349f630f3c780416aa6d5e5ab96b8a3e7`.
+Actual single repeated-label preparations 8–13 µs in this run;
+mask hits 195/misses 193, resident alpha 51,545 bytes. No fixed latency
+guarantee or old/new A/B comparison.
+
+IndexedMaskCache: exact FIFO eviction/reinsert, copy survival after eviction,
+invalid phase, invalid candidate pin, independent face identity, byte-budget
+bypass and close rejection passed, no resident size lie.
+
+Corrected CjkCacheBench (source SHA256
+`e8cbd78247857b40491fa5707b530be544b4563a88917563f57f4a8445d22d04`):
+64 measured batches of 16 repeated labels after warmup for each capacity.
+
+| Capacity | cold µs | batch p50 µs | p95 µs | p99 µs | warm hits/misses | resident alpha high water |
+|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 1706 | 122 | 135 | 159 | 12288 / 0 | 2965 B |
+| 512 | 1508 | 138 | 260 | 467 | 12288 / 0 | 2965 B |
+
+Checksum 17,711,104 in both runs. These are bounded actual local batch timings,
+not allocation, RSS, sustained FPS, desktop or hardware latency measurements.
+
+Native binaries SHA256: IndexedMaskCache
+`f0a2112997b9faef309520dd0fc6b5da91e22121435be0988a18f41043284a7d`;
+CjkDenseLabel
+`6f3f282972dce6bb2814387b53f8428c85c9f0398554a9948e63bdd77cdd03b7`;
+CjkCacheBench
+`ef31d104d3ca43c0ebeefb27dc8a6288ea656c054b61d120abd44d98f12b396f`.
+Dense raw stdout SHA256 `6f64bb2cf9cf6a6f9193871dfc0a5789049eea625eebf770c2ae950f8af9d11f`;
+benchmark stdout SHA256 `e0a55479ed350f7c50ad3f8e3fc1b1888adac7be98a6839b1853a4796b4ab170`.
+
 No regional locl parity, visible GPU/CPU/WARP desktop, physical IME, allocation
 measurement, or cross-platform font support claimed until independent actual gates.
-No legacy version retry.
+Use the exact declared adjacent wang-toolchain.toml; no legacy version retry.

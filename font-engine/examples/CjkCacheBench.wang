@@ -3,9 +3,6 @@
 // Separate first call, warmups and 64 timed batches of 16 repeated labels.
 import "../src/FontEngine.wang" as FontEngine;
 import "../src/LabelLayout.wang" as LabelLayout;
-fn Sort(values:List<int64>){
-    for i in 1..values.Len(){const value=values.Get(i);var j=i;while(j>0&&values.Get(j-1)>value){values.Set(j,values.Get(j-1));j-=1;}values.Set(j,value);}
-}
 fn Run(capacity:int32){
     const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
     const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
@@ -23,7 +20,9 @@ fn Run(capacity:int32){
             Assert(out.Ok&&out.EndPenXQ6==first.EndPenXQ6&&out.AlphaBytes==first.AlphaBytes);check+=out.EndPenXQ6;}
         const stop=Time.NowUs();Assert(stop>=start);samples.Set(sample,stop-start);
     }
-    Sort(samples);const after=sans.Stats();AssertEq(check,first.EndPenXQ6*1024);
+    // Sort the locally owned sample list; a borrowed parameter is readonly.
+    for i in 1..samples.Len(){const value=samples.Get(i);var j=i;while(j>0&&samples.Get(j-1)>value){samples.Set(j,samples.Get(j-1));j-=1;}samples.Set(j,value);}
+    const after=sans.Stats();AssertEq(check,first.EndPenXQ6*1024);
     Assert(after.MaskEntries<=capacity&&after.MaskAlphaBytes<=2097152);
     Io.Println("capacity="+ToString(capacity)+" cold_us="+ToString(cold)+" samples=64 labels_per_batch=16 batch_us_p50="+ToString(samples.Get(31))+
         " p95="+ToString(samples.Get(60))+" p99="+ToString(samples.Get(63))+" warm_mask_hits="+ToString(after.MaskHits-before.MaskHits)+
