@@ -76,3 +76,14 @@ fn popup_escapes_and_restores_parent_clip(){
     Viewport.reset(s,100,200);AssertEq(s.depth,0);Assert(!s.frames.Get(s.depth).active);
     AssertEq(s.frames.Len(),2);
 }
+
+@Test
+fn RevealExtremeVirtualBoundsDoesNotWrap(){
+    const s=Viewport.scroll();
+    Assert(Viewport.configure(s,64,64,256,256,"auto","auto"));
+    Viewport.reveal(s,9223372036854775806,9223372036854775806,9223372036854775807,9223372036854775807);
+    AssertEq(s.x,192);AssertEq(s.y,192);
+    Viewport.reveal(s,-9223372036854775807-1,-9223372036854775807-1,1,1);
+    AssertEq(s.x,0);AssertEq(s.y,0);
+    Viewport.reveal(s,80,80,8,8);AssertEq(s.x,24);AssertEq(s.y,24);
+}

@@ -77,8 +77,14 @@ pub fn configure(s:Scroll,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)
 pub fn advance(s:Scroll,dx:int64,dy:int64){s.Advance(dx,dy);}
 pub fn drag(s:Scroll,vertical:bool,start:int64){s.Drag(vertical,start);}
 fn nearest(p:int64,size:int64,x:int64,w:int64)->int64{
-    if(w>=size){return Math.Imax(x,Math.Imin(p,x+w-size));}
-    return Math.Imin(x,Math.Imax(p,x+w-size));
+    // w>0 and configured viewport size≤1e9: signed offset is exact.
+    // Saturate before addition, not after a wrapped rectangle end.
+    const offset=w-size;var end:int64=x;
+    if(offset>0&&x>9223372036854775807-offset){end=9223372036854775807;}
+    else if(offset<0&&x<(-9223372036854775807-1)-offset){end= -9223372036854775807-1;}
+    else{end=x+offset;}
+    if(w>=size){return Math.Imax(x,Math.Imin(p,end));}
+    return Math.Imin(x,Math.Imax(p,end));
 }
 pub fn reveal(s:Scroll,x:int64,y:int64,w:int64,h:int64){s.Reveal(x,y,w,h);}
 
