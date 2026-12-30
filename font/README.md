@@ -1,7 +1,7 @@
 # Wang-owned pinned TrueType glyphs
 
 Independent pure Wang typed subpackage:
-    font = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "font" } }
+    Font = { git_package = { origin = "https://github.com/neko233-com/wang-gui", branch = "main", subdir = "font" } }
 Provision exact reviewed named commit. Caller explicitly supplies an authorized
 path to the existing publicly bundled OFL NotoSansSC-Regular.ttf, not a
 system font family or arbitrary download. Preserve the existing
@@ -13,14 +13,61 @@ OpenNotoSansSC requires exact original static TrueType font, size 10,559,284
 bytes, full SHA-256 d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16
 independently verified against existing notice. The embedded 41 SHA-256
 block digests were derived by streaming that exact licensed file.
-Runtime reads via one checked held no-follow binary reader, blocks ≤256 KiB
-(one cached independently owned verified block), verifies each block digest
-on open and on cache eviction/re-read; requested windows ≤256 KiB and
-copied from verified blocks. No whole-font allocation, unbounded read,
-path reopen, system rasterizer or external font API. A held descriptor is not
-an arbitrary mutable-file snapshot; cached verified bytes and revalidation
-ensure admitted logical bytes match the original pin. Call Close to release
-the exact owned reader; failure/closed face cannot measure/raster new glyphs.
+One held no-follow reader verifies all 41 SHA-256 block pins on admission.
+Every subsequent cache miss checks the exact read length and the digest
+again using the typed byte-stream SHA-256 API. The verified bytes stay
+private to that Face. Pages 0 and 1 cover the directory, hmtx and loca of
+this exact font. Five FIFO slots hold other pages. The seven 256 KiB pages
+retain at most 1,835,008 bytes. The separate cmap and lazy GPOS tables use
+17,699 and 41,080 bytes respectively. Scalar metrics and loca entries are
+read directly on page hits. Cross-page reads join only the requested
+window, capped at 256 KiB. No whole-font buffer or path reopen is needed.
+
+`Face.PageStatus()` returns counters for resident pages, their bytes,
+successful page verifications, cache hits and evictions. It exposes no
+file handle, pins or page data. A held descriptor does not freeze external
+file changes. Previously verified pages remain immutable to callers and
+new reads fail closed on a mismatch. Call `Close()` to drop the resident
+pages, tables and held reader. Failed or closed faces cannot supply glyphs.
+
+### Windows x64 page regression
+
+From the repository root, use the pinned Wang 1.0.11 and original OFL font.
+
+```powershell
+$env:CWANG = '0'
+$w = & ./scripts/resolve-wang.ps1
+& $w check font
+& $w test font/tests --strict -j 1
+& $w test font/tests --strict --native -j 1
+& $w build font/tests/PageWorkload.wang -o build/Pages --mode server --no-plugins
+& ./build/Pages/wang-gui-font.exe
+```
+
+The focused suite passed 10/10 in the VM and 10/10 natively. It exercises
+the exact A and 中 mask hashes, glyph 9620 crossing pages 12 and 13, mutation
+of a returned outline, eviction and revalidation, wrong-size input and close.
+The repository source boundary passed 9/9 in each mode.
+
+On Windows x64 with Wang SHA-256
+`8f8adccfaf6247f1e721398d661f41ace7775c055b944ca0f88915602d89016b`,
+the same native workload ran three times per version, alternating the
+single-page implementation from `c33e8b2` and this implementation. Each
+process opened one face and ran three passes of kerned layout, metrics
+and outline reads on `Il1 AV To 资源管理器 骨骼网格`, 60 glyph occurrences
+with checksum 42840. Medians were measured with one CPU affinity and
+below-normal priority.
+
+| Measurement | Single page | Seven pages |
+|---|---:|---:|
+| Open and verify | 79,779 µs | 40,756 µs |
+| Layout, metrics and outlines | 307,485 µs | 20,207 µs |
+| Observed peak process working set | 300.43 MiB | 52.43 MiB |
+
+The working set was sampled from Windows `PeakWorkingSet64` while each
+process was live, so brief peaks at exit can be missed. These figures cover
+the focused workload only. Full application frames, GPU memory and atlas
+uploads require separate measurements.
 
 ## Scope
 
@@ -86,8 +133,8 @@ keeps spaces and empty/trailing lines, resets pair adjustment on line
 breaks; oversized individual glyph fails. This is scalar-break layout,
 not locale line-breaking, word wrapping, shaping, bidi or fallback.
 `MeasureScalars` retains its original unkerned single-line contract.
-Opt-in kerning uses the same pinned 41,080-byte GPOS (one bounded held
-read per layout): exact `kern` feature pair-position type 2 formats 1/2,
+Opt-in kerning reuses the same pinned 41,080-byte GPOS table after its first
+bounded read per face. It supports `kern` feature pair-position type 2 formats 1/2,
 xAdvance of first glyph only, no optional palt/vkrn/mark features. Unsupported
 lookup/value format fails closed. Coverage/classes and pair offsets are
 range-checked; no claim of general arbitrary-font validation. Existing

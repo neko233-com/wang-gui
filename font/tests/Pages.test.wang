@@ -1,0 +1,43 @@
+import "../src/Font.wang" as Font;
+@Version("1")
+
+@Test
+fn PinnedMetadataAndCrossPageGlyphs(){
+    const face=Font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");
+    AssertEq(face.Code,"");Assert(face.Ok);
+    const first=face.PageStatus();
+    AssertEq(first.Verified,41);AssertEq(first.Pages,2);AssertEq(first.Bytes,524288);
+    AssertEq(face.Metrics(65).Advance,608);AssertEq(face.Metrics(20013).LeftBearing,96);
+    Assert(face.LayoutScalars("AV To 资源管理器",100000,true).Ok);
+    AssertEq(face.PageStatus().Verified,41);
+    // The pinned glyph 9620 starts on page 12 and continues on 13.
+    AssertEq(face.GlyphIndex(20892),9620);
+    const cross=face.Outline(20892);Assert(cross.Ok);Assert(cross.Points.Len()>0);
+    const warm=face.PageStatus();AssertEq(warm.Verified,43);AssertEq(warm.Pages,4);
+    const old=cross.Points[0].X;cross.Points[0].X=old+1;
+    AssertEq(face.Outline(20892).Points[0].X,old);AssertEq(face.PageStatus().Verified,43);
+    Assert(face.PageStatus().Hits>warm.Hits);
+    // Distinct pinned glyphs on pages 14, 15, 16 and 39 force FIFO eviction.
+    const scalars:[int32]=[21964,22898,23758,20566];
+    for i in 0..scalars.Len(){Assert(face.Outline(scalars[i]).Ok);}
+    const full=face.PageStatus();AssertEq(full.Pages,7);AssertEq(full.Evictions,1);Assert(full.Bytes<=1835008);
+    Assert(face.Metrics(65).Ok);Assert(face.Metrics(20013).Ok);
+    AssertEq(face.PageStatus().Verified,full.Verified);
+    AssertEq(face.Outline(19968).Ok,true);
+    AssertEq(face.PageStatus().Verified,full.Verified+1);
+    Assert(face.Close());Assert(!face.Close());
+    AssertEq(face.PageStatus().Pages,0);AssertEq(face.PageStatus().Bytes,0);
+    Assert(!face.Outline(20892).Ok);Assert(!face.Metrics(65).Ok);
+}
+
+@Test
+fn FacePagesPreservePinnedMasksAndRejectWrongFile(){
+    const bad=Font.OpenNotoSansSC("fonts/OFL-NotoSansSC.txt");
+    Assert(!bad.Ok);AssertEq(bad.PageStatus().Pages,0);AssertEq(bad.FontSha256(),"");
+    const face=Font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");Assert(face.Ok);
+    const a=face.RasterScalar(65,20);const z=face.RasterScalar(20013,20);
+    Assert(a.Ok&&z.Ok);
+    AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(a.Alpha)),"f0b70b2bcca0541f667a9c7771faa1682f83a6355bb4ede159a797dfc5e3e9fe");
+    AssertEq(Crypto.Sha256Hex(Crypto.HexEncode(z.Alpha)),"03c4bd06d3bef5146c955861e91d475c680a66e80f7fb7dc294d18d659abcb26");
+    Assert(face.Close());
+}

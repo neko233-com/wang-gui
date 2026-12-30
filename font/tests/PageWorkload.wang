@@ -1,0 +1,24 @@
+import "../src/Font.wang" as Font;
+@Version("1")
+
+// Run from the wang-gui root with the existing, licensed font.
+fn main(){
+    const start=Time.NowUs();
+    const face=Font.OpenNotoSansSC("fonts/NotoSansSC-Regular.ttf");
+    Assert(face.Ok);
+    const opened=Time.NowUs();
+    var count=0;var sum:int64=0;
+    for pass in 0..3{
+        const layout=face.LayoutScalars("Il1 AV To 资源管理器 骨骼网格",100000,true);
+        Assert(layout.Ok);AssertEq(layout.Glyphs.Len(),20);
+        for i in 0..layout.Glyphs.Len(){
+            const g=layout.Glyphs[i];const m=face.Metrics(g.Scalar);
+            Assert(m.Ok);AssertEq(m.Glyph,g.Glyph);
+            const outline=face.Outline(g.Scalar);Assert(outline.Ok);
+            sum+=m.Advance+outline.Points.Len();count+=1;
+        }
+    }
+    const done=Time.NowUs();
+    Assert(face.Close());Assert(!face.Metrics(65).Ok);
+    Io.Println("glyphs="+ToString(count)+" checksum="+ToString(sum)+" open_us="+ToString(opened-start)+" query_us="+ToString(done-opened));
+}
