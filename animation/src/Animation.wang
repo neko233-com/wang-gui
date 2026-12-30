@@ -1,0 +1,177 @@
+// Explicit monotonic microsecond clock; bounded scalar lanes. No wall clock,
+// callback invocation, native state, or mutation of consumer widgets.
+import Tween;
+
+const MaxClock:int64 = 4000000000000000000;
+const MaxSegment:int64 = 1000000000000;
+const MaxCycles:int32 = 1000000;
+const MaxValue:float64 = 1000000000.0;
+
+fn validValue(x:float64)->bool { return x-x==0.0 && x>=-MaxValue && x<=MaxValue; }
+fn validEase(e:int32)->bool { return e>=0 && e<=8; }
+fn ease(e:int32,t:float64)->float64 {
+    if(e==1){return Tween.QuadIn(t);}
+    if(e==2){return Tween.QuadOut(t);}
+    if(e==3){return Tween.QuadInOut(t);}
+    if(e==4){return Tween.CubicIn(t);}
+    if(e==5){return Tween.CubicOut(t);}
+    if(e==6){return Tween.CubicInOut(t);}
+    if(e==7){return Tween.BackOut(t);}
+    if(e==8){return Tween.BounceOut(t);}
+    return Tween.Linear(t);
+}
+
+pub class Segment {
+    private Begin:int64; private End:int64; private From:float64;
+    private To:float64; private Easing:int32;
+}
+pub class Lane {
+    private Id:int64; private Target:int64; private Channel:int32;
+    private State:int32; private Event:int32;
+    private Initial:float64; private Value:float64;
+    private Offset:int64; private Length:int64; private Cycles:int32;
+    private Loop:bool; private Reduced:bool; private Segments:List<Segment>;
+}
+// State 0 free,1 editable,2 active,3 complete,4 cancelled; Event 0 none,
+// 1 completion,2 cancellation. An event is consumed explicitly, once.
+pub class Timeline {
+    private Lanes:List<Lane>; private Capacity:int32; private KeyCapacity:int32;
+    private Clock:int64; private Position:int64; private Serial:int64;
+    private Running:bool; private Started:bool;
+
+    fn Find(id:int64)->int32 {
+        if(id<=0){return -1;}
+        var i:int32=0;
+        while(i<self.Lanes.Len()){
+            const row=self.Lanes.Get(i);
+            if(row.State!=0 && row.Id==id){return i;}
+            i+=1;
+        }
+        return -1;
+    }
+    pub fn Add(target:int64,channel:int32,initial:float64,offset:int64,cycles:int32,loop:bool,reduced:bool)->int64 {
+        if(target<=0 || channel<0 || !validValue(initial) || offset<0 || offset>MaxSegment || cycles<1 || cycles>MaxCycles || (loop && reduced) || self.Started || self.Serial>=MaxClock){return 0;}
+        var i:int32=0; var free:int32=-1;
+        while(i<self.Lanes.Len()){
+            const row=self.Lanes.Get(i);
+            if(row.State!=0 && row.Target==target && row.Channel==channel){return 0;}
+            if(row.State==0 && free<0){free=i;}
+            i+=1;
+        }
+        if(free<0){return 0;}
+        const row=self.Lanes.Get(free); self.Serial+=1;
+        row.Id=self.Serial; row.Target=target; row.Channel=channel; row.State=1; row.Event=0;
+        row.Initial=initial; row.Value=initial; row.Offset=offset; row.Length=0;
+        row.Cycles=cycles; row.Loop=loop; row.Reduced=reduced; row.Segments.Clear();
+        return row.Id;
+    }
+    // Each append is an ordered sequence segment; delay holds the prior value.
+    pub fn Append(id:int64,delay:int64,duration:int64,to:float64,easing:int32)->bool {
+        const i=self.Find(id); if(i<0 || delay<0 || duration<0 || delay>MaxSegment || duration>MaxSegment || !validValue(to) || !validEase(easing)){return false;}
+        const row=self.Lanes.Get(i);
+        if(row.State!=1 || row.Segments.Len()>=self.KeyCapacity || row.Length>MaxSegment-delay || row.Length+delay>MaxSegment-duration){return false;}
+        var from=row.Initial;
+        if(row.Segments.Len()>0){from=row.Segments.Get(row.Segments.Len()-1).To;}
+        const begin=row.Length+delay; const end=begin+duration;
+        row.Segments.Push(new Segment{Begin:begin,End:end,From:from,To:to,Easing:easing});
+        row.Length=end; return true;
+    }
+    fn Evaluate(i:int32) {
+        const row=self.Lanes.Get(i);
+        if(row.State!=2){return;}
+        if(self.Position<row.Offset){row.Value=row.Initial;return;}
+        const active=self.Position-row.Offset;
+        const last=row.Segments.Get(row.Segments.Len()-1).To;
+        if(row.Reduced || row.Length==0 || (!row.Loop && active>=row.Length*(row.Cycles as int64))){
+            row.Value=last;row.State=3;row.Event=1;return;
+        }
+        const t=active%row.Length;
+        // Upper bound over end times skips completed and zero-width segments;
+        // exact boundary chooses the next segment or iteration.
+        var lo:int32=0; var hi=row.Segments.Len();
+        while(lo<hi){const m=lo+(hi-lo)/2; if(row.Segments.Get(m).End<=t){lo=m+1;}else{hi=m;}}
+        if(lo==row.Segments.Len()){row.Value=last;return;}
+        const s=row.Segments.Get(lo);
+        if(t<s.Begin){row.Value=s.From;return;}
+        const p=(t-s.Begin) as float64 / ((s.End-s.Begin) as float64);
+        row.Value=s.From+(s.To-s.From)*ease(s.Easing,p);
+    }
+    fn EvaluateAll() {
+        var i:int32=0;while(i<self.Lanes.Len()){self.Evaluate(i);i+=1;}
+    }
+    pub fn Start(now:int64)->bool {
+        if(self.Started || now<0 || now>MaxClock){return false;}
+        var i:int32=0;var n:int32=0;
+        while(i<self.Lanes.Len()){
+            const row=self.Lanes.Get(i);
+            if(row.State==1){if(row.Segments.Len()==0 || (row.Loop && row.Length==0)){return false;} n+=1;}
+            i+=1;
+        }
+        if(n==0){return false;}
+        self.Clock=now;self.Position=0;self.Started=true;self.Running=true;
+        i=0;while(i<self.Lanes.Len()){const row=self.Lanes.Get(i);if(row.State==1){row.State=2;}i+=1;}
+        self.EvaluateAll();return true;
+    }
+    pub fn Advance(now:int64)->bool {
+        if(!self.Started || now<self.Clock || now>MaxClock){return false;}
+        const delta=now-self.Clock;
+        if(self.Running && self.Position>MaxClock-delta){return false;}
+        self.Clock=now;
+        if(self.Running){self.Position+=delta;self.EvaluateAll();}
+        return true;
+    }
+    pub fn Pause(now:int64)->bool {if(!self.Running || !self.Advance(now)){return false;}self.Running=false;return true;}
+    pub fn Resume(now:int64)->bool {if(self.Running || !self.Advance(now)){return false;}self.Running=true;return true;}
+    // Seek only affects still-active lanes; terminal lanes never revive or emit
+    // another completion. Seeking while paused updates samples explicitly.
+    pub fn Seek(position:int64)->bool {if(!self.Started || position<0 || position>MaxClock){return false;}self.Position=position;self.EvaluateAll();return true;}
+    pub fn Cancel(id:int64)->bool {
+        const i=self.Find(id);if(i<0){return false;}const row=self.Lanes.Get(i);
+        if(row.State!=1 && row.State!=2){return false;}row.State=4;row.Event=2;return true;
+    }
+    // Interrupt an active lane from its current sampled value. Prior event is
+    // cancellation, returned under old identity in a separate terminal slot.
+    // Refuse if no free slot; do not silently discard prior completion/event.
+    pub fn Interrupt(id:int64,duration:int64,to:float64,easing:int32)->int64 {
+        const i=self.Find(id);if(i<0 || duration<0 || duration>MaxSegment || !validValue(to) || !validEase(easing) || self.Serial>=MaxClock || self.Position>MaxClock-duration){return 0;}
+        const old=self.Lanes.Get(i);if(old.State!=2){return 0;}
+        var j:int32=0;var free:int32=-1;
+        while(j<self.Lanes.Len()){if(self.Lanes.Get(j).State==0){free=j;break;}j+=1;}
+        if(free<0){return 0;}
+        const row=self.Lanes.Get(free);self.Serial+=1;
+        row.Id=self.Serial;row.Target=old.Target;row.Channel=old.Channel;row.State=2;row.Event=0;
+        row.Initial=old.Value;row.Value=old.Value;row.Offset=self.Position;row.Length=duration;
+        row.Cycles=1;row.Loop=false;row.Reduced=old.Reduced;row.Segments.Clear();
+        row.Segments.Push(new Segment{Begin:0,End:duration,From:old.Value,To:to,Easing:easing});
+        old.State=4;old.Event=2;self.Evaluate(free);return row.Id;
+    }
+    pub fn CapacityCount()->int32{return self.Capacity;}
+    pub fn PositionUs()->int64{return self.Position;}
+    pub fn IdAt(slot:int32)->int64{if(slot<0 || slot>=self.Capacity){return 0;}const row=self.Lanes.Get(slot);if(row.State==0){return 0;}return row.Id;}
+    // Direct stable-slot access for a single O(capacity) frame traversal.
+    pub fn StateAt(slot:int32)->int32{if(slot<0 || slot>=self.Capacity){return 0;}return self.Lanes.Get(slot).State;}
+    pub fn ValueAt(slot:int32)->float64{if(slot<0 || slot>=self.Capacity){return 0.0;}const row=self.Lanes.Get(slot);if(row.State==0){return 0.0;}return row.Value;}
+    pub fn TargetAt(slot:int32)->int64{if(slot<0 || slot>=self.Capacity){return 0;}const row=self.Lanes.Get(slot);if(row.State==0){return 0;}return row.Target;}
+    pub fn ChannelAt(slot:int32)->int32{if(slot<0 || slot>=self.Capacity){return -1;}const row=self.Lanes.Get(slot);if(row.State==0){return -1;}return row.Channel;}
+    pub fn TakeEventAt(slot:int32)->int32{if(slot<0 || slot>=self.Capacity){return 0;}const row=self.Lanes.Get(slot);if(row.State==0){return 0;}const e=row.Event;row.Event=0;return e;}
+    pub fn StateOf(id:int64)->int32{const i=self.Find(id);if(i<0){return 0;}return self.Lanes.Get(i).State;}
+    pub fn ValueOf(id:int64)->float64{const i=self.Find(id);if(i<0){return 0.0;}return self.Lanes.Get(i).Value;}
+    pub fn TargetOf(id:int64)->int64{const i=self.Find(id);if(i<0){return 0;}return self.Lanes.Get(i).Target;}
+    pub fn ChannelOf(id:int64)->int32{const i=self.Find(id);if(i<0){return -1;}return self.Lanes.Get(i).Channel;}
+    pub fn TakeEvent(id:int64)->int32{const i=self.Find(id);if(i<0){return 0;}const row=self.Lanes.Get(i);const e=row.Event;row.Event=0;return e;}
+    pub fn Release(id:int64)->bool{const i=self.Find(id);if(i<0){return false;}const row=self.Lanes.Get(i);if((row.State!=3 && row.State!=4) || row.Event!=0){return false;}row.State=0;row.Id=0;row.Segments.Clear();return true;}
+    // Reset only an empty timeline; identity serial never rewinds.
+    pub fn Reset()->bool{var i:int32=0;while(i<self.Lanes.Len()){if(self.Lanes.Get(i).State!=0){return false;}i+=1;}self.Started=false;self.Running=false;self.Position=0;self.Clock=0;return true;}
+}
+
+pub fn Create(capacity:int32,keysPerLane:int32)->Timeline {
+    // Invalid request returns a sealed zero-capacity scheduler, not a huge allocation.
+    var cap=capacity;var keys=keysPerLane;
+    if(cap<1 || cap>1024 || keys<1 || keys>256 || cap*keys>16384){cap=0;keys=0;}
+    const result=new Timeline{Lanes:List.New(),Capacity:cap,KeyCapacity:keys,Clock:0,Position:0,Serial:0,Running:false,Started:false};
+    var i:int32=0;while(i<cap){result.Lanes.Push(new Lane{Id:0,Target:0,Channel:0,State:0,Event:0,Initial:0.0,Value:0.0,Offset:0,Length:0,Cycles:1,Loop:false,Reduced:false,Segments:List.New()});i+=1;}
+    return result;
+}
+// Channel adapters keep easing generic. GUI can bind x/y/scale/rotation/RGBA
+// as independent lanes. Color channel conversion clamps overshoot explicitly.
+pub fn ColorByte(value:float64)->int32{if(value-value!=0.0 || value<=0.0){return 0;}if(value>=255.0){return 255;}return (value+0.5) as int32;}

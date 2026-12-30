@@ -1,0 +1,67 @@
+import "../src/Animation.wang" as Animation;
+import Assert;
+
+@Test
+fn sequences_parallel_pause_seek_and_once() {
+    const tl=Animation.Create(4,8);
+    const a=tl.Add(1,0,0.0,10,2,false,false);
+    const b=tl.Add(1,1,1.0,0,1,false,false);
+    Assert.True(a>0 && b>a);
+    Assert.True(tl.Append(a,5,10,10.0,0));
+    Assert.True(tl.Append(a,5,10,20.0,0));
+    Assert.True(tl.Append(b,0,100,101.0,0));
+    Assert.True(tl.Start(1000));
+    Assert.True(tl.Advance(1020));Assert.True(tl.ValueOf(a)==5.0);Assert.True(tl.ValueOf(b)==21.0);
+    Assert.True(tl.Pause(1025));Assert.True(tl.ValueOf(a)==10.0);
+    Assert.True(tl.Advance(5000));Assert.True(tl.PositionUs()==25);
+    Assert.True(tl.Seek(35));Assert.True(tl.ValueOf(a)==15.0);
+    Assert.True(tl.Resume(6000));Assert.True(tl.Advance(6010));Assert.True(tl.ValueOf(a)==0.0);
+    Assert.True(tl.Advance(6100));Assert.True(tl.ValueOf(a)==20.0 && tl.StateOf(a)==3);
+    Assert.True(tl.TakeEvent(a)==1 && tl.TakeEvent(a)==0);
+    Assert.True(tl.TakeEvent(b)==1 && tl.TakeEvent(b)==0);
+    Assert.True(tl.Seek(0));Assert.True(tl.ValueOf(a)==20.0 && tl.TakeEvent(a)==0);
+    Assert.True(tl.Release(a) && tl.Release(b) && tl.Reset());
+    const c=tl.Add(1,0,0.0,0,1,false,false);Assert.True(c>b && tl.StateOf(a)==0);
+}
+
+@Test
+fn zero_reduced_repeat_and_interruption() {
+    const tl=Animation.Create(5,4);
+    const a=tl.Add(2,0,0.0,0,1,false,false);
+    const b=tl.Add(2,1,0.0,5,1,false,true);
+    const c=tl.Add(2,2,0.0,0,1,true,false);
+    Assert.True(tl.Append(a,0,0,2.0,0));Assert.True(tl.Append(a,0,10,12.0,0));
+    Assert.True(tl.Append(b,0,100,10.0,8));Assert.True(tl.Append(c,0,10,10.0,0));
+    Assert.True(tl.Start(0));Assert.True(tl.ValueOf(a)==2.0);
+    Assert.True(tl.Advance(5));Assert.True(tl.ValueOf(a)==7.0 && tl.ValueOf(b)==10.0);
+    Assert.True(tl.TakeEvent(b)==1);Assert.True(tl.Advance(6));
+    const d=tl.Interrupt(a,10,18.0,0);Assert.True(d>c && tl.ValueOf(d)==8.0);
+    Assert.True(tl.StateOf(a)==4 && tl.TakeEvent(a)==2 && tl.TakeEvent(a)==0);
+    Assert.True(tl.Advance(10));Assert.True(tl.ValueOf(c)==0.0 && tl.ValueOf(d)==12.0);
+    Assert.True(tl.Advance(1000000000000));Assert.True(tl.ValueOf(d)==18.0 && tl.TakeEvent(d)==1);
+    Assert.True(tl.ValueOf(c)==0.0 && tl.TakeEvent(c)==0);
+    Assert.True(tl.Cancel(c) && tl.TakeEvent(c)==2 && !tl.Cancel(c));
+}
+
+@Test
+fn bounds_bad_clock_no_hidden_state_changes() {
+    const invalid=Animation.Create(1024,256);Assert.True(invalid.CapacityCount()==0);
+    const tl=Animation.Create(2,1);
+    const a=tl.Add(1,0,0.0,0,1,false,false);
+    Assert.True(tl.Add(1,0,0.0,0,1,false,false)==0);
+    Assert.True(!tl.Append(a,0,1,1.0,9));Assert.True(!tl.Append(a,1000000000000,1,1.0,0));
+    Assert.True(!tl.Start(0));Assert.True(tl.StateOf(a)==1);
+    Assert.True(tl.Append(a,0,10,10.0,0));Assert.True(!tl.Append(a,0,1,2.0,0));
+    const b=tl.Add(1,1,0.0,0,1,true,false);
+    Assert.True(tl.Append(b,0,1,1.0,0));Assert.True(tl.Start(0));
+    Assert.True(tl.Interrupt(a,0,100.0,0)==0 && tl.StateOf(a)==2);
+    Assert.True(tl.Advance(1));Assert.True(!tl.Advance(0));Assert.True(tl.PositionUs()==1);
+    Assert.True(tl.Seek(4000000000000000000));Assert.True(!tl.Advance(2));
+    Assert.True(tl.PositionUs()==4000000000000000000);
+    Assert.True(tl.TakeEvent(a)==1 && tl.Release(a));
+    Assert.True(tl.Interrupt(b,1,1.0,0)==0 && tl.StateOf(b)==2);
+    Assert.True(tl.IdAt(0)==0 && tl.IdAt(1)==b && tl.TargetAt(1)==1 && tl.ChannelAt(1)==1);
+    Assert.True(tl.StateAt(0)==0 && tl.TakeEventAt(0)==0);
+    Assert.True(!tl.Release(b) && !tl.Reset());
+    Assert.True(Animation.ColorByte(-5.0)==0 && Animation.ColorByte(300.0)==255 && Animation.ColorByte(1.6)==2);
+}

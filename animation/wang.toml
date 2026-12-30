@@ -1,0 +1,8 @@
+[package]
+name = "wang-gui-animation"
+version = "0.1.0"
+entry = "src/Animation.wang"
+description = "Deterministic bounded GUI animation timeline"
+
+[dependencies]
+Tween = { git = "https://github.com/neko233-com/wang-tween", branch = "main" }
