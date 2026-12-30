@@ -359,6 +359,12 @@ fn ValidateGlyphAtlas(selection:GlyphFontSelection,atlasPlanSha256:string,pages:
     }
     return new GlyphBatchReceipt{Ok:true,Code:"",SelectionKey:key,AtlasGenerationSha256:Crypto.Sha256(canonical.Join("")),Glyphs:glyphs.Len(),Commands:0};
 }
+// Exact straight RGBA8 tint: RGB in upper24 bits, opacity in low8.
+// Invalid input maps to -1, outside the admitted 32-bit unsigned range.
+// Scalar grouping avoids a heap command and over-wide method signatures.
+pub fn TextureTint(rgb:int64,opacity:int64)->int64{
+    if(!ValidColor(rgb,opacity)){return -1;}return rgb*256+opacity;
+}
 pub class TextureFrame {
     Width:int64;Height:int64;ClearRGB:int64;Budget:int32;Ok:bool;Semantic:DrawList;Records:List<TextureRecord>;
     pub fn Count()->int32{return self.Records.Len();}
@@ -378,8 +384,9 @@ pub class TextureFrame {
     }
     // Explicit normalized Q16 UVs, signed Q8 positions. Sampler0 nearest;
     // sampler1 premultiplied-linear reconstruction (no transparent RGB bleed).
-    pub fn TextureTriangle(handle:int64,sampler:int32,ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,u0:int64,v0:int64,u1:int64,v1:int64,u2:int64,v2:int64,rgb:int64,opacity:int64)->bool{
-        if(!self.Ok||handle<=0||(sampler!=0&&sampler!=1)||!ValidColor(rgb,opacity)||!Q8(ax)||!Q8(ay)||!Q8(bx)||!Q8(by)||!Q8(cx)||!Q8(cy)||!ValidUV(u0)||!ValidUV(v0)||!ValidUV(u1)||!ValidUV(v1)||!ValidUV(u2)||!ValidUV(v2)){return false;}
+    pub fn TextureTriangle(handle:int64,sampler:int32,ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,u0:int64,v0:int64,u1:int64,v1:int64,u2:int64,v2:int64,tint:int64)->bool{
+        if(!self.Ok||handle<=0||(sampler!=0&&sampler!=1)||tint<0||tint>4294967295||!Q8(ax)||!Q8(ay)||!Q8(bx)||!Q8(by)||!Q8(cx)||!Q8(cy)||!ValidUV(u0)||!ValidUV(v0)||!ValidUV(u1)||!ValidUV(v1)||!ValidUV(u2)||!ValidUV(v2)){return false;}
+        const rgb=tint/256;const opacity=tint%256;
         if(opacity==0||(bx-ax)*(cy-ay)==(by-ay)*(cx-ax)){return true;}
         const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];const base=new PaintCommand{Kind:3,RGB:rgb,Opacity:opacity,AX:ax,AY:ay,BX:bx,BY:by,CX:cx,CY:cy,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height};
         if(!ValidTexturedGeometry(base,self.Width,self.Height)){return true;}if(self.Records.Len()>=self.Budget){return false;}
@@ -391,7 +398,8 @@ pub class TextureFrame {
         if(!self.Ok||!ValidRect(x,y,w,h)||w<1||h<1||handle<=0||(sampler!=0&&sampler!=1)||!ValidUV(u0)||!ValidUV(v0)||!ValidUV(u1)||!ValidUV(v1)||!ValidColor(rgb,opacity)){return false;}
         if(opacity==0){return true;}if(self.Records.Len()+2>self.Budget){return false;}
         const a=x*256;const b=y*256;const c=(x+w)*256;const d=(y+h)*256;
-        return self.TextureTriangle(handle,sampler,a,b,c,b,a,d,u0,v0,u1,v0,u0,v1,rgb,opacity)&&self.TextureTriangle(handle,sampler,a,d,c,b,c,d,u0,v1,u1,v0,u1,v1,rgb,opacity);
+        const tint=TextureTint(rgb,opacity);
+        return self.TextureTriangle(handle,sampler,a,b,c,b,a,d,u0,v0,u1,v0,u0,v1,tint)&&self.TextureTriangle(handle,sampler,a,d,c,b,c,d,u0,v1,u1,v0,u1,v1,tint);
     }
     // All glyph geometry is exactly its physical raster size, no stretch.
     // Selection and page content keys are advisory identity; only backend

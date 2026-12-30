@@ -64,7 +64,10 @@ never include semantic IDs and hit ownership remains separate.
 `CreateTextureFrame`, `AppendPaint(layer:DrawList)` (balanced independently
 validated v1 layer with matched extent/clear, root clip; no reordering and
 one final clear; preserve hit occurrence order), `TextureTriangle` signed
-Q8 XY/normalized Q16 UV, `TextureRectangle` integer pixel rectangle/full or
+Q8 XY/normalized Q16 UV with final checked packed RGBA8 tint from
+`TextureTint(rgb, opacity)` (RGB0..0xffffff, opacity0..255; no heap command;
+invalid packed range refuses before append). `TextureRectangle` retains
+its separate rgb/opacity inputs and integer pixel rectangle/full or
 cropped/flipped UV (two triangles, conservative capacity precheck), `Hit`,
 `PushClip`/`PopClip`, `PacketV2()`. `InspectPacketV2` independent shape,
 `PrepareSurfaceFrameV2` copies + exact reparse/dimensions. Current v1

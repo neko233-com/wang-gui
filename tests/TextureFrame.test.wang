@@ -9,8 +9,10 @@ fn TextureUploadExactOwnedBytesAndCaps(){
 @Test
 fn TextureFrameMixedLayerExactCanonicalAndVersionBoundary(){
     var layer=DrawList.Create(24,16,0x102030,8,4);Assert(layer.Rectangle(0,0,10,10,0xff0000,255));Assert(layer.Hit("row",0,0,10,10));var frame=DrawList.CreateTextureFrame(24,16,0x102030,8,4);
-    Assert(frame.AppendPaint(layer));Assert(frame.TextureRectangle(12345,0,2,2,8,8,0,0,65536,65536,0xffffff,255));Assert(frame.PushClip(12,2,8,8));Assert(frame.TextureTriangle(23456,1,12*256+128,2*256,20*256,2*256,12*256,10*256,0,0,65536,0,0,65536,0x80ffff,128));Assert(frame.Hit("row",12,2,8,8));Assert(frame.PopClip());
+    Assert(frame.AppendPaint(layer));Assert(frame.TextureRectangle(12345,0,2,2,8,8,0,0,65536,65536,0xffffff,255));Assert(frame.PushClip(12,2,8,8));Assert(frame.TextureTriangle(23456,1,12*256+128,2*256,20*256,2*256,12*256,10*256,0,0,65536,0,0,65536,DrawList.TextureTint(0x80ffff,128)));Assert(frame.Hit("row",12,2,8,8));Assert(frame.PopClip());
     var overlay=DrawList.Create(24,16,0x102030,4,1);Assert(overlay.Rectangle(5,5,2,2,0x0000ff,255));Assert(frame.AppendPaint(overlay));const packet=frame.PacketV2();Assert(packet.Ok);AssertEq(packet.Commands,5);AssertEq(packet.Hits,2);AssertEq(frame.TopHit(13,3).Ordinal,1);
+    // Independent exact 32-byte header + five 96-byte wire records oracle.
+    AssertEq(packet.Sha256,"d1f43ac5ad58385aa2fb0908191cf77e14edcf0c34a466a97f16117b2d5abfc2");
     AssertEq(packet.Data.Len(),32+5*96);AssertEq(Binary.read_le(packet.Data,4,2),2);AssertEq(Binary.read_le(packet.Data,24,4),96);AssertEq(packet.Data[32],1);AssertEq(packet.Data[128],3);AssertEq(Binary.read_signed_le(packet.Data,128+48,8),12345);AssertEq(Binary.read_le(packet.Data,128+64,4),65536);
     Assert(!DrawList.InspectPacket(packet.Data).Ok);const info=DrawList.InspectPacketV2(packet.Data);Assert(info.Ok);AssertEq(info.Sha256,packet.Sha256);Assert(!DrawList.InspectPacketV2(layer.Packet().Data).Ok);
     const surface=DrawList.PlanOffscreenSurface(24,16,1,0);Assert(!DrawList.PrepareSurfaceFrame(surface,packet.Data).Ok);const prepared=DrawList.PrepareSurfaceFrameV2(surface,packet.Data);Assert(prepared.Ok);AssertEq(prepared.Sha256,packet.Sha256);
@@ -18,7 +20,13 @@ fn TextureFrameMixedLayerExactCanonicalAndVersionBoundary(){
 }
 @Test
 fn TextureFrameBoundsAtomicNoPartialQuad(){
-    var frame=DrawList.CreateTextureFrame(24,16,0,1,1);Assert(!frame.TextureRectangle(1,0,0,0,8,8,0,0,65536,65536,0xffffff,255));AssertEq(frame.Count(),0);Assert(!frame.TextureTriangle(0,0,0,0,256,0,0,256,0,0,65536,0,0,65536,0xffffff,255));Assert(!frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65537,0,0,65536,0xffffff,255));AssertEq(frame.Count(),0);
-    Assert(frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65536,0,0,65536,0xffffff,255));AssertEq(frame.Count(),1);const before=frame.PacketV2();Assert(before.Ok);Assert(!frame.TextureTriangle(2,0,256,0,512,0,256,256,0,0,65536,0,0,65536,0xffffff,255));AssertEq(frame.PacketV2().Sha256,before.Sha256);
+    AssertEq(DrawList.TextureTint(0,0),0);AssertEq(DrawList.TextureTint(0xffffff,255),4294967295);
+    AssertEq(DrawList.TextureTint(-1,0),-1);AssertEq(DrawList.TextureTint(16777216,0),-1);AssertEq(DrawList.TextureTint(0,-1),-1);AssertEq(DrawList.TextureTint(0,256),-1);
+    var frame=DrawList.CreateTextureFrame(24,16,0,1,1);
+    Assert(!frame.TextureTriangle(1,0,0,0,256,0,0,256,0,0,65536,0,0,65536,-1));
+    Assert(!frame.TextureTriangle(1,0,0,0,256,0,0,256,0,0,65536,0,0,65536,4294967296));AssertEq(frame.Count(),0);
+    Assert(frame.TextureTriangle(1,0,0,0,256,0,0,256,0,0,65536,0,0,65536,0));AssertEq(frame.Count(),0);
+    Assert(!frame.TextureRectangle(1,0,0,0,8,8,0,0,65536,65536,0xffffff,255));AssertEq(frame.Count(),0);Assert(!frame.TextureTriangle(0,0,0,0,256,0,0,256,0,0,65536,0,0,65536,DrawList.TextureTint(0xffffff,255)));Assert(!frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65537,0,0,65536,DrawList.TextureTint(0xffffff,255)));AssertEq(frame.Count(),0);
+    Assert(frame.TextureTriangle(1,1,0,0,256,0,0,256,0,0,65536,0,0,65536,DrawList.TextureTint(0xffffff,255)));AssertEq(frame.Count(),1);const before=frame.PacketV2();Assert(before.Ok);Assert(!frame.TextureTriangle(2,0,256,0,512,0,256,256,0,0,65536,0,0,65536,DrawList.TextureTint(0xffffff,255)));AssertEq(frame.PacketV2().Sha256,before.Sha256);
     var layer=DrawList.Create(25,16,0,4,1);Assert(layer.Rectangle(1,1,4,4,0xffffff,255));Assert(!frame.AppendPaint(layer));AssertEq(frame.Count(),1);Assert(frame.PushClip(0,0,1,1));Assert(!frame.PacketV2().Ok);Assert(frame.PopClip());AssertEq(frame.PacketV2().Sha256,before.Sha256);
 }

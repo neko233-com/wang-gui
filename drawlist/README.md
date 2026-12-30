@@ -279,3 +279,37 @@ Exact WBC receipts grid
 asset `ab373aa19bbc706963d165237108c6827426b12d06b1a67df46f51c73ad38ecf`.
 No fallback or skipped-method qualification. Pure typed module/legacy
 host closure migration, visible provider and physical input are separate.
+
+### Allocation-free texture tint and pure DrawList WBC closure
+
+`TextureTriangle` takes a checked packed RGBA8 tint as its final scalar
+argument, e.g. `DrawList.TextureTint(rgb, opacity)`. The helper accepts
+RGB0..0xffffff and opacity0..255; invalid returns -1, and the triangle
+method independently rejects values outside 0..0xffffffff before effects.
+Valid opacity zero remains a no-op. The rectangle API is unchanged and
+packs internally; decoded wire RGB/opacity, triangle order, clipping,
+sampler and UV remain identical. This avoids a heap command and the
+receiver-inclusive 16-argument WBC register signature limit; no compiler
+cap change or fallback.
+
+Actual official Wang v1.0.11 Mac stock0, same isolation/compiler:
+strict0 in all four affected graphs. TextureFrame source VM3/WBC3/native3,
+CpuTexture VM3/native3, GlyphAtlasBatch VM2/native2. Exact independently
+constructed mixed WGDL/v2 packet 512-byte SHA256
+`d1f43ac5ad58385aa2fb0908191cf77e14edcf0c34a466a97f16117b2d5abfc2`
+verified in all three execution modes, alongside invalid tint, zero-opacity,
+atomic capacity and existing CPU/atlas controls.
+
+Private direct ViewState diagnostic (same exact four tests, only replacing
+root Gui constructor/import with DrawList.CreateView): WBC4/4, previously
+zero executed due exactly two unresolved high-arity TextureFrame methods.
+WBC receipt SHA256 `0deda06c698d85b5954c7719bf792140e0a711facbb93a12cfa67b9f603a2f82`;
+TextureFrame WBC receipt
+`fa0272faa9cd9159167bba9c9d06d27f4849923b247c77f726317b91869f3dbe`;
+native stdout `b375d33ac00197684904feb11669ffecb1102c200307a241e572910a9b7f518e`;
+CpuTexture native stdout `361494d0a435ceb9f189e763ae8473ba2b3d70f459c1c949157ccf2e670a8633`;
+GlyphAtlasBatch native stdout `59bd8b1910d70f33817f88d3de79158bb7576a84adbdab49fd54df405e98c899`.
+The direct pure DrawList closure now works; the current root Gui archive
+still has raw legacy host methods and is not WBC qualified. Transition
+to a same-root typed-only entry is a separate actual migration. No
+physical device, visible GPU, hardware latency or other-target claim.
