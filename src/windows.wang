@@ -1,8 +1,8 @@
 // Windows host for the Wang GUI toolkit. No local DLL or managed host.
 // GL dispatch uses the system OpenGL driver, not a software framebuffer.
-import os;
-import "metal_host.wang" as metal;
-import "dx12_host.wang" as dx;
+import OperatingSystem;
+import "metal_host.wang" as MetalHost;
+import "dx12_host.wang" as Dx12Host;
 @Version("1")
 
 pub fn k(name:string)->ptr {return Ptr.Resolve("kernel32.dll",name);}
@@ -62,8 +62,8 @@ pub fn fail(msg:string) {
     else{Ptr.CallVoid(Ptr.Resolve("libSystem.B.dylib","exit"),2);}
 }
 pub class Host {
-    surface:metal.MetalHost;
-    dx_surface:dx.Dx12Host;
+    surface:MetalHost.MetalHost;
+    dx_surface:Dx12Host.Dx12Host;
     surface_presented:bool;
     glass:GlGlass;
     stream:ptr;
@@ -115,33 +115,33 @@ pub class Host {
     captured:bool;
 
     fn begin_surface(){
-        if(dx.valid(self.dx_surface)){
-            if(!dx.resize(self.dx_surface,self.width,self.height)){fail("Direct3D 12 GUI drawable resize failed");}
-            dx.begin(self.dx_surface,0);
+        if(Dx12Host.valid(self.dx_surface)){
+            if(!Dx12Host.resize(self.dx_surface,self.width,self.height)){fail("Direct3D 12 GUI drawable resize failed");}
+            Dx12Host.begin(self.dx_surface,0);
         }else{
-            if(!metal.resize(self.surface,self.width,self.height)){fail("Metal GUI drawable resize failed");}
-            metal.begin(self.surface,0);
+            if(!MetalHost.resize(self.surface,self.width,self.height)){fail("Metal GUI drawable resize failed");}
+            MetalHost.begin(self.surface,0);
         }
         self.surface_presented=false;
     }
     fn present_surface(){
         if(!self.surface_presented){
-            if(dx.valid(self.dx_surface)){dx.end(self.dx_surface);}
-            else{metal.end(self.surface);}
+            if(Dx12Host.valid(self.dx_surface)){Dx12Host.end(self.dx_surface);}
+            else{MetalHost.end(self.surface);}
             self.surface_presented=true;
         }
         self.changed=false;
     }
     fn close_surface(){
-        if(dx.valid(self.dx_surface)){
+        if(Dx12Host.valid(self.dx_surface)){
             release_pointer(self);
             Ptr.CallI32(g("DeleteDC"),self.text_dc);
             Ptr.CallI32(g("DeleteObject"),self.font);
             unload(self.font_file);
             Ptr.Free(self.msg);
-            dx.close(self.dx_surface);
+            Dx12Host.close(self.dx_surface);
             self.msg=Ptr.Null();self.text_dc=Ptr.Null();self.font=Ptr.Null();self.font_file="";
-        }else{metal.close(self.surface);}
+        }else{MetalHost.close(self.surface);}
         Ptr.Free(self.rect);
         self.rect=Ptr.Null();self.hwnd=Ptr.Null();self.view=Ptr.Null();self.dc=Ptr.Null();
         self.closed=true;self.captured=false;
@@ -150,7 +150,7 @@ pub class Host {
         self.region_id=id;self.region_point=point;
     }
     fn surface_typeface(family:string)->bool{
-        if(!metal.set_typeface(self.surface,family)){return false;}
+        if(!MetalHost.set_typeface(self.surface,family)){return false;}
         self.typeface=family;self.changed=true;return true;
     }
 
@@ -525,7 +525,7 @@ pub class Host {
     }
 
     fn Typeface(family:string)->bool{
-        if(metal.valid(self.surface)){
+        if(MetalHost.valid(self.surface)){
             return self.surface_typeface(family);
         }
         if(family==self.typeface){return true;}
@@ -1025,35 +1025,35 @@ pub fn open_offscreen(w:int64,h:int64,backend:string)->Host{
 }
 pub fn is_offscreen(win:Host)->bool{return !win.closed && native_surface(win) && Ptr.IsNull(win.hwnd);}
 fn native_surface(win:Host)->bool{
-    return metal.valid(win.surface) || dx.valid(win.dx_surface);
+    return MetalHost.valid(win.surface) || Dx12Host.valid(win.dx_surface);
 }
 pub fn backend(win:Host)->string{
-    if(metal.valid(win.surface)){return "metal";}
-    if(dx.valid(win.dx_surface)){return "d3d12";}
+    if(MetalHost.valid(win.surface)){return "metal";}
+    if(Dx12Host.valid(win.dx_surface)){return "d3d12";}
     if(is_mac()){return "cgl";}
     if(is_linux()){return "glx";}
     return "wgl";
 }
 pub fn start_gpu_trace(win:Host,path:string)->string{
-    if(!metal.valid(win.surface)){return "Programmatic GPU trace is unavailable for "+backend(win);}
-    return metal.start_trace(win.surface,path);
+    if(!MetalHost.valid(win.surface)){return "Programmatic GPU trace is unavailable for "+backend(win);}
+    return MetalHost.start_trace(win.surface,path);
 }
-pub fn stop_gpu_trace(win:Host)->bool{return metal.stop_trace(win.surface);}
+pub fn stop_gpu_trace(win:Host)->bool{return MetalHost.stop_trace(win.surface);}
 pub fn backdrop(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
-    if(!metal.valid(win.surface)){return false;}
-    return metal.backdrop(win.surface,x,y,w,h,rgb,tintAlpha);
+    if(!MetalHost.valid(win.surface)){return false;}
+    return MetalHost.backdrop(win.surface,x,y,w,h,rgb,tintAlpha);
 }
 pub fn backdrop_radius(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64,radius:int64)->bool{
-    if(!metal.valid(win.surface)){return false;}
-    return metal.backdrop_radius(win.surface,x,y,w,h,rgb,tintAlpha,radius);
+    if(!MetalHost.valid(win.surface)){return false;}
+    return MetalHost.backdrop_radius(win.surface,x,y,w,h,rgb,tintAlpha,radius);
 }
 
 pub fn glass_material(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
     if(win.closed || win.width<1 || win.height<1 || win.width>8192 || win.height>8192 || win.width*win.height>16777216
         || x< -8192 || x>8192 || y< -8192 || y>8192 || w<4 || h<4 || w>8192 || h>8192
         || tint<0 || tint>0xffffff || opacity!=opacity || opacity<0.0 || opacity>1.0 || blur<1 || blur>24 || corner<1 || corner>64 || lens<0 || lens>12){return false;}
-    if(metal.valid(win.surface)){return metal.glass_material(win.surface,x,y,w,h,tint,opacity,blur,corner,lens);}
-    if(dx.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    if(MetalHost.valid(win.surface)){return MetalHost.glass_material(win.surface,x,y,w,h,tint,opacity,blur,corner,lens);}
+    if(Dx12Host.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
     flush(win);
     if(!win.glass.Prepare(win)){return false;}
     return win.glass.Draw(win,x,y,w,h,tint,opacity,blur,corner,lens);
@@ -1062,8 +1062,8 @@ pub fn glass_material(win:Host,x:int64,y:int64,w:int64,h:int64,tint:int64,opacit
 // hosts return false so callers may choose the normal opaque text path.
 pub fn glyph_mask(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64,rgb:int64)->bool{
     if(win.closed || w<=0 || h<=0 || rgb<0 || rgb>0xffffff || !owns(win,img)){return false;}
-    if(metal.valid(win.surface)){return metal.glyph_mask(win.surface,img.surface,x,y,w,h,rgb);}
-    if(dx.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
+    if(MetalHost.valid(win.surface)){return MetalHost.glyph_mask(win.surface,img.surface,x,y,w,h,rgb);}
+    if(Dx12Host.valid(win.dx_surface) || Ptr.IsNull(win.rc) || !activate(win)){return false;}
     flush(win);return win.glass.DrawMask(win,img,x,y,w,h,rgb);
 }
 // A local translucent GPU fill, not another sampled material. Preserve the
@@ -1072,8 +1072,8 @@ pub fn alpha_box(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int6
     if(win.closed || x< -1000000000 || x>1000000000 || y< -1000000000 || y>1000000000 || w<=0 || h<=0 || w>8192 || h>8192 || rgb<0 || rgb>0xffffff || opacity<0 || opacity>255){return false;}
     if(opacity==0){return true;}
     const r=rgb/65536;const g=rgb/256%256;const b=rgb%256;const a=(opacity as float64)/255.0;
-    if(metal.valid(win.surface)){metal.rgba(win.surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
-    if(dx.valid(win.dx_surface)){dx.rgba(win.dx_surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
+    if(MetalHost.valid(win.surface)){MetalHost.rgba(win.surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.rgba(win.dx_surface,x,y,w,h,(r as float64)/255.0,(g as float64)/255.0,(b as float64)/255.0,a);return true;}
     if(Ptr.IsNull(win.rc) || !activate(win)){return false;}
     flush(win);Ptr.CallVoid(gl("glPushAttrib"),0x42041+0x4000);
     Ptr.CallVoid(gl("glDisable"),3553);Ptr.CallVoid(gl("glDisable"),2929);Ptr.CallVoid(gl("glDisable"),2884);
@@ -1087,8 +1087,8 @@ pub fn alpha_tri(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:in
     if(win.closed || x< -1000000000 || x>1000000000 || y< -1000000000 || y>1000000000 || a< -1000000000 || a>1000000000 || b< -1000000000 || b>1000000000 || c< -1000000000 || c>1000000000 || d< -1000000000 || d>1000000000 || rgb<0 || rgb>0xffffff || opacity<0 || opacity>255){return false;}
     if(opacity==0){return true;}
     const alpha=(opacity as float64)/255.0;
-    if(metal.valid(win.surface)){metal.triangle_rgba(win.surface,x,y,a,b,c,d,rgb,alpha);return true;}
-    if(dx.valid(win.dx_surface)){dx.triangle_rgba(win.dx_surface,x,y,a,b,c,d,rgb,alpha);return true;}
+    if(MetalHost.valid(win.surface)){MetalHost.triangle_rgba(win.surface,x,y,a,b,c,d,rgb,alpha);return true;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.triangle_rgba(win.dx_surface,x,y,a,b,c,d,rgb,alpha);return true;}
     if(Ptr.IsNull(win.rc) || !activate(win)){return false;}
     flush(win);Ptr.CallVoid(gl("glPushAttrib"),0x42041+0x4000);
     Ptr.CallVoid(gl("glDisable"),3553);Ptr.CallVoid(gl("glDisable"),2929);Ptr.CallVoid(gl("glDisable"),2884);
@@ -1098,7 +1098,7 @@ pub fn alpha_tri(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:in
     Ptr.CallVoid(gl("glPopAttrib"));return true;
 }
 pub fn glass_snapshot_count(win:Host)->int64{
-    if(metal.valid(win.surface)){return win.surface.backdropCopies;}
+    if(MetalHost.valid(win.surface)){return win.surface.backdropCopies;}
     return win.glass.copies;
 }
 
@@ -1157,7 +1157,7 @@ pub fn open_mode(title:string,w:int64,h:int64,maximized:bool)->Host {
     Ptr.StoreI32(config,1);
     Ptr.CallI32(Ptr.Resolve("gdiplus.dll","GdiplusStartup"),token,config,0);
     Ptr.Free(config);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
+    const host=new Host{surface:MetalHost.new_offscreen(0,0),dx_surface:Dx12Host.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:hwnd,dc:dc,rc:rc,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:0,height:0,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:tdc,token:token,draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:gl("wglGetCurrentContext"),context_f10:false,context_apps:false,
         region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:renderer,vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
 
@@ -1264,27 +1264,27 @@ fn vertex(p:ptr,x:int64,y:int64,rgba:int64){
     Ptr.StoreI32(p,x);Ptr.StoreI32(Ptr.Add(p,4),y);Ptr.StoreI32(Ptr.Add(p,8),rgba);
 }
 pub fn quad(win:Host,x:int64,y:int64,w:int64,h:int64,rgb:int64) {
-    if(metal.valid(win.surface)){metal.quad(win.surface,x,y,w,h,rgb);return;}
-    if(dx.valid(win.dx_surface)){dx.quad(win.dx_surface,x,y,w,h,rgb);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.quad(win.surface,x,y,w,h,rgb);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.quad(win.dx_surface,x,y,w,h,rgb);return;}
     const p=reserve(win,7,4);const c=bgr(rgb)+0xff000000;
     vertex(p,x,y,c);vertex(Ptr.Add(p,12),x+w,y,c);
     vertex(Ptr.Add(p,24),x+w,y+h,c);vertex(Ptr.Add(p,36),x,y+h,c);
 }
 pub fn triangle(win:Host,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
-    if(metal.valid(win.surface)){metal.triangle(win.surface,x,y,a,b,c,d,rgb);return;}
-    if(dx.valid(win.dx_surface)){dx.triangle(win.dx_surface,x,y,a,b,c,d,rgb);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.triangle(win.surface,x,y,a,b,c,d,rgb);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.triangle(win.dx_surface,x,y,a,b,c,d,rgb);return;}
     const p=reserve(win,4,3);const rgba=bgr(rgb)+0xff000000;
     vertex(p,x,y,rgba);vertex(Ptr.Add(p,12),a,b,rgba);vertex(Ptr.Add(p,24),c,d,rgba);
 }
 pub fn line(win:Host,x:int64,y:int64,a:int64,b:int64,rgb:int64){
-    if(metal.valid(win.surface)){metal.line(win.surface,x,y,a,b,1,rgb);return;}
-    if(dx.valid(win.dx_surface)){dx.line(win.dx_surface,x,y,a,b,1,rgb);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.line(win.surface,x,y,a,b,1,rgb);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.line(win.dx_surface,x,y,a,b,1,rgb);return;}
     const p=reserve(win,1,2);const c=bgr(rgb)+0xff000000;
     vertex(p,x,y,c);vertex(Ptr.Add(p,12),a,b,c);
 }
 pub fn clip(win:Host,x:int64,y:int64,w:int64,h:int64){
-    if(metal.valid(win.surface)){metal.clip(win.surface,x,y,w,h);return;}
-    if(dx.valid(win.dx_surface)){dx.clip(win.dx_surface,x,y,w,h);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.clip(win.surface,x,y,w,h);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.clip(win.dx_surface,x,y,w,h);return;}
     flush(win);
     if(w==0){Ptr.CallVoid(gl("glDisable"),3089);return;}
     Ptr.CallVoid(gl("glEnable"),3089);
@@ -1302,10 +1302,10 @@ fn require_owner(owner:ptr){
 // A DIB is used only as a glyph rasterizer. GPU textures, triangles,
 // clipping, viewport compositing and the final swapchain stay in OpenGL.
 pub class Image {
-    id:int64; w:int64; h:int64; owner:ptr; surface:metal.MetalImage; dx_surface:dx.Dx12Image;
+    id:int64; w:int64; h:int64; owner:ptr; surface:MetalHost.MetalImage; dx_surface:Dx12Host.Dx12Image;
     fn dispose_surface(){
-        if(!Ptr.IsNull(self.dx_surface.tex)){dx.dispose_image(self.dx_surface);}
-        else{metal.dispose_image(self.surface);}
+        if(!Ptr.IsNull(self.dx_surface.tex)){Dx12Host.dispose_image(self.dx_surface);}
+        else{MetalHost.dispose_image(self.surface);}
         self.id=0;self.owner=Ptr.Null();
     }
 
@@ -1322,7 +1322,7 @@ pub class Image {
         self.id=0;self.owner=Ptr.Null();
     }
 }
-pub fn empty()->Image{return new Image{id:0,w:0,h:0,owner:Ptr.Null(),surface:metal.empty_image(),dx_surface:dx.empty_image()};}
+pub fn empty()->Image{return new Image{id:0,w:0,h:0,owner:Ptr.Null(),surface:MetalHost.empty_image(),dx_surface:Dx12Host.empty_image()};}
 fn texture_id(p:ptr)->int64{
     const slot=Ptr.Alloc(8);
     Ptr.StorePtr(slot,p);
@@ -1330,23 +1330,23 @@ fn texture_id(p:ptr)->int64{
     Ptr.Free(slot);
     return id;
 }
-fn surface_image(win:Host,img:metal.MetalImage)->Image{
+fn surface_image(win:Host,img:MetalHost.MetalImage)->Image{
     if(Ptr.IsNull(img.tex)){return empty();}
     // Only called with newly created images. Transfer the texture handle to
     // the window's image wrapper.
-    const resource=new metal.MetalImage{tex:img.tex,w:img.w,h:img.h,device:img.device};
-    return new Image{id:texture_id(img.tex),w:img.w,h:img.h,owner:win.surface.queue,surface:resource,dx_surface:dx.empty_image()};
+    const resource=new MetalHost.MetalImage{tex:img.tex,w:img.w,h:img.h,device:img.device};
+    return new Image{id:texture_id(img.tex),w:img.w,h:img.h,owner:win.surface.queue,surface:resource,dx_surface:Dx12Host.empty_image()};
 }
-fn dx_surface_image(win:Host,img:dx.Dx12Image)->Image{
+fn dx_surface_image(win:Host,img:Dx12Host.Dx12Image)->Image{
     if(Ptr.IsNull(img.tex)){return empty();}
-    const resource=new dx.Dx12Image{tex:img.tex,w:img.w,h:img.h,device:img.device,srvGpu:img.srvGpu,slot:img.slot};
+    const resource=new Dx12Host.Dx12Image{tex:img.tex,w:img.w,h:img.h,device:img.device,srvGpu:img.srvGpu,slot:img.slot};
     return new Image{id:texture_id(img.tex),w:img.w,h:img.h,owner:win.dx_surface.queue,
-        surface:metal.empty_image(),dx_surface:resource};
+        surface:MetalHost.empty_image(),dx_surface:resource};
 }
 
 pub fn owns(win:Host,img:Image)->bool{
-    if(metal.valid(win.surface)){return img.id!=0 && img.owner==win.surface.queue && !Ptr.IsNull(img.surface.tex);}
-    if(dx.valid(win.dx_surface)){return img.id!=0 && img.owner==win.dx_surface.queue && !Ptr.IsNull(img.dx_surface.tex);}
+    if(MetalHost.valid(win.surface)){return img.id!=0 && img.owner==win.surface.queue && !Ptr.IsNull(img.surface.tex);}
+    if(Dx12Host.valid(win.dx_surface)){return img.id!=0 && img.owner==win.dx_surface.queue && !Ptr.IsNull(img.dx_surface.tex);}
     return img.id!=0 && !Ptr.IsNull(win.rc) && img.owner==win.rc;
 }
 pub fn dispose(img:Image){img.Dispose();}
@@ -1363,13 +1363,13 @@ fn upload(bits:ptr,w:int64,h:int64)->Image {
     var fmt:int64=32993;
     if(!is_win()){fmt=6408;}
     Ptr.CallVoid(gl("glTexImage2D"),3553,0,6408,w,h,0,fmt,5121,bits);
-    return new Image{id:id,w:w,h:h,owner:rc,surface:metal.empty_image(),dx_surface:dx.empty_image()};
+    return new Image{id:id,w:w,h:h,owner:rc,surface:MetalHost.empty_image(),dx_surface:Dx12Host.empty_image()};
 }
 pub fn blit(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64){
     if(img.id==0){return;}
     if(!owns(win,img)){fail("Image belongs to another window");}
-    if(metal.valid(win.surface)){metal.sample_rect(win.surface,img.surface,x,y,w,h,0.0,0.0,1.0,1.0,false);return;}
-    if(dx.valid(win.dx_surface)){dx.region(win.dx_surface,img.dx_surface,x,y,w,h,0.0,0.0,1.0,1.0);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.sample_rect(win.surface,img.surface,x,y,w,h,0.0,0.0,1.0,1.0,false);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.region(win.dx_surface,img.dx_surface,x,y,w,h,0.0,0.0,1.0,1.0);return;}
     flush(win);
     Ptr.CallVoid(gl("glEnable"),3553);
     Ptr.CallVoid(gl("glBindTexture"),3553,img.id);
@@ -1384,8 +1384,8 @@ pub fn blit(win:Host,img:Image,x:int64,y:int64,w:int64,h:int64){
 }
 fn bgr(rgb:int64)->int64{return rgb%256*65536+rgb/256%256*256+rgb/65536%256;}
 pub fn label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image {
-    if(metal.valid(win.surface)){return surface_image(win,metal.label(win.surface,s,w,fg,bg));}
-    if(dx.valid(win.dx_surface)){return dx_surface_image(win,dx.label_with_font(win.dx_surface,s,w,fg,bg,win.font));}
+    if(MetalHost.valid(win.surface)){return surface_image(win,MetalHost.label(win.surface,s,w,fg,bg));}
+    if(Dx12Host.valid(win.dx_surface)){return dx_surface_image(win,Dx12Host.label_with_font(win.dx_surface,s,w,fg,bg,win.font));}
     if(is_mac()){return mac_label(win,s,w,fg,bg);}
     if(is_linux()){return linux_label(win,s,w,fg,bg);}
     flush(win);
@@ -1420,63 +1420,63 @@ pub fn label(win:Host,s:string,w:int64,fg:int64,bg:int64)->Image {
 }
 fn gp(fn_name:string)->ptr{return Ptr.Resolve("gdiplus.dll",fn_name);}
 pub fn png_for(win:Host,path:string)->Image{
-    if(metal.valid(win.surface)){return surface_image(win,metal.png(win.surface,path));}
-    if(dx.valid(win.dx_surface)){return dx_surface_image(win,dx.png(win.dx_surface,path));}
+    if(MetalHost.valid(win.surface)){return surface_image(win,MetalHost.png(win.surface,path));}
+    if(Dx12Host.valid(win.dx_surface)){return dx_surface_image(win,Dx12Host.png(win.dx_surface,path));}
     return png(path);
 }
 
-pub class SceneTarget { api:string; metalScene:metal.MetalScene; dxScene:dx.Dx12Scene; }
+pub class SceneTarget { api:string; metalScene:MetalHost.MetalScene; dxScene:Dx12Host.Dx12Scene; }
 
 pub fn scene_target(win:Host,w:int64,h:int64)->SceneTarget{
-    const scene=metal.new_scene(win.surface,w,h);
-    const d3d=dx.new_scene(win.dx_surface,w,h);
+    const scene=MetalHost.new_scene(win.surface,w,h);
+    const d3d=Dx12Host.new_scene(win.dx_surface,w,h);
     return new SceneTarget{api:backend(win),metalScene:scene,dxScene:d3d};
 }
 pub fn scene_target_valid(s:SceneTarget)->bool{
-    if(s.api=="d3d12"){return dx.scene_valid(s.dxScene);}
-    return s.api=="metal" && metal.scene_valid(s.metalScene);
+    if(s.api=="d3d12"){return Dx12Host.scene_valid(s.dxScene);}
+    return s.api=="metal" && MetalHost.scene_valid(s.metalScene);
 }
 pub fn close_scene_target(s:SceneTarget){
-    if(s.api=="d3d12"){dx.close_scene(s.dxScene);}
-    else if(s.api=="metal"){metal.close_scene(s.metalScene);}
+    if(s.api=="d3d12"){Dx12Host.close_scene(s.dxScene);}
+    else if(s.api=="metal"){MetalHost.close_scene(s.metalScene);}
 }
 pub fn begin_scene_target(s:SceneTarget,rgb:int64,transparent:bool)->bool{
     if(s.api=="d3d12"){
-        if(transparent){return dx.begin_overlay_scene(s.dxScene);}
-        return dx.begin_scene(s.dxScene,rgb);
+        if(transparent){return Dx12Host.begin_overlay_scene(s.dxScene);}
+        return Dx12Host.begin_scene(s.dxScene,rgb);
     }
-    if(transparent){return metal.begin_overlay_scene(s.metalScene);}
-    return metal.begin_scene(s.metalScene,rgb);
+    if(transparent){return MetalHost.begin_overlay_scene(s.metalScene);}
+    return MetalHost.begin_scene(s.metalScene,rgb);
 }
 pub fn scene_target_viewport(s:SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(s.api=="d3d12"){return dx.scene_viewport(s.dxScene,x,y,w,h);}
-    return metal.scene_viewport(s.metalScene,x,y,w,h);
+    if(s.api=="d3d12"){return Dx12Host.scene_viewport(s.dxScene,x,y,w,h);}
+    return MetalHost.scene_viewport(s.metalScene,x,y,w,h);
 }
 pub fn scene_target_scissor(s:SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
-    if(s.api=="d3d12"){return dx.scene_scissor(s.dxScene,x,y,w,h);}
-    return metal.scene_scissor(s.metalScene,x,y,w,h);
+    if(s.api=="d3d12"){return Dx12Host.scene_scissor(s.dxScene,x,y,w,h);}
+    return MetalHost.scene_scissor(s.metalScene,x,y,w,h);
 }
 pub fn scene_target_mesh(s:SceneTarget,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,
     indices:ptr,count:int64,indexBytes:int64)->bool{
-    if(s.api=="d3d12"){return dx.scene_draw_stream(s.dxScene,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);}
-    return metal.scene_draw_stream(s.metalScene,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
+    if(s.api=="d3d12"){return Dx12Host.scene_draw_stream(s.dxScene,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);}
+    return MetalHost.scene_draw_stream(s.metalScene,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
 }
 pub fn end_scene_target(s:SceneTarget)->bool{
-    if(s.api=="d3d12"){return dx.end_scene(s.dxScene);}
-    return metal.end_scene(s.metalScene);
+    if(s.api=="d3d12"){return Dx12Host.end_scene(s.dxScene);}
+    return MetalHost.end_scene(s.metalScene);
 }
 pub fn scene_target_rgb(s:SceneTarget,x:int64,y:int64)->int64{
-    if(s.api=="d3d12"){return dx.scene_rgb(s.dxScene,x,y);}
-    return metal.scene_rgb(s.metalScene,x,y);
+    if(s.api=="d3d12"){return Dx12Host.scene_rgb(s.dxScene,x,y);}
+    return MetalHost.scene_rgb(s.metalScene,x,y);
 }
 pub fn read_scene_target(s:SceneTarget,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
-    if(s.api=="d3d12"){return dx.scene_read(s.dxScene,x,y,w,h,out);}
-    return metal.scene_read(s.metalScene,x,y,w,h,out);
+    if(s.api=="d3d12"){return Dx12Host.scene_read(s.dxScene,x,y,w,h,out);}
+    return MetalHost.scene_read(s.metalScene,x,y,w,h,out);
 }
 pub fn draw_scene_target(win:Host,s:SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
     if(s.api!=backend(win)){return false;}
-    if(s.api=="d3d12"){return dx.draw_scene(win.dx_surface,s.dxScene,x,y,w,h);}
-    return metal.draw_scene(win.surface,s.metalScene,x,y,w,h);
+    if(s.api=="d3d12"){return Dx12Host.draw_scene(win.dx_surface,s.dxScene,x,y,w,h);}
+    return MetalHost.draw_scene(win.surface,s.metalScene,x,y,w,h);
 }
 
 pub fn png(path:string)->Image {
@@ -1511,13 +1511,13 @@ pub fn png(path:string)->Image {
 
 // Capture the actual GPU backbuffer before SwapBuffers (BGRX BMP).
 pub fn capture(win:Host,file:string)->bool {
-    if(metal.valid(win.surface)){
+    if(MetalHost.valid(win.surface)){
         present(win);
-        return metal.capture(win.surface,file);
+        return MetalHost.capture(win.surface,file);
     }
-    if(dx.valid(win.dx_surface)){
+    if(Dx12Host.valid(win.dx_surface)){
         present(win);
-        return dx.capture(win.dx_surface,file);
+        return Dx12Host.capture(win.dx_surface,file);
     }
     if(is_mac()){return mac_capture(win,file);}
     if(is_linux()){return linux_capture(win,file);}
@@ -1655,8 +1655,8 @@ pub fn region(win:Host,img:Image,s:int64,t:int64,a:int64,b:int64,x:int64,y:int64
     const r=((s+a) as float64)/(img.w as float64);
     const top=(t as float64)/(img.h as float64);
     const bottom=((t+b) as float64)/(img.h as float64);
-    if(metal.valid(win.surface)){metal.sample_rect(win.surface,img.surface,x,y,w,h,l,top,r,bottom,win.region_point);return;}
-    if(dx.valid(win.dx_surface)){dx.region(win.dx_surface,img.dx_surface,x,y,w,h,l,top,r,bottom);return;}
+    if(MetalHost.valid(win.surface)){MetalHost.sample_rect(win.surface,img.surface,x,y,w,h,l,top,r,bottom,win.region_point);return;}
+    if(Dx12Host.valid(win.dx_surface)){Dx12Host.region(win.dx_surface,img.dx_surface,x,y,w,h,l,top,r,bottom);return;}
     color(win,0xffffff);
     texcoord(win,l,top);Ptr.CallVoid(win.draw,x,y);
     texcoord(win,r,top);Ptr.CallVoid(win.draw,x+w,y);
@@ -1704,14 +1704,14 @@ pub fn projective_region(win:Host,img:Image,left:int64,top:int64,width:int64,hei
     const r=((left+width) as float64)/(img.w as float64);
     const t=(top as float64)/(img.h as float64);
     const bottom=((top+height) as float64)/(img.h as float64);
-    if(metal.valid(win.surface)){
+    if(MetalHost.valid(win.surface)){
         if(win.surface.vertCount+6>win.surface.vertCap){return false;}
-        return metal.textured_triangle(win.surface,img.surface,x0,y0,w0,l,t,
+        return MetalHost.textured_triangle(win.surface,img.surface,x0,y0,w0,l,t,
             x1,y1,w1,r,t,x2,y2,w2,r,bottom,rgb,alpha,win.region_point) &&
-            metal.textured_triangle(win.surface,img.surface,x0,y0,w0,l,t,
+            MetalHost.textured_triangle(win.surface,img.surface,x0,y0,w0,l,t,
             x2,y2,w2,r,bottom,x3,y3,w3,l,bottom,rgb,alpha,win.region_point);
     }
-    if(dx.valid(win.dx_surface)){fail("Direct3D 12 GUI does not yet support projected texture drawing");return false;}
+    if(Dx12Host.valid(win.dx_surface)){fail("Direct3D 12 GUI does not yet support projected texture drawing");return false;}
     projective_tint(win,rgb,alpha);
     corner(win,l,t,x0,y0,w0);
     corner(win,r,t,x1,y1,w1);
@@ -1741,12 +1741,12 @@ pub fn projective_triangle(win:Host,img:Image,left:int64,top:int64,width:int64,h
     const h=height as float64;
     const tw=img.w as float64;
     const th=img.h as float64;
-    if(metal.valid(win.surface)){
-        return metal.textured_triangle(win.surface,img.surface,
+    if(MetalHost.valid(win.surface)){
+        return MetalHost.textured_triangle(win.surface,img.surface,
             ax,ay,aw,(x+w*au)/tw,(y+h*av)/th,bx,by,bw,(x+w*bu)/tw,(y+h*bv)/th,
             cx,cy,cw,(x+w*cu)/tw,(y+h*cv)/th,rgb,alpha,win.region_point);
     }
-    if(dx.valid(win.dx_surface)){fail("Direct3D 12 GUI does not yet support projected texture drawing");return false;}
+    if(Dx12Host.valid(win.dx_surface)){fail("Direct3D 12 GUI does not yet support projected texture drawing");return false;}
     projective_tint(win,rgb,alpha);
     corner(win,(x+w*au)/tw,(y+h*av)/th,ax,ay,aw);
     corner(win,(x+w*bu)/tw,(y+h*bv)/th,bx,by,bw);
@@ -2068,7 +2068,7 @@ pub class GlGlass {
             Ptr.CallVoid(set,3553,10241,9729);Ptr.CallVoid(set,3553,10240,9729);
             Ptr.CallVoid(set,3553,10242,33071);Ptr.CallVoid(set,3553,10243,33071);
             Ptr.CallVoid(gl("glTexImage2D"),3553,0,32856,win.width,win.height,0,6408,5121,0);
-            self.image=new Image{id:id,w:win.width,h:win.height,owner:win.rc,surface:metal.empty_image(),dx_surface:dx.empty_image()};
+            self.image=new Image{id:id,w:win.width,h:win.height,owner:win.rc,surface:MetalHost.empty_image(),dx_surface:Dx12Host.empty_image()};
             Ptr.CallVoid(gl("glGetTexLevelParameteriv"),3553,0,4096,scratch); // GL_TEXTURE_WIDTH
             if(Ptr.LoadI32(scratch)!=win.width){dispose(self.image);self.image=empty();Ptr.CallVoid(gl("glPopAttrib"));Ptr.Free(scratch);return false;}
         }else{Ptr.CallVoid(gl("glBindTexture"),3553,self.image.id);}
@@ -2166,9 +2166,9 @@ void main(){
 // No helper binary or managed runtime. The Windows path above remains the
 // reference backend; Linux lives in the same host boundary below.
 // ---------------------------------------------------------------------------
-fn is_mac()->bool{return os.platform()=="macos";}
-fn is_win()->bool{return os.platform()=="windows";}
-fn is_linux()->bool{return os.platform()=="linux";}
+fn is_mac()->bool{return OperatingSystem.platform()=="macos";}
+fn is_win()->bool{return OperatingSystem.platform()=="windows";}
+fn is_linux()->bool{return OperatingSystem.platform()=="linux";}
 
 fn mac_objc(name:string)->ptr{return Ptr.Resolve("/usr/lib/libobjc.A.dylib",name);}
 fn mac_appkit(name:string)->ptr{return Ptr.Resolve("/System/Library/Frameworks/AppKit.framework/AppKit",name);}
@@ -2387,7 +2387,7 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     if(maximized){Ptr.CallVoid(mac_msg(),win,mac_sel("zoom:"),0);}
     Ptr.Free(attrs);
     const font=mac_make_font("System",15.0);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
+    const host=new Host{surface:MetalHost.new_offscreen(0,0),dx_surface:Dx12Host.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:win,dc:view,rc:ctx,msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),ctrl:false,matrix:Ptr.Alloc(128),font:font,font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:mac_gl_lib("glVertex2i"),begin:mac_gl_lib("glBegin"),end:mac_gl_lib("glEnd"),color:mac_gl_lib("glColor3ub"),uv:mac_gl_lib("glTexCoord2i"),
         stream:Ptr.Alloc(49152),current:Ptr.Null(),context_f10:false,context_apps:false,
         region_uv:mac_gl_lib("glTexCoord2dv"),project:mac_gl_lib("glVertex4dv"),tint:mac_gl_lib("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,
         view:view,captured:false};
@@ -2399,29 +2399,29 @@ fn mac_open(title:string,w:int64,h:int64,maximized:bool)->Host{
 }
 
 fn mac_metal_open(title:string,w:int64,h:int64,maximized:bool,offscreen:bool)->Host{
-    var surface=metal.new_offscreen(0,0);
-    if(offscreen){surface=metal.new_offscreen(w,h);}else{surface=metal.open(title,w,h);}
-    if(!metal.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
-        metal.close(surface);
+    var surface=MetalHost.new_offscreen(0,0);
+    if(offscreen){surface=MetalHost.new_offscreen(w,h);}else{surface=MetalHost.open(title,w,h);}
+    if(!MetalHost.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
+        MetalHost.close(surface);
         fail("Metal GUI window could not create its device or drawable");
     }
     if(!offscreen && maximized){Ptr.CallVoid(mac_msg(),surface.win,mac_sel("zoom:"),0);}
-    return new Host{surface:surface,dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:surface.win,view:surface.view,
+    return new Host{surface:surface,dx_surface:Dx12Host.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),hwnd:surface.win,view:surface.view,
         dc:surface.view,rc:Ptr.Null(),msg:Ptr.Null(),rect:Ptr.Alloc(32),width:w,height:h,
         closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,
         drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),
         ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Null(),font:Ptr.Null(),font_file:"",
         typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:Ptr.Null(),begin:Ptr.Null(),end:Ptr.Null(),
         color:Ptr.Null(),uv:Ptr.Null(),stream:Ptr.Null(),current:Ptr.Null(),region_uv:Ptr.Null(),
-        project:Ptr.Null(),tint:Ptr.Null(),region_id:0,region_point:false,renderer:metal.device_name(surface),
+        project:Ptr.Null(),tint:Ptr.Null(),region_id:0,region_point:false,renderer:MetalHost.device_name(surface),
         vertices:0,topology:0,batches:0,captured:false};
 }
 
 fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool,offscreen:bool)->Host{
-    var surface=dx.new_offscreen(0,0);
-    if(offscreen){surface=dx.new_offscreen(w,h);}else{surface=dx.open(title,w,h);}
-    if(!dx.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
-        dx.close(surface);
+    var surface=Dx12Host.new_offscreen(0,0);
+    if(offscreen){surface=Dx12Host.new_offscreen(w,h);}else{surface=Dx12Host.open(title,w,h);}
+    if(!Dx12Host.valid(surface) || (!offscreen && Ptr.IsNull(surface.win)) || (offscreen && !Ptr.IsNull(surface.win))){
+        Dx12Host.close(surface);
         fail("Direct3D 12 GUI window could not create its device or swap chain");
     }
     if(!offscreen && maximized){Ptr.CallI32(u("ShowWindow"),surface.win,3);}
@@ -2432,17 +2432,17 @@ fn win_dx12_open(title:string,w:int64,h:int64,maximized:bool,offscreen:bool)->Ho
     if(Ptr.IsNull(tdc) || Ptr.IsNull(font) || Ptr.IsNull(Ptr.CallPtr(g("SelectObject"),tdc,font))){
         if(!Ptr.IsNull(tdc)){Ptr.CallI32(g("DeleteDC"),tdc);}
         if(!Ptr.IsNull(font)){Ptr.CallI32(g("DeleteObject"),font);}
-        dx.close(surface);
+        Dx12Host.close(surface);
         fail("Direct3D 12 GUI could not create its text surface");
     }
-    return new Host{surface:metal.new_offscreen(0,0),dx_surface:surface,surface_presented:false,glass:empty_glass(),
+    return new Host{surface:MetalHost.new_offscreen(0,0),dx_surface:surface,surface_presented:false,glass:empty_glass(),
         hwnd:surface.win,view:Ptr.Null(),dc:Ptr.Null(),rc:Ptr.Null(),msg:Ptr.Alloc(48),rect:Ptr.Alloc(32),
         width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,
         drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Null(),
         ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Null(),font:font,font_file:"",
         typeface:"System",text_dc:tdc,token:Ptr.Null(),draw:Ptr.Null(),begin:Ptr.Null(),end:Ptr.Null(),
         color:Ptr.Null(),uv:Ptr.Null(),stream:Ptr.Null(),current:Ptr.Null(),region_uv:Ptr.Null(),
-        project:Ptr.Null(),tint:Ptr.Null(),region_id:0,region_point:false,renderer:dx.device_name(surface),
+        project:Ptr.Null(),tint:Ptr.Null(),region_id:0,region_point:false,renderer:Dx12Host.device_name(surface),
         vertices:0,topology:0,batches:0,captured:false};
 }
 
@@ -2819,7 +2819,7 @@ fn linux_open(title:string,w:int64,h:int64,maximized:bool)->Host{
     Ptr.StoreI64(Ptr.Add(msg,56),screen);
     Ptr.StoreI64(Ptr.Add(msg,64),atom);
     Ptr.StoreI64(Ptr.Add(msg,72),root);
-    const host=new Host{surface:metal.new_offscreen(0,0),dx_surface:dx.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
+    const host=new Host{surface:MetalHost.new_offscreen(0,0),dx_surface:Dx12Host.new_offscreen(0,0),surface_presented:false,glass:empty_glass(),stream:Ptr.Alloc(49152),current:Ptr.Null(),hwnd:msg,dc:dpy,rc:ctx,msg:msg,rect:Ptr.Alloc(32),width:w,height:h,closed:false,changed:true,code:0,input:"",x:0,y:0,wheel:0,wheel_remainder:0,drag_samples:false,track_hover:false,hover:false,hover_x:0,hover_y:0,resize_cursor:Ptr.Alloc(8),ctrl:false,context_f10:false,context_apps:false,matrix:Ptr.Alloc(128),font:Ptr.Null(),font_file:"",typeface:"System",text_dc:Ptr.Null(),token:Ptr.Null(),draw:gl("glVertex2i"),begin:gl("glBegin"),end:gl("glEnd"),color:gl("glColor3ub"),uv:gl("glTexCoord2i"),region_uv:gl("glTexCoord2dv"),project:gl("glVertex4dv"),tint:gl("glColor4ub"),region_id:0,region_point:false,renderer:"OpenGL",vertices:0,topology:0,batches:0,view:Ptr.Null(),captured:false};
     Ptr.StoreI64(host.resize_cursor,0);
     const rs=Ptr.CallPtr(gl("glGetString"),7937);
     if(!Ptr.IsNull(rs)){host.renderer=Ptr.ReadCstr(rs);}

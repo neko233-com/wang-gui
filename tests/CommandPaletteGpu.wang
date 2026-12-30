@@ -1,45 +1,45 @@
 // Actual no-window native command palette with external Dev queries/actions.
 // Application records only an in-memory command ID after a valid receipt.
-import "../src/gui.wang" as gui;
-import "../dev/src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import "../dev/src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 const Context:string="project:synthetic";
 const SearchId:string="palette:search";
 fn Scopes(items:[string])->List<string>{const out:List<string> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}
-fn Catalog(scopes:ReadOnlyList<string>,ctxRev:int64)->gui.CommandCatalogSnapshot{
-    const rows:List<gui.CommandSpec> = List.New();rows.Push(gui.command_spec("global:save","Save Project","File","global","Ctrl+S",true));rows.Push(gui.command_spec("editor:save","Save Selection","Edit","editor","Primary+S",false));rows.Push(gui.command_spec("editor:open","Open Scene","File","editor","Primary+O",true));rows.Push(gui.command_spec("global:open","Open","File","global","",true));rows.Push(gui.command_spec("editor:import","Import Open Resource","Assets","editor","Ctrl+Shift+I",true));rows.Push(gui.command_spec("modal:close","Close Dialog","Dialog","modal","Escape",true));return gui.command_catalog_snapshot(Context,1,ctxRev,"windows",scopes,rows);
+fn Catalog(scopes:ReadOnlyList<string>,ctxRev:int64)->Gui.CommandCatalogSnapshot{
+    const rows:List<Gui.CommandSpec> = List.New();rows.Push(Gui.command_spec("global:save","Save Project","File","global","Ctrl+S",true));rows.Push(Gui.command_spec("editor:save","Save Selection","Edit","editor","Primary+S",false));rows.Push(Gui.command_spec("editor:open","Open Scene","File","editor","Primary+O",true));rows.Push(Gui.command_spec("global:open","Open","File","global","",true));rows.Push(Gui.command_spec("editor:import","Import Open Resource","Assets","editor","Ctrl+Shift+I",true));rows.Push(Gui.command_spec("modal:close","Close Dialog","Dialog","modal","Escape",true));return Gui.command_catalog_snapshot(Context,1,ctxRev,"windows",scopes,rows);
 }
-fn Paint(s:dev.Session,v:gui.Ui,c:gui.CommandCatalogSnapshot,d:gui.CommandControl,query:string,selected:string,applied:int64,lastCode:string,lastCommand:string,capture:string)->bool{
-    const page=gui.command_search(c,Context,1,c.Model.ContextRevision,query,0,4,true);Assert(page.Ok);
-    gui.begin(v);gui.box(v,0,0,320,200,0x17191c);gui.box(v,8,8,304,30,0x334455);gui.hit(v,SearchId,8,8,304,30);if(query!=""){Assert(gui.label_sized(v,14,12,292,22,query,0xffffff,0x334455));}
-    for i in 0..page.Rows.Len(){const row=page.Rows.Get(i);Assert(gui.command_palette_row(v,row,selected,8,48+(i as int64)*30,304,28,0xffffff,0x46515b,0x2789c8,0x999999,0x402e32));}
-    const actions=Scopes(["palette:shortcut","palette:context","palette:commit"]);for i in 0..actions.Len(){const x=8+(i as int64)*104;gui.box(v,x,174,98,20,0x334455);gui.hit(v,actions.Get(i),x,174,98,20);}
-    if(capture!=""){gui.capture_next(v,capture);}gui.present(v);
-    const controls:List<dev.Control> = List.New();const metadata:List<dev.Semantic> = List.New();const caps:List<dev.SemanticCapability> = List.New();
-    for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
-        if(hit.id==SearchId){role="textfield";label="Search commands";activate=false;caps.Push(new dev.SemanticCapability{Id:SearchId,Ordinal:0,Kind:"set-text",MaxBytes:128});}
+fn Paint(s:Dev.Session,v:Gui.Ui,c:Gui.CommandCatalogSnapshot,d:Gui.CommandControl,query:string,selected:string,applied:int64,lastCode:string,lastCommand:string,capture:string)->bool{
+    const page=Gui.command_search(c,Context,1,c.Model.ContextRevision,query,0,4,true);Assert(page.Ok);
+    Gui.begin(v);Gui.box(v,0,0,320,200,0x17191c);Gui.box(v,8,8,304,30,0x334455);Gui.hit(v,SearchId,8,8,304,30);if(query!=""){Assert(Gui.label_sized(v,14,12,292,22,query,0xffffff,0x334455));}
+    for i in 0..page.Rows.Len(){const row=page.Rows.Get(i);Assert(Gui.command_palette_row(v,row,selected,8,48+(i as int64)*30,304,28,0xffffff,0x46515b,0x2789c8,0x999999,0x402e32));}
+    const actions=Scopes(["palette:shortcut","palette:context","palette:commit"]);for i in 0..actions.Len(){const x=8+(i as int64)*104;Gui.box(v,x,174,98,20,0x334455);Gui.hit(v,actions.Get(i),x,174,98,20);}
+    if(capture!=""){Gui.capture_next(v,capture);}Gui.present(v);
+    const controls:List<Dev.Control> = List.New();const metadata:List<Dev.Semantic> = List.New();const caps:List<Dev.SemanticCapability> = List.New();
+    for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new Dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
+        if(hit.id==SearchId){role="textfield";label="Search commands";activate=false;caps.Push(new Dev.SemanticCapability{Id:SearchId,Ordinal:0,Kind:"set-text",MaxBytes:128});}
         for j in 0..page.Rows.Len(){const row=page.Rows.Get(j);if(hit.id==row.SemanticId){role="listitem";label=row.Label+" / "+row.Category;activate=row.Enabled;if(selected==row.Id){states.Push("selected");}}}
-        metadata.Push(new dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});
+        metadata.Push(new Dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});
     }
     // Disabled visual rows have no GUI interactive hit; explicit Dev metadata
     // exposes their actual visible bounds and denies actions.
-    for i in 0..page.Rows.Len(){const row=page.Rows.Get(i);if(!row.Enabled){const states:List<string> = List.New();states.Push("disabled");controls.Push(new dev.Control{Id:row.SemanticId,X:8,Y:48+(i as int64)*30,Width:304,Height:28});metadata.Push(new dev.Semantic{Id:row.SemanticId,Ordinal:0,Role:"listitem",Label:row.Label+" / "+row.Category,States:states,CanActivate:false});}}
+    for i in 0..page.Rows.Len(){const row=page.Rows.Get(i);if(!row.Enabled){const states:List<string> = List.New();states.Push("disabled");controls.Push(new Dev.Control{Id:row.SemanticId,X:8,Y:48+(i as int64)*30,Width:304,Height:28});metadata.Push(new Dev.Semantic{Id:row.SemanticId,Ordinal:0,Role:"listitem",Label:row.Label+" / "+row.Category,States:states,CanActivate:false});}}
     const context=Json.Object();Json.Set(context,"query",Json.FromString(query));Json.Set(context,"selected",Json.FromString(selected));Json.Set(context,"phase",Json.FromString(d.Model.Phase));Json.Set(context,"contextRevision",Json.FromI64(c.Model.ContextRevision));Json.Set(context,"applied",Json.FromI64(applied));Json.Set(context,"lastCode",Json.FromString(lastCode));Json.Set(context,"lastCommand",Json.FromString(lastCommand));
-    const links:List<dev.SemanticLink> = List.New();const nums:List<dev.SemanticNumeric> = List.New();return s.PublishStableNumericContext(v.width,v.height,controls,metadata,links,caps,nums,Json.Stringify(context));
+    const links:List<Dev.SemanticLink> = List.New();const nums:List<Dev.SemanticNumeric> = List.New();return s.PublishStableNumericContext(v.width,v.height,controls,metadata,links,caps,nums,Json.Stringify(context));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(gui.offscreen_supported(320,200,backend));const token=fs.read_text("token");const s=dev.Open(args.Get(1),token,args.Get(2));Assert(s.IsOpen()&&s.EnableVerifiedCapture());
-    var c=Catalog(Scopes(["editor","global"]),1);const d=gui.command_control();var query="";var selected="";var applied:int64=0;var sequence:int64=0;var lastCode="";var lastCommand="";const v=gui.offscreen(320,200,backend);gui.poll(v);Assert(gui.is_offscreen(v)&&c.Model.Ok);Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Io.Println("ready "+s.Address());
+    const args=OperatingSystem.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(Gui.offscreen_supported(320,200,backend));const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(1),token,args.Get(2));Assert(s.IsOpen()&&s.EnableVerifiedCapture());
+    var c=Catalog(Scopes(["editor","global"]),1);const d=Gui.command_control();var query="";var selected="";var applied:int64=0;var sequence:int64=0;var lastCode="";var lastCommand="";const v=Gui.offscreen(320,200,backend);Gui.poll(v);Assert(Gui.is_offscreen(v)&&c.Model.Ok);Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;var captures:int32=0;
     while(Time.NowUs()<deadline){const req=s.Poll();if(req.Ready){
-        if(req.Operation=="set-text"&&req.Id==SearchId){const page=gui.command_search(c,Context,1,c.Model.ContextRevision,req.Value,0,4,true);Assert(page.Ok);query=req.Value;Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","searched"));}
-        else if(req.Operation=="action"&&req.Id=="palette:shortcut"){const hit=gui.command_shortcut(c,Context,1,c.Model.ContextRevision,"Primary+S");Assert(!hit.Ok&&hit.Code=="disabled"&&hit.Item.Id=="editor:save");sequence+=1;Assert(!gui.command_prepare_shortcut(d,c,sequence,Context,1,c.Model.ContextRevision,"Ctrl+S",true));lastCode="disabled-shadow";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(false,"disabled-shadow","did not fall through"));}
-        else if(req.Operation=="action"&&req.Id=="palette:context"){c=Catalog(Scopes(["modal"]),2);query="";selected="";const stale=gui.command_consume(d,c,sequence,Context,1,2,true);Assert(!stale.Ok&&stale.Code=="stale_or_denied_command");lastCode="stale-command";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","context-changed"));}
-        else if(req.Operation=="action"&&req.Id=="palette:commit"){const receipt=gui.command_consume(d,c,sequence,Context,1,c.Model.ContextRevision,true);if(receipt.Ok){AssertEq(receipt.Trigger,"palette");applied+=1;lastCommand=receipt.CommandId;lastCode="committed-in-memory";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok",lastCommand));}else{lastCode="no-replay";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(false,"no-pending-session","no replay"));}}
-        else if(req.Operation=="action"&&req.Id.StartsWith("command:")){const id=req.Id.Substr(8,req.Id.Len()-8);sequence+=1;Assert(gui.command_prepare_palette(d,c,sequence,Context,1,c.Model.ContextRevision,id,true));selected=id;lastCode="pending";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","selection-only"));}
+        if(req.Operation=="set-text"&&req.Id==SearchId){const page=Gui.command_search(c,Context,1,c.Model.ContextRevision,req.Value,0,4,true);Assert(page.Ok);query=req.Value;Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","searched"));}
+        else if(req.Operation=="action"&&req.Id=="palette:shortcut"){const hit=Gui.command_shortcut(c,Context,1,c.Model.ContextRevision,"Primary+S");Assert(!hit.Ok&&hit.Code=="disabled"&&hit.Item.Id=="editor:save");sequence+=1;Assert(!Gui.command_prepare_shortcut(d,c,sequence,Context,1,c.Model.ContextRevision,"Ctrl+S",true));lastCode="disabled-shadow";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(false,"disabled-shadow","did not fall through"));}
+        else if(req.Operation=="action"&&req.Id=="palette:context"){c=Catalog(Scopes(["modal"]),2);query="";selected="";const stale=Gui.command_consume(d,c,sequence,Context,1,2,true);Assert(!stale.Ok&&stale.Code=="stale_or_denied_command");lastCode="stale-command";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","context-changed"));}
+        else if(req.Operation=="action"&&req.Id=="palette:commit"){const receipt=Gui.command_consume(d,c,sequence,Context,1,c.Model.ContextRevision,true);if(receipt.Ok){AssertEq(receipt.Trigger,"palette");applied+=1;lastCommand=receipt.CommandId;lastCode="committed-in-memory";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok",lastCommand));}else{lastCode="no-replay";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(false,"no-pending-session","no replay"));}}
+        else if(req.Operation=="action"&&req.Id.StartsWith("command:")){const id=req.Id.Substr(8,req.Id.Len()-8);sequence+=1;Assert(Gui.command_prepare_palette(d,c,sequence,Context,1,c.Model.ContextRevision,id,true));selected=id;lastCode="pending";Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,""));Assert(s.Reply(true,"ok","selection-only"));}
         else if(req.Operation=="capture"){captures+=1;const name="Palette"+ToString(captures)+".bmp";Assert(s.CaptureNameAvailable(name));Assert(Paint(s,v,c,d,query,selected,applied,lastCode,lastCommand,name));Assert(s.CaptureCurrent());Assert(s.ReplyCapture(name,"palette-frame"));}
-        else if(req.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();gui.shutdown(v);return;}else{Assert(false);}
-    }Time.SleepMs(1);}s.Close();gui.shutdown(v);Assert(false);
+        else if(req.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();Gui.shutdown(v);return;}else{Assert(false);}
+    }Time.SleepMs(1);}s.Close();Gui.shutdown(v);Assert(false);
 }

@@ -1,78 +1,78 @@
-import "../src/viewport.wang" as vp;
-import "../src/gui.wang" as gui;
-import "headless.wang" as fixture;
+import "../src/viewport.wang" as Viewport;
+import "../src/gui.wang" as Gui;
+import "headless.wang" as Headless;
 @Version("1")
 
 @Test
 fn independent_axes_pass_remainders_to_parent(){
-    const inner=gui.scroll_handle();const outer=gui.scroll_handle();
-    Assert(vp.configure(inner,100,80,250,160,"hidden","auto"));
-    Assert(vp.configure(outer,200,150,500,600,"auto","scroll"));
+    const inner=Gui.scroll_handle();const outer=Gui.scroll_handle();
+    Assert(Viewport.configure(inner,100,80,250,160,"hidden","auto"));
+    Assert(Viewport.configure(outer,200,150,500,600,"auto","scroll"));
     Assert(!inner.barX && inner.barY);
-    gui.scroll_by(inner,24,100);
-    gui.scroll_by(outer,inner.restX,inner.restY);
+    Gui.scroll_by(inner,24,100);
+    Gui.scroll_by(outer,inner.restX,inner.restY);
     AssertEq(inner.x,0);AssertEq(inner.y,80);
     AssertEq(outer.x,24);AssertEq(outer.y,20);
-    gui.scroll_by(inner,-37,-130);
-    gui.scroll_by(outer,inner.restX,inner.restY);
+    Gui.scroll_by(inner,-37,-130);
+    Gui.scroll_by(outer,inner.restX,inner.restY);
     AssertEq(outer.restX,-13);AssertEq(outer.restY,-30);
-    Assert(vp.configure(inner,100,80,100,40,"scroll","auto"));
+    Assert(Viewport.configure(inner,100,80,100,40,"scroll","auto"));
     Assert(inner.barX && !inner.barY);
-    Assert(!vp.configure(inner,1,1,1,1,"bad","scroll"));
+    Assert(!Viewport.configure(inner,1,1,1,1,"bad","scroll"));
     AssertEq(inner.w,100);
 }
 @Test
 fn reveal_resize_and_thumb_are_bounded(){
-    const s=vp.scroll();
-    Assert(vp.configure(s,100,100,200,500,"auto","auto"));
-    gui.reveal(s,122,210,10,30);
+    const s=Viewport.scroll();
+    Assert(Viewport.configure(s,100,100,200,500,"auto","auto"));
+    Gui.reveal(s,122,210,10,30);
     AssertEq(s.x,32);AssertEq(s.y,140);
-    gui.reveal(s,0,50,200,200);
+    Gui.reveal(s,0,50,200,200);
     AssertEq(s.x,32);AssertEq(s.y,140);
-    gui.drag_thumb(s,true,40);AssertEq(s.y,200);AssertEq(s.thumbY,40);
-    gui.drag_thumb(s,false,60);AssertEq(s.x,100);
-    Assert(vp.configure(s,300,500,200,200,"auto","auto"));
+    Gui.drag_thumb(s,true,40);AssertEq(s.y,200);AssertEq(s.thumbY,40);
+    Gui.drag_thumb(s,false,60);AssertEq(s.x,100);
+    Assert(Viewport.configure(s,300,500,200,200,"auto","auto"));
     AssertEq(s.x,0);AssertEq(s.y,0);
-    Assert(vp.configure(s,50,100,10,1152921504606846976,"auto","auto"));
-    gui.drag_thumb(s,true,42);
+    Assert(Viewport.configure(s,50,100,10,1152921504606846976,"auto","auto"));
+    Gui.drag_thumb(s,true,42);
     AssertEq(s.y,576460752303423438);AssertEq(s.thumbY,42);
-    gui.scroll_by(s,0,9223372036854775807);
+    Gui.scroll_by(s,0,9223372036854775807);
     AssertEq(s.y,s.maxY);AssertEq(s.thumbY,84);
 }
 @Test
 fn nested_axis_scissors_match_pick_and_resize_bounds(){
-    const v=fixture.view();const s=vp.scroll();
+    const v=Headless.view();const s=Viewport.scroll();
     const stack=v.views;
-    vp.reset(stack,800,600);
-    Assert(vp.configure(s,100,80,100,150,"hidden","auto"));
-    vp.seek(s,0,20);vp.push(stack,s,5,7,20,30);
+    Viewport.reset(stack,800,600);
+    Assert(Viewport.configure(s,100,80,100,150,"hidden","auto"));
+    Viewport.seek(s,0,20);Viewport.push(stack,s,5,7,20,30);
     const a=stack.frames.Get(stack.depth);AssertEq(a.x,25);AssertEq(a.y,17);
-    Assert(vp.configure(s,20,20,150,150,"visible","hidden"));
-    vp.push(stack,s,a.x,a.y,70,30);
-    const b=stack.frames.Get(stack.depth);gui.origin(v,b.x,b.y);
-    gui.hit(v,"partial",-80,-10,150,20);
-    gui.hit(v,"gone",31,0,50,20);
-    gui.resize_zone(v,20,0,80,30,false);
+    Assert(Viewport.configure(s,20,20,150,150,"visible","hidden"));
+    Viewport.push(stack,s,a.x,a.y,70,30);
+    const b=stack.frames.Get(stack.depth);Gui.origin(v,b.x,b.y);
+    Gui.hit(v,"partial",-80,-10,150,20);
+    Gui.hit(v,"gone",31,0,50,20);
+    Gui.resize_zone(v,20,0,80,30,false);
     AssertEq(v.hits.Len(),1);const r=v.hits.Get(0);
     AssertEq(r.x,25);AssertEq(r.y,47);AssertEq(r.w,100);AssertEq(r.h,10);
-    AssertEq(gui.resize_hint(v.zones,v.hits,124,66),1);
-    AssertEq(gui.resize_hint(v.zones,v.hits,125,66),0);
-    vp.crop(stack,0,0,10,10);gui.hit(v,"empty",0,0,20,20);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,124,66),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,125,66),0);
+    Viewport.crop(stack,0,0,10,10);Gui.hit(v,"empty",0,0,20,20);
     AssertEq(v.hits.Len(),1);
-    vp.crop(stack,0,0,0,0);AssertEq(b.l,25);AssertEq(b.r,125);
-    Assert(vp.pop(stack));AssertEq(stack.frames.Get(stack.depth).t,37);
-    Assert(vp.pop(stack));Assert(!vp.pop(stack));
+    Viewport.crop(stack,0,0,0,0);AssertEq(b.l,25);AssertEq(b.r,125);
+    Assert(Viewport.pop(stack));AssertEq(stack.frames.Get(stack.depth).t,37);
+    Assert(Viewport.pop(stack));Assert(!Viewport.pop(stack));
 }
 @Test
 fn popup_escapes_and_restores_parent_clip(){
-    const s=vp.stack();vp.reset(s,500,300);vp.crop(s,420,200,40,40);
-    Assert(!vp.popup(s,420,200,30,25,10,0,20));
-    Assert(vp.popup(s,420,200,30,25,10,120,100));
+    const s=Viewport.stack();Viewport.reset(s,500,300);Viewport.crop(s,420,200,40,40);
+    Assert(!Viewport.popup(s,420,200,30,25,10,0,20));
+    Assert(Viewport.popup(s,420,200,30,25,10,120,100));
     const p=s.frames.Get(s.depth);
     AssertEq(p.x,380);AssertEq(p.y,125);AssertEq(p.r,500);
-    Assert(vp.pop(s));AssertEq(s.frames.Get(s.depth).r,460);
-    Assert(vp.popup(s,0,0,0,0,10,600,600));
+    Assert(Viewport.pop(s));AssertEq(s.frames.Get(s.depth).r,460);
+    Assert(Viewport.popup(s,0,0,0,0,10,600,600));
     AssertEq(s.frames.Get(s.depth).r,500);AssertEq(s.frames.Get(s.depth).b,300);
-    vp.reset(s,100,200);AssertEq(s.depth,0);Assert(!s.frames.Get(s.depth).active);
+    Viewport.reset(s,100,200);AssertEq(s.depth,0);Assert(!s.frames.Get(s.depth).active);
     AssertEq(s.frames.Len(),2);
 }

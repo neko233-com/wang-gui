@@ -1,21 +1,21 @@
 // Headless native supervisor probe. No user documents, windows or input.
-import "../src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
-fn Publish(session:dev.Session,count:int64)->bool {
-    const controls:List<dev.Control> = List.New();
-    controls.Push(new dev.Control{Id:"probe",X:0,Y:0,Width:40,Height:40});
+fn Publish(session:Dev.Session,count:int64)->bool {
+    const controls:List<Dev.Control> = List.New();
+    controls.Push(new Dev.Control{Id:"probe",X:0,Y:0,Width:40,Height:40});
     return session.PublishContext(64,64,controls,"count="+ToString(count));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),6);
+    const args=OperatingSystem.args();AssertEq(args.Len(),6);
     AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");
     const fixed=Sys.FsRoot();const requested=Sys.FsNormalize(args.Get(1));
     Assert(Json.AsBool(Json.Get(fixed,"ok")) && Json.AsBool(Json.Get(requested,"ok")));
     AssertEq(Json.AsString(Json.Get(fixed,"value")),Json.AsString(Json.Get(requested,"value")));
-    const token=fs.read_text("token");
-    const session=dev.Open(args.Get(3),token,args.Get(5));Assert(session.IsOpen());
+    const token=FileSystem.read_text("token");
+    const session=Dev.Open(args.Get(3),token,args.Get(5));Assert(session.IsOpen());
     var count:int64=0;Assert(Publish(session,count));
     const ready=Json.Object();
     Json.Set(ready,"schema",Json.FromString("wang-gui-supervisor-windows-probe/1"));

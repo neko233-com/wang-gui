@@ -1,24 +1,24 @@
-import "../drawlist/src/DrawList.wang" as paint;
+import "../drawlist/src/DrawList.wang" as DrawList;
 @Version("1")
 pub fn Image()->bytes{const img=Bytes.New(16);img[0]=255;img[3]=255;img[5]=255;img[7]=255;img[10]=255;img[11]=128;img[12]=255;img[13]=255;return img;}
-pub fn Packet(handle:int64)->paint.DrawPacket{
-    var frame=paint.CreateTextureFrame(32,16,0x102030,12,1);
+pub fn Packet(handle:int64)->DrawList.DrawPacket{
+    var frame=DrawList.CreateTextureFrame(32,16,0x102030,12,1);
     Assert(frame.TextureRectangle(handle,0,0,0,8,8,0,0,65536,65536,0xffffff,255));Assert(frame.TextureRectangle(handle,1,8,0,8,8,0,0,65536,65536,0xffffff,255));Assert(frame.TextureRectangle(handle,0,16,0,8,8,0,0,65536,65536,0x80ffff,128));
-    Assert(frame.PushClip(24,0,4,8));Assert(frame.TextureRectangle(handle,0,24,0,8,8,65536,0,0,65536,0xffffff,255));Assert(frame.PopClip());var overlay=paint.Create(32,16,0x102030,1,1);Assert(overlay.Rectangle(3,3,2,2,0x0000ff,255));Assert(overlay.Hit("atlas",0,0,32,8));Assert(frame.AppendPaint(overlay));return frame.PacketV2();
+    Assert(frame.PushClip(24,0,4,8));Assert(frame.TextureRectangle(handle,0,24,0,8,8,65536,0,0,65536,0xffffff,255));Assert(frame.PopClip());var overlay=DrawList.Create(32,16,0x102030,1,1);Assert(overlay.Rectangle(3,3,2,2,0x0000ff,255));Assert(overlay.Hit("atlas",0,0,32,8));Assert(frame.AppendPaint(overlay));return frame.PacketV2();
 }
 fn Pixel(data:bytes,x:int32,y:int32,r:int32,g:int32,b:int32,tolerance:int32){const at=(y*32+x)*4;Assert(Math.Iabs(data[at]-r)<=tolerance);Assert(Math.Iabs(data[at+1]-g)<=tolerance);Assert(Math.Iabs(data[at+2]-b)<=tolerance);AssertEq(data[at+3],255);}
 pub fn Verify(data:bytes){AssertEq(data.Len(),2048);Pixel(data,1,1,255,0,0,0);Pixel(data,6,1,0,255,0,0);Pixel(data,1,6,8,16,152,1);Pixel(data,6,6,16,32,48,0);Pixel(data,11,6,11,22,113,1);Pixel(data,17,1,72,16,24,1);Pixel(data,25,1,0,255,0,0);Pixel(data,29,1,16,32,48,0);Pixel(data,3,3,0,0,255,0);}
 @Test
-fn CpuTextureCopiedAndComposited(){var cpu=paint.CreateCpuTextureSurface(32,16,4096,17);Assert(cpu.Ok);const image=Image();const texture=cpu.UploadTexture(2,2,image);Assert(texture.Ok);image[0]=0;const packet=Packet(texture.Handle);Assert(packet.Ok);AssertEq(cpu.SubmitV2(packet.Data),"");const pixels=cpu.Readback(2048);Assert(pixels.Ok);Verify(pixels.Data);Assert(cpu.CloseTexture(texture.Handle));Assert(cpu.Close());}
+fn CpuTextureCopiedAndComposited(){var cpu=DrawList.CreateCpuTextureSurface(32,16,4096,17);Assert(cpu.Ok);const image=Image();const texture=cpu.UploadTexture(2,2,image);Assert(texture.Ok);image[0]=0;const packet=Packet(texture.Handle);Assert(packet.Ok);AssertEq(cpu.SubmitV2(packet.Data),"");const pixels=cpu.Readback(2048);Assert(pixels.Ok);Verify(pixels.Data);Assert(cpu.CloseTexture(texture.Handle));Assert(cpu.Close());}
 @Test
 fn CpuTextureForeignStaleAndWorkAtomic(){
-    var a=paint.CreateCpuTextureSurface(32,16,4096,17);var b=paint.CreateCpuTextureSurface(32,16,4096,18);const ta=a.UploadTexture(2,2,Image());const tb=b.UploadTexture(2,2,Image());Assert(ta.Ok&&tb.Ok&&ta.Handle!=tb.Handle);const packet=Packet(ta.Handle);AssertEq(a.SubmitV2(packet.Data),"");const prior=a.Readback(2048).Data;AssertEq(a.SubmitV2(Packet(tb.Handle).Data),"InvalidTextureHandle");Assert(!a.CloseTexture(tb.Handle));AssertEq(Crypto.HexEncode(a.Readback(2048).Data),Crypto.HexEncode(prior));
+    var a=DrawList.CreateCpuTextureSurface(32,16,4096,17);var b=DrawList.CreateCpuTextureSurface(32,16,4096,18);const ta=a.UploadTexture(2,2,Image());const tb=b.UploadTexture(2,2,Image());Assert(ta.Ok&&tb.Ok&&ta.Handle!=tb.Handle);const packet=Packet(ta.Handle);AssertEq(a.SubmitV2(packet.Data),"");const prior=a.Readback(2048).Data;AssertEq(a.SubmitV2(Packet(tb.Handle).Data),"InvalidTextureHandle");Assert(!a.CloseTexture(tb.Handle));AssertEq(Crypto.HexEncode(a.Readback(2048).Data),Crypto.HexEncode(prior));
     const broken=packet.Data.Slice(0,packet.Data.Len());broken[34]=2;AssertEq(a.SubmitV2(broken),"InvalidPacket");AssertEq(Crypto.HexEncode(a.Readback(2048).Data),Crypto.HexEncode(prior));
-    var limited=paint.CreateCpuTextureSurface(32,16,512,19);const c=limited.UploadTexture(2,2,Image());Assert(c.Ok);var empty=paint.CreateTextureFrame(32,16,0,1,0);AssertEq(limited.SubmitV2(empty.PacketV2().Data),"");const before=limited.Readback(2048).Data;AssertEq(limited.SubmitV2(Packet(c.Handle).Data),"WorkLimit");AssertEq(Crypto.HexEncode(limited.Readback(2048).Data),Crypto.HexEncode(before));
+    var limited=DrawList.CreateCpuTextureSurface(32,16,512,19);const c=limited.UploadTexture(2,2,Image());Assert(c.Ok);var empty=DrawList.CreateTextureFrame(32,16,0,1,0);AssertEq(limited.SubmitV2(empty.PacketV2().Data),"");const before=limited.Readback(2048).Data;AssertEq(limited.SubmitV2(Packet(c.Handle).Data),"WorkLimit");AssertEq(Crypto.HexEncode(limited.Readback(2048).Data),Crypto.HexEncode(before));
     Assert(a.CloseTexture(ta.Handle));Assert(!a.CloseTexture(ta.Handle));const replacement=a.UploadTexture(2,2,Image());Assert(replacement.Ok&&replacement.Handle!=ta.Handle);AssertEq(a.SubmitV2(packet.Data),"InvalidTextureHandle");AssertEq(Crypto.HexEncode(a.Readback(2048).Data),Crypto.HexEncode(prior));Assert(a.Close());Assert(!a.CloseTexture(replacement.Handle));Assert(b.Close());Assert(limited.Close());
 }
 @Test
 fn CpuTextureLimitsWithoutLargeAllocation(){
-    var v1=paint.CreateCpuSurface(4,4,32);Assert(!v1.UploadTexture(1,1,Bytes.New(4)).Ok);Assert(!paint.CreateCpuTextureSurface(4,4,32,0).Ok);var surface=paint.CreateCpuTextureSurface(4,4,64,7);Assert(!surface.UploadTexture(2,2,Bytes.New(4)).Ok);Assert(!surface.UploadTexture(4096,4096,Bytes.New(0)).Ok);
+    var v1=DrawList.CreateCpuSurface(4,4,32);Assert(!v1.UploadTexture(1,1,Bytes.New(4)).Ok);Assert(!DrawList.CreateCpuTextureSurface(4,4,32,0).Ok);var surface=DrawList.CreateCpuTextureSurface(4,4,64,7);Assert(!surface.UploadTexture(2,2,Bytes.New(4)).Ok);Assert(!surface.UploadTexture(4096,4096,Bytes.New(0)).Ok);
     var first:int64=0;for i in 0..16{const tex=surface.UploadTexture(1,1,Bytes.New(4));Assert(tex.Ok);if(i==0){first=tex.Handle;}}AssertEq(surface.TexturePixels,16);Assert(!surface.UploadTexture(1,1,Bytes.New(4)).Ok);Assert(surface.CloseTexture(first));const fresh=surface.UploadTexture(1,1,Bytes.New(4));Assert(fresh.Ok&&fresh.Handle!=first);Assert(surface.Close());AssertEq(surface.TexturePixels,0);
 }

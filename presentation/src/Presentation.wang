@@ -1,6 +1,6 @@
 // WGCP/1 shared CPU native presentation manifest. Pure contract reference;
 // never claims a real window, memory backing copy or OS physical present.
-import binary;
+import Binary;
 @Version("1")
 pub class TileGeometry { Ok:bool;Code:string;Index:int32;X:int32;Y:int32;Width:int32;Height:int32;ByteLength:int32; }
 pub class FrameManifest { Ok:bool;Code:string;OwnerHandle:int64;ResizeEpoch:int64;ExpectedRevision:int64;Revision:int64;Width:int32;Height:int32;TileExtent:int32;Tiles:int32;Dirty:int32;Mask:bytes; }
@@ -23,16 +23,16 @@ pub fn Tile(width:int32,height:int32,extent:int32,index:int32)->TileGeometry{
 fn MaskCount(mask:bytes,tiles:int32)->int32{if(mask.Len()!=32||tiles<1||tiles>256){return -1;}var count:int32=0;for i in 0..256{if(Has(mask,i)){if(i>=tiles){return -1;}count+=1;}}return count;}
 fn ManifestValid(manifest:FrameManifest)->bool{return manifest.Ok&&manifest.Code==""&&manifest.OwnerHandle>0&&manifest.ResizeEpoch>0&&manifest.ExpectedRevision>=0&&manifest.Revision>manifest.ExpectedRevision&&manifest.Tiles==TileCount(manifest.Width,manifest.Height,manifest.TileExtent)&&manifest.Tiles>0&&manifest.Dirty>=0&&MaskCount(manifest.Mask,manifest.Tiles)==manifest.Dirty;}
 pub fn Decode(raw:bytes)->FrameManifest{
-    if(raw.Len()!=96||raw[0]!=87||raw[1]!=71||raw[2]!=67||raw[3]!=80||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=96||binary.read_le(raw,28,4)!=0){return ErrorManifest("InvalidHeader");}
-    const width=binary.read_le(raw,8,4);const height=binary.read_le(raw,12,4);const extent=binary.read_le(raw,16,4);const tiles=binary.read_le(raw,20,4);const dirty=binary.read_le(raw,24,4);if(width>4096||height>4096||extent>256||tiles>256||dirty>tiles){return ErrorManifest("InvalidShape");}
-    const owner=binary.read_signed_le(raw,32,8);const epoch=binary.read_signed_le(raw,40,8);const expected=binary.read_signed_le(raw,48,8);const revision=binary.read_signed_le(raw,56,8);const mask=raw.Slice(64,96);
+    if(raw.Len()!=96||raw[0]!=87||raw[1]!=71||raw[2]!=67||raw[3]!=80||Binary.read_le(raw,4,2)!=1||Binary.read_le(raw,6,2)!=96||Binary.read_le(raw,28,4)!=0){return ErrorManifest("InvalidHeader");}
+    const width=Binary.read_le(raw,8,4);const height=Binary.read_le(raw,12,4);const extent=Binary.read_le(raw,16,4);const tiles=Binary.read_le(raw,20,4);const dirty=Binary.read_le(raw,24,4);if(width>4096||height>4096||extent>256||tiles>256||dirty>tiles){return ErrorManifest("InvalidShape");}
+    const owner=Binary.read_signed_le(raw,32,8);const epoch=Binary.read_signed_le(raw,40,8);const expected=Binary.read_signed_le(raw,48,8);const revision=Binary.read_signed_le(raw,56,8);const mask=raw.Slice(64,96);
     const manifest=new FrameManifest{Ok:true,Code:"",OwnerHandle:owner,ResizeEpoch:epoch,ExpectedRevision:expected,Revision:revision,Width:width as int32,Height:height as int32,TileExtent:extent as int32,Tiles:tiles as int32,Dirty:dirty as int32,Mask:mask};if(!ManifestValid(manifest)){return ErrorManifest("InvalidManifest");}return manifest;
 }
 // Dirty index order irrelevant; canonical 256-bit mask. No pixel hash
 // required in fast path (not an access grant or proof of actual rendering).
 pub fn Encode(owner:int64,epoch:int64,expectedRevision:int64,revision:int64,width:int32,height:int32,extent:int32,dirtyIndices:ReadOnlyList<int32>)->ManifestPacket{
     const tiles=TileCount(width,height,extent);if(owner<=0||epoch<=0||expectedRevision<0||revision<=expectedRevision||tiles==0||dirtyIndices.Len()>tiles){return ErrorPacket("InvalidManifest");}
-    const raw=Bytes.New(96);raw[0]=87;raw[1]=71;raw[2]=67;raw[3]=80;binary.write_le(raw,4,2,1);binary.write_le(raw,6,2,96);binary.write_le(raw,8,4,width);binary.write_le(raw,12,4,height);binary.write_le(raw,16,4,extent);binary.write_le(raw,20,4,tiles);binary.write_le(raw,24,4,dirtyIndices.Len());binary.write_signed_le(raw,32,8,owner);binary.write_signed_le(raw,40,8,epoch);binary.write_signed_le(raw,48,8,expectedRevision);binary.write_signed_le(raw,56,8,revision);
+    const raw=Bytes.New(96);raw[0]=87;raw[1]=71;raw[2]=67;raw[3]=80;Binary.write_le(raw,4,2,1);Binary.write_le(raw,6,2,96);Binary.write_le(raw,8,4,width);Binary.write_le(raw,12,4,height);Binary.write_le(raw,16,4,extent);Binary.write_le(raw,20,4,tiles);Binary.write_le(raw,24,4,dirtyIndices.Len());Binary.write_signed_le(raw,32,8,owner);Binary.write_signed_le(raw,40,8,epoch);Binary.write_signed_le(raw,48,8,expectedRevision);Binary.write_signed_le(raw,56,8,revision);
     for i in 0..dirtyIndices.Len(){const index=dirtyIndices[i];if(index<0||index>=tiles){return ErrorPacket("InvalidDirtyIndex");}const at=64+index/8;const bit=Power(index%8);if((raw[at]/bit)%2==1){return ErrorPacket("DuplicateDirtyIndex");}raw[at]=raw[at]+bit;}
     if(!Decode(raw).Ok){return ErrorPacket("InvalidManifest");}return new ManifestPacket{Ok:true,Code:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
 }

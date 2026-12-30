@@ -1,27 +1,27 @@
 // Real high-level GUI: native GPU offscreen only, no HWND/NSWindow or OS input.
-import "../src/gui.wang" as gui;
-import os;
-import fs;
+import "../src/gui.wang" as Gui;
+import OperatingSystem;
+import FileSystem;
 @Version("1")
 fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{
     const p=(54+((h-1-y)*w+x)*4) as int32;return (frame[p+2] as int64)*65536+(frame[p+1] as int64)*256+(frame[p] as int64);
 }
-fn Draw(v:gui.Ui,name:string,color:int64){
-    gui.poll(v);Assert(gui.is_offscreen(v));Assert(!v.close&&!gui.pointer_focused(v)&&!gui.has_capture(v));
-    Assert(!gui.capture_pointer(v));Assert(!gui.move_window(v,0,0,320,200));
-    gui.begin(v);gui.box(v,0,0,320,200,color);gui.box(v,12,12,100,24,0x334455);
-    gui.label_sized(v,12,12,100,24,"Offscreen",0xffffff,0x334455);gui.hit(v,"sample",12,12,100,24);
+fn Draw(v:Gui.Ui,name:string,color:int64){
+    Gui.poll(v);Assert(Gui.is_offscreen(v));Assert(!v.close&&!Gui.pointer_focused(v)&&!Gui.has_capture(v));
+    Assert(!Gui.capture_pointer(v));Assert(!Gui.move_window(v,0,0,320,200));
+    Gui.begin(v);Gui.box(v,0,0,320,200,color);Gui.box(v,12,12,100,24,0x334455);
+    Gui.label_sized(v,12,12,100,24,"Offscreen",0xffffff,0x334455);Gui.hit(v,"sample",12,12,100,24);
     AssertEq(v.hits.Len(),1);AssertEq(v.hits.Get(0).id,"sample");
-    gui.hover_samples(v,true);gui.resize_zone(v,12,12,100,24,false);gui.poll(v);AssertEq(v.key,0);AssertEq(v.text,"");
-    gui.capture_next(v,name);gui.present(v);AssertEq(v.capture_path,"");
-    const frame=fs.read_byte_buf(name);AssertEq(frame.Len() as int64,54+320*200*4);AssertEq(Pixel(frame,320,200,200,150),color);
+    Gui.hover_samples(v,true);Gui.resize_zone(v,12,12,100,24,false);Gui.poll(v);AssertEq(v.key,0);AssertEq(v.text,"");
+    Gui.capture_next(v,name);Gui.present(v);AssertEq(v.capture_path,"");
+    const frame=FileSystem.read_byte_buf(name);AssertEq(frame.Len() as int64,54+320*200*4);AssertEq(Pixel(frame,320,200,200,150),color);
     var glyph:int64=0;for y in 13..35{for x in 13..110{if(Pixel(frame,320,200,x,y)!=0x334455){glyph+=1;}}}
-    Assert(glyph>40);Io.Println("offscreen "+gui.backend(v)+" "+name+" glyph-pixels="+ToString(glyph));
+    Assert(glyph>40);Io.Println("offscreen "+Gui.backend(v)+" "+name+" glyph-pixels="+ToString(glyph));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),1);const backend=args.Get(0);
-    Assert(!gui.offscreen_supported(2049,1,backend));Assert(!gui.offscreen_supported(2048,1536,backend));Assert(!gui.offscreen_supported(0,20,backend));Assert(!gui.offscreen_supported(320,200,"unknown"));
-    Assert(gui.offscreen_supported(320,200,backend));const a=gui.offscreen(320,200,backend);const b=gui.offscreen(320,200,backend);
-    Draw(a,"A.bmp",0x123456);Draw(b,"B.bmp",0x654321);gui.shutdown(a);Draw(b,"C.bmp",0x315779);gui.shutdown(b);
+    const args=OperatingSystem.args();AssertEq(args.Len(),1);const backend=args.Get(0);
+    Assert(!Gui.offscreen_supported(2049,1,backend));Assert(!Gui.offscreen_supported(2048,1536,backend));Assert(!Gui.offscreen_supported(0,20,backend));Assert(!Gui.offscreen_supported(320,200,"unknown"));
+    Assert(Gui.offscreen_supported(320,200,backend));const a=Gui.offscreen(320,200,backend);const b=Gui.offscreen(320,200,backend);
+    Draw(a,"A.bmp",0x123456);Draw(b,"B.bmp",0x654321);Gui.shutdown(a);Draw(b,"C.bmp",0x315779);Gui.shutdown(b);
     Io.Println("high-level-gui-offscreen-ok");
 }

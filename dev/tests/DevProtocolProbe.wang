@@ -1,41 +1,41 @@
-import "../src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
-fn Publish(s:dev.Session,revision:int64,checked:bool,fieldText:string,textEdited:bool,sliderValue:int64){
-    const controls:List<dev.Control> = List.New();
-    controls.Push(new dev.Control{Id:"choice",X:0,Y:0,Width:80,Height:40});
-    controls.Push(new dev.Control{Id:"choice",X:100,Y:0,Width:80,Height:40});
-    controls.Push(new dev.Control{Id:"under",X:0,Y:60,Width:80,Height:40});
-    controls.Push(new dev.Control{Id:"over",X:0,Y:60,Width:40,Height:40});
-    controls.Push(new dev.Control{Id:"edit/汉",X:100,Y:60,Width:80,Height:40});
-    controls.Push(new dev.Control{Id:"disabled",X:100,Y:105,Width:80,Height:15});
-    controls.Push(new dev.Control{Id:"field",X:0,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"checkbox",X:100,Y:125,Width:90,Height:30});controls.Push(new dev.Control{Id:"secret",X:0,Y:160,Width:90,Height:20});controls.Push(new dev.Control{Id:"slider",X:100,Y:160,Width:90,Height:20});
-    const metadata:List<dev.Semantic> = List.New();const choiceStates:List<string> = List.New();choiceStates.Push("selected");
-    metadata.Push(new dev.Semantic{Id:"choice",Ordinal:0,Role:"tab",Label:"First choice",States:choiceStates,CanActivate:true});
+fn Publish(s:Dev.Session,revision:int64,checked:bool,fieldText:string,textEdited:bool,sliderValue:int64){
+    const controls:List<Dev.Control> = List.New();
+    controls.Push(new Dev.Control{Id:"choice",X:0,Y:0,Width:80,Height:40});
+    controls.Push(new Dev.Control{Id:"choice",X:100,Y:0,Width:80,Height:40});
+    controls.Push(new Dev.Control{Id:"under",X:0,Y:60,Width:80,Height:40});
+    controls.Push(new Dev.Control{Id:"over",X:0,Y:60,Width:40,Height:40});
+    controls.Push(new Dev.Control{Id:"edit/汉",X:100,Y:60,Width:80,Height:40});
+    controls.Push(new Dev.Control{Id:"disabled",X:100,Y:105,Width:80,Height:15});
+    controls.Push(new Dev.Control{Id:"field",X:0,Y:125,Width:90,Height:30});controls.Push(new Dev.Control{Id:"checkbox",X:100,Y:125,Width:90,Height:30});controls.Push(new Dev.Control{Id:"secret",X:0,Y:160,Width:90,Height:20});controls.Push(new Dev.Control{Id:"slider",X:100,Y:160,Width:90,Height:20});
+    const metadata:List<Dev.Semantic> = List.New();const choiceStates:List<string> = List.New();choiceStates.Push("selected");
+    metadata.Push(new Dev.Semantic{Id:"choice",Ordinal:0,Role:"tab",Label:"First choice",States:choiceStates,CanActivate:true});
     const otherStates:List<string> = List.New();otherStates.Push("enabled");
-    metadata.Push(new dev.Semantic{Id:"choice",Ordinal:1,Role:"tab",Label:"Other choice",States:otherStates,CanActivate:true});
+    metadata.Push(new Dev.Semantic{Id:"choice",Ordinal:1,Role:"tab",Label:"Other choice",States:otherStates,CanActivate:true});
     const disabledStates:List<string> = List.New();disabledStates.Push("disabled");
-    metadata.Push(new dev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"Unavailable action",States:disabledStates,CanActivate:false});
-    const fieldStates:List<string> = List.New();fieldStates.Push("enabled");metadata.Push(new dev.Semantic{Id:"field",Ordinal:0,Role:"textfield",Label:"Name",States:fieldStates,CanActivate:false});
-    const boxStates:List<string> = List.New();if(checked){boxStates.Push("checked");}else{boxStates.Push("unchecked");}metadata.Push(new dev.Semantic{Id:"checkbox",Ordinal:0,Role:"checkbox",Label:"Preview enabled",States:boxStates,CanActivate:false});
-    const secretStates:List<string> = List.New();secretStates.Push("sensitive");metadata.Push(new dev.Semantic{Id:"secret",Ordinal:0,Role:"textfield",Label:"Sensitive field",States:secretStates,CanActivate:false});
-    const sliderStates:List<string> = List.New();sliderStates.Push("enabled");metadata.Push(new dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Timeline frame",States:sliderStates,CanActivate:false});
-    const links:List<dev.SemanticLink> = List.New();
-    links.Push(new dev.SemanticLink{ChildId:"under",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
-    links.Push(new dev.SemanticLink{ChildId:"over",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
-    links.Push(new dev.SemanticLink{ChildId:"edit/汉",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
-    links.Push(new dev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
-    links.Push(new dev.SemanticLink{ChildId:"field",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"checkbox",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"secret",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new dev.SemanticLink{ChildId:"slider",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
-    const capabilities:List<dev.SemanticCapability> = List.New();capabilities.Push(new dev.SemanticCapability{Id:"field",Ordinal:0,Kind:"set-text",MaxBytes:12});capabilities.Push(new dev.SemanticCapability{Id:"checkbox",Ordinal:0,Kind:"toggle",MaxBytes:0});
+    metadata.Push(new Dev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"Unavailable action",States:disabledStates,CanActivate:false});
+    const fieldStates:List<string> = List.New();fieldStates.Push("enabled");metadata.Push(new Dev.Semantic{Id:"field",Ordinal:0,Role:"textfield",Label:"Name",States:fieldStates,CanActivate:false});
+    const boxStates:List<string> = List.New();if(checked){boxStates.Push("checked");}else{boxStates.Push("unchecked");}metadata.Push(new Dev.Semantic{Id:"checkbox",Ordinal:0,Role:"checkbox",Label:"Preview enabled",States:boxStates,CanActivate:false});
+    const secretStates:List<string> = List.New();secretStates.Push("sensitive");metadata.Push(new Dev.Semantic{Id:"secret",Ordinal:0,Role:"textfield",Label:"Sensitive field",States:secretStates,CanActivate:false});
+    const sliderStates:List<string> = List.New();sliderStates.Push("enabled");metadata.Push(new Dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Timeline frame",States:sliderStates,CanActivate:false});
+    const links:List<Dev.SemanticLink> = List.New();
+    links.Push(new Dev.SemanticLink{ChildId:"under",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
+    links.Push(new Dev.SemanticLink{ChildId:"over",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
+    links.Push(new Dev.SemanticLink{ChildId:"edit/汉",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
+    links.Push(new Dev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:1});
+    links.Push(new Dev.SemanticLink{ChildId:"field",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new Dev.SemanticLink{ChildId:"checkbox",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new Dev.SemanticLink{ChildId:"secret",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});links.Push(new Dev.SemanticLink{ChildId:"slider",ChildOrdinal:0,ParentId:"choice",ParentOrdinal:0});
+    const capabilities:List<Dev.SemanticCapability> = List.New();capabilities.Push(new Dev.SemanticCapability{Id:"field",Ordinal:0,Kind:"set-text",MaxBytes:12});capabilities.Push(new Dev.SemanticCapability{Id:"checkbox",Ordinal:0,Kind:"toggle",MaxBytes:0});
     var context="count="+ToString(revision);if(textEdited){context+=",textHash="+Crypto.Sha256(fieldText);}
-    const numeric:List<dev.SemanticNumeric> = List.New();numeric.Push(new dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-10,Maximum:10,Step:5,Value:sliderValue});
+    const numeric:List<Dev.SemanticNumeric> = List.New();numeric.Push(new Dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-10,Maximum:10,Step:5,Value:sliderValue});
     Assert(s.PublishNumericContext(200,180,controls,metadata,links,capabilities,numeric,context));
     // Published metadata is an owned deep snapshot, not a live alias.
     choiceStates.Set(0,"disabled");
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
     var count:int64=0;var checked=false;var fieldText="";var textEdited=false;var sliderValue:int64=0;Publish(s,count,checked,fieldText,textEdited,sliderValue);Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;
     while(Time.NowUs()<deadline){

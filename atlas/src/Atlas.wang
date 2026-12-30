@@ -1,8 +1,8 @@
 // Pure Wang deterministic atlas page planning and owned page materialization.
 // Only standard checked filesystem and PNG/zlib reader; no system raster/Ptr.
-import binary;
-import fs;
-import png_compressed;
+import Binary;
+import FileSystem;
+import PngCompressed;
 @Version("1")
 pub class TileSpec { Id:string;Width:int32;Height:int32; }
 pub class Page { Width:int32;Height:int32; }
@@ -65,7 +65,7 @@ pub fn MaterializePage(plan:AtlasPlan,index:int32,payloads:[Payload])->PageData{
     const page=canonical.Pages[index];const rgba=Bytes.New(page.Width*page.Height*4);const padding=canonical.Padding;
     for i in 0..canonical.Placements.Len(){const placement=canonical.Placements[i];if(placement.PageIndex!=index){continue;}const p=payloads[lookup.Get(placement.Id)];
         for row in 0..p.Height+2*padding{const sourceY=Math.Imin(p.Height-1,Math.Imax(0,row-padding)) as int32;const src=sourceY*p.Width*4;const dst=((placement.Y-padding+row)*page.Width+placement.X)*4;
-            binary.copy(rgba,dst,p.Data,src,p.Width*4);for j in 1..padding+1{binary.copy(rgba,dst-j*4,p.Data,src,4);binary.copy(rgba,dst+(p.Width-1+j)*4,p.Data,src+(p.Width-1)*4,4);}
+            Binary.copy(rgba,dst,p.Data,src,p.Width*4);for j in 1..padding+1{Binary.copy(rgba,dst-j*4,p.Data,src,4);Binary.copy(rgba,dst+(p.Width-1+j)*4,p.Data,src+(p.Width-1)*4,4);}
         }
     }return new PageData{Ok:true,Code:"",Width:page.Width,Height:page.Height,Data:rgba};
 }
@@ -82,10 +82,10 @@ fn ValidSha(s:string)->bool{if(s.AsBytes().Len()!=64){return false;}const data=s
 pub fn DecodePngTile(id:string,encoded:bytes,expectedSha:string,maxInput:int32,maxOutput:int32,maxWork:int64)->PngTileResult{
     if(!ValidId(id)||(expectedSha!=""&&!ValidSha(expectedSha))||maxInput<1||maxInput>8388608||maxOutput<4||maxOutput>8388608||maxWork<1||maxWork>200000000||encoded.Len()>maxInput){return BadPng("invalid_png_budget");}
     const sha=Crypto.Sha256Hex(Crypto.HexEncode(encoded));if(expectedSha!=""&&expectedSha!=sha){return BadPng("png_digest_mismatch");}
-    const decoded=png_compressed.decode_rgba8(encoded,0,encoded.Len(),maxInput,maxOutput,maxWork);if(!decoded.ok){return BadPng(decoded.code);}
+    const decoded=PngCompressed.decode_rgba8(encoded,0,encoded.Len(),maxInput,maxOutput,maxWork);if(!decoded.ok){return BadPng(decoded.code);}
     const tile=MakeRgbaTile(id,decoded.width,decoded.height,decoded.data);if(!tile.Ok){return BadPng(tile.Code);}return new PngTileResult{Ok:true,Code:"",EncodedSha256:sha,Tile:tile};
 }
 pub fn ReadPngTile(id:string,path:string,expectedSha:string,maxInput:int32,maxOutput:int32,maxWork:int64)->PngTileResult{
     if(!ValidId(id)||(expectedSha!=""&&!ValidSha(expectedSha))||maxInput<1||maxInput>8388608||maxOutput<4||maxOutput>8388608||maxWork<1||maxWork>200000000){return BadPng("invalid_png_budget");}
-    const file=fs.read_byte_buf_limited_large(path,maxInput as int64);if(!file.ok){return BadPng(file.kind);}return DecodePngTile(id,file.data,expectedSha,maxInput,maxOutput,maxWork);
+    const file=FileSystem.read_byte_buf_limited_large(path,maxInput as int64);if(!file.ok){return BadPng(file.kind);}return DecodePngTile(id,file.data,expectedSha,maxInput,maxOutput,maxWork);
 }

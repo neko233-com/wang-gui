@@ -1,6 +1,6 @@
 // Pure picker state over one complete authorized directory snapshot.
 // No directory walk, filesystem capability changes, callbacks or OS modal.
-import utf8;
+import Utf8;
 @Version("1")
 pub class Entry { Name:string;Kind:string; }
 pub class Row { Ok:bool;Id:string;Name:string;Path:string;Kind:string;Selectable:bool;Navigable:bool;Selected:bool; }
@@ -19,7 +19,7 @@ fn Result(mode:string,op:string,status:string,code:string,rev:int64,paths:List<s
 }
 fn Failed(mode:string,op:string,code:string,rev:int64)->PickResult{return Result(mode,op,"Error",code,rev,List.New(),false);}
 fn Text(s:string,limit:int32)->bool{
-    const raw=s.AsBytes();if(raw.Len()>limit||utf8.first_error(raw)>=0){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
+    const raw=s.AsBytes();if(raw.Len()>limit||Utf8.first_error(raw)>=0){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
 }
 fn Name(s:string)->bool{
     const raw=s.AsBytes();if(raw.Len()==0||!Text(s,255)||s=="."||s==".."||s.EndsWith(".")||s.EndsWith(" ")){return false;}

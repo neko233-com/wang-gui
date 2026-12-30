@@ -1,21 +1,21 @@
 // Actual macOS CGL program compile/link/draw/release and font/window lifecycle.
-import "../src/gui.wang" as gui;
-import fs;
+import "../src/gui.wang" as Gui;
+import FileSystem;
 @Version("1")
 fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{
     const at=(54+((h-1-y)*w+x)*4) as int32;return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
 }
 fn main(){
-    const v=gui.window("Wang host shader lifecycle",420,320);gui.poll(v);AssertEq(gui.backend(v),"cgl");Assert(gui.typeface(v,"System"));
+    const v=Gui.window("Wang host shader lifecycle",420,320);Gui.poll(v);AssertEq(Gui.backend(v),"cgl");Assert(Gui.typeface(v,"System"));
     const vertex="#version 120\n"+r#"void main(){ gl_Position=gl_ModelViewProjectionMatrix*gl_Vertex; }"#;
     const fragment="#version 120\n"+r#"uniform vec4 tint; void main(){ gl_FragColor=tint; }"#;
-    const bad=gui.mesh_shader("invalid",fragment);Assert(bad.error.StartsWith("vertex"));AssertEq(bad.program.id,0);gui.release_shader(bad);
-    const shader=gui.mesh_shader(vertex,fragment);AssertEq(shader.error,"");Assert(shader.program.id!=0);
+    const bad=Gui.mesh_shader("invalid",fragment);Assert(bad.error.StartsWith("vertex"));AssertEq(bad.program.id,0);Gui.release_shader(bad);
+    const shader=Gui.mesh_shader(vertex,fragment);AssertEq(shader.error,"");Assert(shader.program.id!=0);
     const pos=Ptr.Alloc(36);var i:int64=0;while(i<9){Ptr.StoreI32(Ptr.Add(pos,i*4),0);i+=1;}Ptr.StoreI32(Ptr.Add(pos,12),0x43000000);Ptr.StoreI32(Ptr.Add(pos,28),0x43000000);
     const matrix=Ptr.Alloc(128);i=0;while(i<16){var n:float64=0.0;if(i%5==0){n=1.0;}Ptr.StoreF64(Ptr.Add(matrix,i*8),n);i+=1;}Ptr.StoreF64(Ptr.Add(matrix,96),90.0);Ptr.StoreF64(Ptr.Add(matrix,104),75.0);
-    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x16161f);gui.begin_mesh(v);gui.begin_shader(shader,gui.blank());gui.mesh_uniform(shader,"tint",0.2,0.4,0.8,1.0);gui.mesh(v,matrix,0xffffff,pos,12,Ptr.Null(),0,Ptr.Null(),0,3);gui.end_shader(shader);gui.end_mesh();
-    gui.label(v,12,10,200,"Owner-safe CGL shader",0xffffff,0x16161f);v.capture_path="shader.bmp";gui.present(v);
-    const frame=fs.read_byte_buf("shader.bmp");AssertEq(Pixel(frame,v.width,v.height,110,100),0x3366cc);AssertEq(Pixel(frame,v.width,v.height,260,260),0x16161f);
-    gui.release_shader(shader);AssertEq(shader.program.id,0);Assert(Ptr.IsNull(shader.program.scratch));gui.release_shader(shader);
-    Ptr.Free(matrix);Ptr.Free(pos);gui.shutdown(v);Io.Println("host-shader-lifecycle-ok CGL color=3366cc");
+    Gui.begin(v);Gui.box(v,0,0,v.width,v.height,0x16161f);Gui.begin_mesh(v);Gui.begin_shader(shader,Gui.blank());Gui.mesh_uniform(shader,"tint",0.2,0.4,0.8,1.0);Gui.mesh(v,matrix,0xffffff,pos,12,Ptr.Null(),0,Ptr.Null(),0,3);Gui.end_shader(shader);Gui.end_mesh();
+    Gui.label(v,12,10,200,"Owner-safe CGL shader",0xffffff,0x16161f);v.capture_path="shader.bmp";Gui.present(v);
+    const frame=FileSystem.read_byte_buf("shader.bmp");AssertEq(Pixel(frame,v.width,v.height,110,100),0x3366cc);AssertEq(Pixel(frame,v.width,v.height,260,260),0x16161f);
+    Gui.release_shader(shader);AssertEq(shader.program.id,0);Assert(Ptr.IsNull(shader.program.scratch));Gui.release_shader(shader);
+    Ptr.Free(matrix);Ptr.Free(pos);Gui.shutdown(v);Io.Println("host-shader-lifecycle-ok CGL color=3366cc");
 }

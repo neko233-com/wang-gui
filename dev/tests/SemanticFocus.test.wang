@@ -1,13 +1,13 @@
-import "../src/Dev.wang" as dev;
+import "../src/Dev.wang" as Dev;
 @Version("1")
 @Test
 fn FocusCapabilityRequiresExactEligibleControlAndOneFocusedNavigation(){
-    const s=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"one",X:0,Y:0,Width:20,Height:20});controls.Push(new dev.Control{Id:"two",X:20,Y:0,Width:20,Height:20});
-    const meta:List<dev.Semantic> = List.New();const states:List<string> = List.New();states.Push("focused");states.Push("readonly");const first=new dev.Semantic{Id:"one",Ordinal:0,Role:"textfield",Label:"Readonly",States:states,CanActivate:false};meta.Push(first);
-    const secondStates:List<string> = List.New();secondStates.Push("focused");meta.Push(new dev.Semantic{Id:"two",Ordinal:0,Role:"button",Label:"Two",States:secondStates,CanActivate:false});
-    const links:List<dev.SemanticLink> = List.New();const caps:List<dev.SemanticCapability> = List.New();caps.Push(new dev.SemanticCapability{Id:"one",Ordinal:0,Kind:"focus-navigation",MaxBytes:0});
-    Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));caps.Push(new dev.SemanticCapability{Id:"one",Ordinal:0,Kind:"focus",MaxBytes:0});Assert(s.PublishActionContext(40,20,controls,meta,links,caps,""));
+    const s=Dev.Open("local","","127.0.0.1:0");const controls:List<Dev.Control> = List.New();controls.Push(new Dev.Control{Id:"one",X:0,Y:0,Width:20,Height:20});controls.Push(new Dev.Control{Id:"two",X:20,Y:0,Width:20,Height:20});
+    const meta:List<Dev.Semantic> = List.New();const states:List<string> = List.New();states.Push("focused");states.Push("readonly");const first=new Dev.Semantic{Id:"one",Ordinal:0,Role:"textfield",Label:"Readonly",States:states,CanActivate:false};meta.Push(first);
+    const secondStates:List<string> = List.New();secondStates.Push("focused");meta.Push(new Dev.Semantic{Id:"two",Ordinal:0,Role:"button",Label:"Two",States:secondStates,CanActivate:false});
+    const links:List<Dev.SemanticLink> = List.New();const caps:List<Dev.SemanticCapability> = List.New();caps.Push(new Dev.SemanticCapability{Id:"one",Ordinal:0,Kind:"focus-navigation",MaxBytes:0});
+    Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));caps.Push(new Dev.SemanticCapability{Id:"one",Ordinal:0,Kind:"focus",MaxBytes:0});Assert(s.PublishActionContext(40,20,controls,meta,links,caps,""));
     const frame=s.Frame();const stamp=s.Fingerprint();states.Set(0,"enabled");Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));states.Set(0,"focused");
     states.Set(1,"disabled");Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));states.Set(1,"readonly");first.Role="label";Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));first.Role="textfield";
-    caps.Push(new dev.SemanticCapability{Id:"two",Ordinal:0,Kind:"focus",MaxBytes:0});caps.Push(new dev.SemanticCapability{Id:"two",Ordinal:0,Kind:"focus-navigation",MaxBytes:0});Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));AssertEq(s.Frame(),frame);AssertEq(s.Fingerprint(),stamp);s.Close();
+    caps.Push(new Dev.SemanticCapability{Id:"two",Ordinal:0,Kind:"focus",MaxBytes:0});caps.Push(new Dev.SemanticCapability{Id:"two",Ordinal:0,Kind:"focus-navigation",MaxBytes:0});Assert(!s.PublishActionContext(40,20,controls,meta,links,caps,""));AssertEq(s.Frame(),frame);AssertEq(s.Fingerprint(),stamp);s.Close();
 }

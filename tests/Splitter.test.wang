@@ -1,67 +1,67 @@
-import "../src/gui.wang" as gui;
-import "../src/Splitter.wang" as split;
-import "headless.wang" as fixture;
+import "../src/gui.wang" as Gui;
+import "../src/Splitter.wang" as Splitter;
+import "headless.wang" as Headless;
 @Version("1")
 
 @Test
 fn MinExtentsPreserveLayoutAndClampExtremeInputs(){
-    const a=split.axis(false,500,200,100,80,6);Assert(a.ok);
-    AssertEq(split.first(a),200);AssertEq(split.second(a),294);
-    Assert(split.set(a,9223372036854775807));AssertEq(split.first(a),414);AssertEq(split.second(a),80);
-    Assert(split.set(a,-9223372036854775807));AssertEq(split.first(a),100);
-    Assert(!split.configure(a,185,100,80,6));AssertEq(a.total,500);AssertEq(a.gap,6);
-    Assert(split.configure(a,190,100,80,6));AssertEq(split.first(a),100);AssertEq(split.second(a),84);
-    Assert(!split.configure(a,1000000001,1,1,1));AssertEq(a.total,190);
-    Assert(!split.axis(true,50,10,40,40,5).ok);
-    Assert(!split.axis(true,50,10,0,0,0).ok);
+    const a=Splitter.axis(false,500,200,100,80,6);Assert(a.ok);
+    AssertEq(Splitter.first(a),200);AssertEq(Splitter.second(a),294);
+    Assert(Splitter.set(a,9223372036854775807));AssertEq(Splitter.first(a),414);AssertEq(Splitter.second(a),80);
+    Assert(Splitter.set(a,-9223372036854775807));AssertEq(Splitter.first(a),100);
+    Assert(!Splitter.configure(a,185,100,80,6));AssertEq(a.total,500);AssertEq(a.gap,6);
+    Assert(Splitter.configure(a,190,100,80,6));AssertEq(Splitter.first(a),100);AssertEq(Splitter.second(a),84);
+    Assert(!Splitter.configure(a,1000000001,1,1,1));AssertEq(a.total,190);
+    Assert(!Splitter.axis(true,50,10,40,40,5).ok);
+    Assert(!Splitter.axis(true,50,10,0,0,0).ok);
 }
 
 @Test
 fn DragRetainsPressOriginAndCommitsExactReleaseCoordinate(){
-    const a=split.axis(true,300,150,40,50,8);
-    Assert(split.begin(a,600));Assert(!split.begin(a,601));
-    Assert(!split.configure(a,450,41,51,8));Assert(!split.set(a,50));
-    Assert(split.move(a,640));AssertEq(split.first(a),190);
-    Assert(split.move(a,1000000000));AssertEq(split.first(a),242);
-    Assert(split.move(a,-1000000000));AssertEq(split.first(a),40);
-    Assert(split.finish(a,631));AssertEq(split.first(a),181);Assert(!a.dragging);
-    Assert(!split.finish(a,632));AssertEq(split.second(a),111);
+    const a=Splitter.axis(true,300,150,40,50,8);
+    Assert(Splitter.begin(a,600));Assert(!Splitter.begin(a,601));
+    Assert(!Splitter.configure(a,450,41,51,8));Assert(!Splitter.set(a,50));
+    Assert(Splitter.move(a,640));AssertEq(Splitter.first(a),190);
+    Assert(Splitter.move(a,1000000000));AssertEq(Splitter.first(a),242);
+    Assert(Splitter.move(a,-1000000000));AssertEq(Splitter.first(a),40);
+    Assert(Splitter.finish(a,631));AssertEq(Splitter.first(a),181);Assert(!a.dragging);
+    Assert(!Splitter.finish(a,632));AssertEq(Splitter.second(a),111);
 }
 
 @Test
 fn CancelRestoresOriginAndInvalidDragDoesNotMutate(){
-    const a=split.axis(false,1000000000,400000000,0,0,5);
-    Assert(split.begin(a,-1000000000));Assert(split.move(a,1000000000));
-    AssertEq(split.first(a),999999995);Assert(!split.move(a,1000000001));
-    AssertEq(split.first(a),999999995);Assert(split.cancel(a));
-    AssertEq(split.first(a),400000000);Assert(!a.dragging);Assert(!split.cancel(a));
-    a.first=9223372036854775807;AssertEq(split.first(a),-1);Assert(!split.begin(a,0));
+    const a=Splitter.axis(false,1000000000,400000000,0,0,5);
+    Assert(Splitter.begin(a,-1000000000));Assert(Splitter.move(a,1000000000));
+    AssertEq(Splitter.first(a),999999995);Assert(!Splitter.move(a,1000000001));
+    AssertEq(Splitter.first(a),999999995);Assert(Splitter.cancel(a));
+    AssertEq(Splitter.first(a),400000000);Assert(!a.dragging);Assert(!Splitter.cancel(a));
+    a.first=9223372036854775807;AssertEq(Splitter.first(a),-1);Assert(!Splitter.begin(a,0));
 }
 
 @Test
 fn InvalidNativeControlCannotAcquireFakeCaptureOrRegisterHit(){
-    const v=fixture.view();const s=gui.splitter_create(false,300,100,50,50,5);
-    AssertEq(gui.splitter_first(s),100);AssertEq(gui.splitter_second(s),195);
-    Assert(!gui.pointer_focused(v));Assert(!gui.splitter_begin(v,s,"save"));
-    Assert(!gui.splitter_dragging(s));AssertEq(gui.splitter_update(v,s),"idle");
-    Assert(!gui.splitter_cancel(v,s));
-    Assert(!gui.splitter_draw(v,s,"bad",0,0,0,0));AssertEq(v.hits.Len(),0);
-    Assert(gui.splitter_configure(s,120,50,50,5));AssertEq(gui.splitter_first(s),65);
-    Assert(gui.splitter_set(s,-10));AssertEq(gui.splitter_first(s),50);
+    const v=Headless.view();const s=Gui.splitter_create(false,300,100,50,50,5);
+    AssertEq(Gui.splitter_first(s),100);AssertEq(Gui.splitter_second(s),195);
+    Assert(!Gui.pointer_focused(v));Assert(!Gui.splitter_begin(v,s,"save"));
+    Assert(!Gui.splitter_dragging(s));AssertEq(Gui.splitter_update(v,s),"idle");
+    Assert(!Gui.splitter_cancel(v,s));
+    Assert(!Gui.splitter_draw(v,s,"bad",0,0,0,0));AssertEq(v.hits.Len(),0);
+    Assert(Gui.splitter_configure(s,120,50,50,5));AssertEq(Gui.splitter_first(s),65);
+    Assert(Gui.splitter_set(s,-10));AssertEq(Gui.splitter_first(s),50);
 }
 
 @Test
 fn CapturedEventReductionUsesReleaseBeforeGrabLossAndRollsBackOnFocusLoss(){
-    const a=split.axis(false,300,100,50,60,6);
-    Assert(split.begin(a,112));AssertEq(split.event(a,512,190,true,true),"moving");
-    AssertEq(split.first(a),178);AssertEq(split.event(a,514,132,true,false),"released");
-    AssertEq(split.first(a),120);Assert(!a.dragging);
-    Assert(split.begin(a,132));AssertEq(split.event(a,512,140,true,true),"moving");
-    AssertEq(split.event(a,0,0,false,true),"cancelled");AssertEq(split.first(a),120);
-    Assert(split.begin(a,132));AssertEq(split.event(a,512,140,true,true),"moving");
-    AssertEq(split.event(a,0,0,true,false),"cancelled");AssertEq(split.first(a),120);
-    Assert(split.begin(a,132));AssertEq(split.event(a,512,140,true,true),"moving");
-    AssertEq(split.event(a,27,0,true,true),"cancelled");AssertEq(split.first(a),120);
-    Assert(split.begin(a,132));AssertEq(split.event(a,514,140,false,false),"cancelled");
-    AssertEq(split.first(a),120);AssertEq(split.event(a,514,140,true,false),"idle");
+    const a=Splitter.axis(false,300,100,50,60,6);
+    Assert(Splitter.begin(a,112));AssertEq(Splitter.event(a,512,190,true,true),"moving");
+    AssertEq(Splitter.first(a),178);AssertEq(Splitter.event(a,514,132,true,false),"released");
+    AssertEq(Splitter.first(a),120);Assert(!a.dragging);
+    Assert(Splitter.begin(a,132));AssertEq(Splitter.event(a,512,140,true,true),"moving");
+    AssertEq(Splitter.event(a,0,0,false,true),"cancelled");AssertEq(Splitter.first(a),120);
+    Assert(Splitter.begin(a,132));AssertEq(Splitter.event(a,512,140,true,true),"moving");
+    AssertEq(Splitter.event(a,0,0,true,false),"cancelled");AssertEq(Splitter.first(a),120);
+    Assert(Splitter.begin(a,132));AssertEq(Splitter.event(a,512,140,true,true),"moving");
+    AssertEq(Splitter.event(a,27,0,true,true),"cancelled");AssertEq(Splitter.first(a),120);
+    Assert(Splitter.begin(a,132));AssertEq(Splitter.event(a,514,140,false,false),"cancelled");
+    AssertEq(Splitter.first(a),120);AssertEq(Splitter.event(a,514,140,true,false),"idle");
 }

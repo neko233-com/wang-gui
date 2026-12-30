@@ -1,16 +1,16 @@
 // Isolated actual own native CPU window provider receipt reader.
 // No host invocation/capture, only five exact fixture filenames in own cwd.
-import "../src/Input.wang" as input;
-import fs;
+import "../src/Input.wang" as Input;
+import FileSystem;
 @Version("1")
-fn Read(name:string)->bytes{const r=fs.read_byte_buf_limited(name,20528);Assert(r.ok);return r.data;}
+fn Read(name:string)->bytes{const r=FileSystem.read_byte_buf_limited(name,20528);Assert(r.ok);return r.data;}
 fn main(){
-    const raw=Read("HostInitial.wgw");const initial=input.DecodeWindowInfo(raw,1);
+    const raw=Read("HostInitial.wgw");const initial=Input.DecodeWindowInfo(raw,1);
     Assert(initial.Ok&&initial.Visible&&!initial.Focused&&initial.MetricsValid&&!initial.FrameReady&&initial.Width==160&&initial.Height==96&&initial.Epoch==1&&initial.ActiveRevision==0&&initial.LastIssued==0&&initial.TileExtent==128);
-    AssertEq(input.DecodeWindowInfo(raw,2).Code,"foreign_surface");var malformed=raw.Slice(0,raw.Len());malformed[68]=1;Assert(!input.DecodeWindowInfo(malformed,1).Ok);malformed=raw.Slice(0,raw.Len());malformed[12]=15;Assert(!input.DecodeWindowInfo(malformed,1).Ok);
-    var cursor=input.CreateCursor(1);const life=cursor.Accept(Read("HostLifecycle.wgie"));Assert(life.Ok&&life.Events.Len()==3&&life.Events[0].Kind==11&&life.Events[0].A==160&&life.Events[0].B==96&&life.Events[1].Kind==13&&life.Events[1].A==1&&life.Events[2].Kind==10&&life.Events[2].A==0);
-    const pending=input.DecodeWindowInfo(Read("HostResizePending.wgw"),1);Assert(pending.Ok&&pending.MetricsValid&&!pending.FrameReady&&pending.Epoch==2&&pending.ActiveRevision==2&&pending.LastIssued==2&&pending.PaintedRevision==0&&pending.Width==176&&pending.Height==100);
-    const committed=input.DecodeWindowInfo(Read("HostCommitted.wgw"),1);Assert(committed.Ok&&committed.FrameReady&&committed.Epoch==2&&committed.ActiveRevision==3&&committed.LastIssued==3&&committed.PaintedRevision==3);
+    AssertEq(Input.DecodeWindowInfo(raw,2).Code,"foreign_surface");var malformed=raw.Slice(0,raw.Len());malformed[68]=1;Assert(!Input.DecodeWindowInfo(malformed,1).Ok);malformed=raw.Slice(0,raw.Len());malformed[12]=15;Assert(!Input.DecodeWindowInfo(malformed,1).Ok);
+    var cursor=Input.CreateCursor(1);const life=cursor.Accept(Read("HostLifecycle.wgie"));Assert(life.Ok&&life.Events.Len()==3&&life.Events[0].Kind==11&&life.Events[0].A==160&&life.Events[0].B==96&&life.Events[1].Kind==13&&life.Events[1].A==1&&life.Events[2].Kind==10&&life.Events[2].A==0);
+    const pending=Input.DecodeWindowInfo(Read("HostResizePending.wgw"),1);Assert(pending.Ok&&pending.MetricsValid&&!pending.FrameReady&&pending.Epoch==2&&pending.ActiveRevision==2&&pending.LastIssued==2&&pending.PaintedRevision==0&&pending.Width==176&&pending.Height==100);
+    const committed=Input.DecodeWindowInfo(Read("HostCommitted.wgw"),1);Assert(committed.Ok&&committed.FrameReady&&committed.Epoch==2&&committed.ActiveRevision==3&&committed.LastIssued==3&&committed.PaintedRevision==3);
     const resized=cursor.Accept(Read("HostResize.wgie"));Assert(resized.Ok&&resized.Events.Len()==1&&resized.Events[0].Kind==11&&resized.Events[0].A==176&&resized.Events[0].B==100);
     Io.Println("actual CPU host WGW1/WGIE initial160x96 epoch1->176x100 epoch2 revision3 draw callback3 / event sequence="+ToString(cursor.LastSequence)+" PASS");
 }

@@ -1,28 +1,28 @@
 // Small synthetic tree. Actual GPU readback checks visible-row rendering,
 // stable hit IDs, selection background, indentation and clipping.
-import "../src/gui.wang" as gui;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
     const at=(54+((height-1-y)*width+x)*4) as int32;
     return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);
     const backend=args.Get(0);const file=args.Get(1);
     Assert(backend=="metal" || backend=="d3d12" || backend=="default");
     var requested=backend;if(backend=="default"){requested="";}
-    const v=gui.window_backend("Wang GUI tree probe",480,180,false,requested);
-    gui.poll(v);Assert(v.width>=340 && v.height>=120);
-    if(backend!="default"){AssertEq(gui.backend(v),backend);}
-    const t=gui.tree_create();Assert(gui.tree_add(t,"root","","Root","bone",true));
+    const v=Gui.window_backend("Wang GUI tree probe",480,180,false,requested);
+    Gui.poll(v);Assert(v.width>=340 && v.height>=120);
+    if(backend!="default"){AssertEq(Gui.backend(v),backend);}
+    const t=Gui.tree_create();Assert(Gui.tree_add(t,"root","","Root","bone",true));
     var i:int32=0;
-    while(i<1000){Assert(gui.tree_add(t,"id"+ToString(i),"root","Node "+ToString(i),"slot",false));i+=1;}
-    Assert(gui.tree_select(t,"id1"));Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),1001);
+    while(i<1000){Assert(Gui.tree_add(t,"id"+ToString(i),"root","Node "+ToString(i),"slot",false));i+=1;}
+    Assert(Gui.tree_select(t,"id1"));Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),1001);
     const revision=t.revision;const visits=t.projectionVisits;
-    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x101010);
-    const draw=gui.tree_draw(v,t,11,10,20,300,66,22,14,"tree/",0xffffff,0x202020,0x305080,0xbbbbbb);
+    Gui.begin(v);Gui.box(v,0,0,v.width,v.height,0x101010);
+    const draw=Gui.tree_draw(v,t,11,10,20,300,66,22,14,"tree/",0xffffff,0x202020,0x305080,0xbbbbbb);
     Assert(draw.ok && !draw.truncated);AssertEq(draw.rendered,4);AssertEq(draw.first,0);AssertEq(draw.end,4);
     AssertEq(t.revision,revision);AssertEq(t.projectionVisits,visits);AssertEq(v.labels.Len(),4);
     AssertEq(v.hits.Len(),5);
@@ -32,9 +32,9 @@ fn main(){
     Assert(selected.id=="tree/row/id1" && selected.y==53 && selected.h==22);
     Assert(last.id=="tree/row/id2" && last.y==75 && last.h==11);
     AssertEq(v.origin_x,0);AssertEq(v.origin_y,0);
-    v.capture_path=file;gui.present(v);
-    const width=v.width;const height=v.height;const tag=gui.backend(v);gui.shutdown(v);
-    const frame=fs.read_byte_buf(file);AssertEq(frame.Len() as int64,54+width*height*4);
+    v.capture_path=file;Gui.present(v);
+    const width=v.width;const height=v.height;const tag=Gui.backend(v);Gui.shutdown(v);
+    const frame=FileSystem.read_byte_buf(file);AssertEq(frame.Len() as int64,54+width*height*4);
     AssertEq(Pixel(frame,width,height,309,19),0x101010);
     AssertEq(Pixel(frame,width,height,309,20),0x202020);
     AssertEq(Pixel(frame,width,height,309,52),0x202020);

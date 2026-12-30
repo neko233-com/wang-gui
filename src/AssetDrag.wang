@@ -1,7 +1,7 @@
 // Bounded stable-domain asset drag on the existing caller-owned Event router.
 // No native input injection, file operations, implicit app mutation or row IDs.
-import "AssetBrowser.wang" as assets;
-import "events.wang" as ev;
+import "AssetBrowser.wang" as AssetBrowser;
+import "events.wang" as Events;
 @Version("1")
 const PayloadCapacity:int32=128;
 const PayloadKeyBytes:int64=65536;
@@ -18,39 +18,39 @@ pub class Drag {
     fn ClearTarget(){self.TargetRoute=0;self.TargetId="";self.TargetKind="";self.TargetRevision=-1;self.Operation="";}
     fn Reset(){self.Phase="idle";self.SourceContext="";self.SourceManifest=-1;self.SourceRoute=0;self.Threshold=0;self.AnchorGuid="";
         const blank:List<string> = List.New();const keys:List<string> = List.New();self.Guids=blank;self.Keys=keys;self.ClearTarget();}
-    fn Cancel(r:ev.Router,session:int64)->bool{
+    fn Cancel(r:Events.Router,session:int64)->bool{
         if(self.LastSession!=session||self.Phase=="idle"){return false;}
-        if(self.SourceRoute!=0&&r.captured==self.SourceRoute){ev.cancel(r);}self.Reset();return true;
+        if(self.SourceRoute!=0&&r.captured==self.SourceRoute){Events.cancel(r);}self.Reset();return true;
     }
-    fn Begin(b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{
+    fn Begin(b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{
         if(self.Phase!="idle"||session<=self.LastSession||session<=0||!ValidId(context)||!focused||!b.Ok||manifest!=b.ManifestRevision||route<=0||r.captured!=0||!Coordinate(x)||!Coordinate(y)||threshold<1||threshold>64||payload.Len()<1||payload.Len()>PayloadCapacity){return false;}
-        const primary=assets.resolve(b,anchor,manifest);if(!primary.Ok){return false;}
+        const primary=AssetBrowser.resolve(b,anchor,manifest);if(!primary.Ok){return false;}
         const guids:List<string> = List.New();const keys:List<string> = List.New();const seen:Map<string,bool> = Map.New();var totalBytes:int64=0;
-        for i in 0..payload.Len(){const item=assets.resolve(b,payload.Get(i),manifest);if(!item.Ok||seen.Has(item.Guid)||item.Key.Len()>PayloadKeyBytes){return false;}totalBytes+=item.Key.AsBytes().Len();if(totalBytes>PayloadKeyBytes){return false;}seen.Set(item.Guid,true);guids.Push(item.Guid);keys.Push(item.Key);}
-        if(!seen.Has(primary.Guid)||!ev.press(r,route,x,y)){return false;}
+        for i in 0..payload.Len(){const item=AssetBrowser.resolve(b,payload.Get(i),manifest);if(!item.Ok||seen.Has(item.Guid)||item.Key.Len()>PayloadKeyBytes){return false;}totalBytes+=item.Key.AsBytes().Len();if(totalBytes>PayloadKeyBytes){return false;}seen.Set(item.Guid,true);guids.Push(item.Guid);keys.Push(item.Key);}
+        if(!seen.Has(primary.Guid)||!Events.press(r,route,x,y)){return false;}
         self.LastSession=session;self.Phase="armed";self.SourceContext=context;self.SourceManifest=manifest;self.SourceRoute=route;self.Threshold=threshold;
         self.AnchorGuid=primary.Guid;self.Guids=guids;self.Keys=keys;self.ClearTarget();return true;
     }
-    fn Move(b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{
+    fn Move(b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{
         if(self.LastSession!=session||(self.Phase!="armed"&&self.Phase!="dragging")){return false;}
         if(!focused||!CurrentSource(self,b,context,manifest)||!Coordinate(x)||!Coordinate(y)||r.captured!=self.SourceRoute||r.building){self.Cancel(r,session);return false;}
-        self.ClearTarget();if(ev.move(r,route,x,y,self.Threshold)!=self.SourceRoute){self.Cancel(r,session);return false;}
+        self.ClearTarget();if(Events.move(r,route,x,y,self.Threshold)!=self.SourceRoute){self.Cancel(r,session);return false;}
         if(r.dragging){self.Phase="dragging";}return true;
     }
-    fn Hover(r:ev.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{
+    fn Hover(r:Events.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{
         if(self.LastSession!=session||self.Phase!="dragging"){return false;}self.ClearTarget();
         if(!admitted||r.building||r.captured!=self.SourceRoute||!r.dragging||r.hovered!=route||route<=0||route==self.SourceRoute||!ValidTarget(self,id,kind,revision,operation)){return false;}
         self.TargetRoute=route;self.TargetId=id;self.TargetKind=kind;self.TargetRevision=revision;self.Operation=operation;return true;
     }
-    fn Release(b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{
+    fn Release(b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{
         if(self.LastSession!=session||(self.Phase!="armed"&&self.Phase!="dragging")){return false;}
         if(!focused||!admitted||self.Phase!="dragging"||r.building||r.captured!=self.SourceRoute||!r.dragging||r.hovered!=route||!Matches(self,route,id,kind,revision,operation)||!ExactSource(self,b,context,manifest)){
             self.Cancel(r,session);return false;
         }
-        const owner=ev.release(r,route);if(owner!=self.SourceRoute||r.dropped!=route){self.Reset();return false;}
+        const owner=Events.release(r,route);if(owner!=self.SourceRoute||r.dropped!=route){self.Reset();return false;}
         self.Phase="pending";return true;
     }
-    fn Consume(b:assets.Browser,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->Proposal{
+    fn Consume(b:AssetBrowser.Browser,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->Proposal{
         if(self.LastSession!=session||self.Phase!="pending"){return Refused("no_pending_session");}
         if(!admitted||!Matches(self,self.TargetRoute,id,kind,revision,operation)||!ExactSource(self,b,context,manifest)){self.Reset();return Refused("stale_or_denied_drop");}
         const guids:List<string> = List.New();const keys:List<string> = List.New();for i in 0..self.Guids.Len(){guids.Push(self.Guids.Get(i));keys.Push(self.Keys.Get(i));}
@@ -64,17 +64,17 @@ fn ValidTarget(d:Drag,id:string,kind:string,revision:int64,operation:string)->bo
     if(!ValidId(id)||revision<0||(kind!="folder"&&kind!="attachment"&&kind!="collection")||(operation!="copy"&&operation!="move"&&operation!="link")){return false;}
     for i in 0..d.Guids.Len(){if(id=="asset:"+d.Guids.Get(i)){return false;}}return true;
 }
-fn CurrentSource(d:Drag,b:assets.Browser,context:string,manifest:int64)->bool{return b.Ok&&context==d.SourceContext&&manifest==d.SourceManifest&&manifest==b.ManifestRevision;}
-fn ExactSource(d:Drag,b:assets.Browser,context:string,manifest:int64)->bool{
+fn CurrentSource(d:Drag,b:AssetBrowser.Browser,context:string,manifest:int64)->bool{return b.Ok&&context==d.SourceContext&&manifest==d.SourceManifest&&manifest==b.ManifestRevision;}
+fn ExactSource(d:Drag,b:AssetBrowser.Browser,context:string,manifest:int64)->bool{
     if(!CurrentSource(d,b,context,manifest)||d.Guids.Len()<1||d.Guids.Len()>PayloadCapacity||d.Guids.Len()!=d.Keys.Len()){return false;}
-    for i in 0..d.Guids.Len(){const item=assets.resolve(b,d.Guids.Get(i),manifest);if(!item.Ok||item.Guid!=d.Guids.Get(i)||item.Key!=d.Keys.Get(i)){return false;}}return true;
+    for i in 0..d.Guids.Len(){const item=AssetBrowser.resolve(b,d.Guids.Get(i),manifest);if(!item.Ok||item.Guid!=d.Guids.Get(i)||item.Key!=d.Keys.Get(i)){return false;}}return true;
 }
 fn Matches(d:Drag,route:int64,id:string,kind:string,revision:int64,operation:string)->bool{return d.TargetRoute>0&&route==d.TargetRoute&&id==d.TargetId&&kind==d.TargetKind&&revision==d.TargetRevision&&operation==d.Operation;}
 fn Refused(code:string)->Proposal{const blank:List<string> = List.New();const keys:List<string> = List.New();return new Proposal{Ok:false,Code:code,Session:0,SourceContext:"",SourceManifest:-1,AnchorGuid:"",Guids:blank,Keys:keys,TargetId:"",TargetKind:"",TargetRevision:-1,Operation:""};}
 pub fn create()->Drag{const blank:List<string> = List.New();const keys:List<string> = List.New();return new Drag{Phase:"idle",LastSession:0,SourceContext:"",SourceManifest:-1,SourceRoute:0,Threshold:0,AnchorGuid:"",Guids:blank,Keys:keys,TargetRoute:0,TargetId:"",TargetKind:"",TargetRevision:-1,Operation:""};}
-pub fn begin(d:Drag,b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return d.Begin(b,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
-pub fn move(d:Drag,b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return d.Move(b,r,session,context,manifest,route,x,y,focused);}
-pub fn hover(d:Drag,r:ev.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return d.Hover(r,session,route,id,kind,revision,operation,admitted);}
-pub fn release(d:Drag,b:assets.Browser,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return d.Release(b,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
-pub fn consume(d:Drag,b:assets.Browser,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->Proposal{return d.Consume(b,session,context,manifest,id,kind,revision,operation,admitted);}
-pub fn cancel(d:Drag,r:ev.Router,session:int64)->bool{return d.Cancel(r,session);}
+pub fn begin(d:Drag,b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return d.Begin(b,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
+pub fn move(d:Drag,b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return d.Move(b,r,session,context,manifest,route,x,y,focused);}
+pub fn hover(d:Drag,r:Events.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return d.Hover(r,session,route,id,kind,revision,operation,admitted);}
+pub fn release(d:Drag,b:AssetBrowser.Browser,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return d.Release(b,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
+pub fn consume(d:Drag,b:AssetBrowser.Browser,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->Proposal{return d.Consume(b,session,context,manifest,id,kind,revision,operation,admitted);}
+pub fn cancel(d:Drag,r:Events.Router,session:int64)->bool{return d.Cancel(r,session);}

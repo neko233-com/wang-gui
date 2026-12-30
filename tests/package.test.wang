@@ -1,63 +1,63 @@
 // Only the public entry is visible to a named Git dependency.
-import "../src/gui.wang" as gui;
+import "../src/gui.wang" as Gui;
 @Version("1")
 
 @Test
 fn dock_roundtrip_through_package(){
-    const t=gui.dock_create();
-    Assert(gui.dock_add(t,1,10));Assert(gui.dock_add(t,2,20));
-    Assert(gui.dock_move(t,20,10,"left",false));
-    const snapshot=gui.dock_save(t);
-    Assert(gui.dock_detach(t,20,2,false));
-    Assert(gui.dock_restore(t,snapshot));
-    AssertEq(gui.dock_owner(t,20),1);
-    AssertEq(gui.dock_save(t),snapshot);
+    const t=Gui.dock_create();
+    Assert(Gui.dock_add(t,1,10));Assert(Gui.dock_add(t,2,20));
+    Assert(Gui.dock_move(t,20,10,"left",false));
+    const snapshot=Gui.dock_save(t);
+    Assert(Gui.dock_detach(t,20,2,false));
+    Assert(Gui.dock_restore(t,snapshot));
+    AssertEq(Gui.dock_owner(t,20),1);
+    AssertEq(Gui.dock_save(t),snapshot);
 }
 
 @Test
 fn composed_view_uses_only_the_package_entry(){
-    const a=gui.tracks_axis(4);
-    AssertEq(gui.tracks_append(a,"px",80),0);
-    AssertEq(gui.tracks_append(a,"fr",1),1);
-    Assert(gui.tracks_layout(a,0,200));
+    const a=Gui.tracks_axis(4);
+    AssertEq(Gui.tracks_append(a,"px",80),0);
+    AssertEq(Gui.tracks_append(a,"fr",1),1);
+    Assert(Gui.tracks_layout(a,0,200));
     const pane=a.items.Get(1);
-    const rows=gui.rows_variable(1000000,20);
-    gui.rows_view(rows,100,40,0);
-    Assert(gui.rows_measure(rows,1,25));
+    const rows=Gui.rows_variable(1000000,20);
+    Gui.rows_view(rows,100,40,0);
+    Assert(Gui.rows_measure(rows,1,25));
     AssertEq(rows.first,5);AssertEq(rows.offset,105);
-    const router=gui.events_create();
-    gui.events_begin(router);
-    Assert(gui.events_register(router,rows.first+1,0,true,false));
-    gui.events_finish(router);
-    AssertEq(gui.events_tab(router,false),6);
-    const text=gui.text_create();
-    Assert(gui.text_append(text,"Item ",35));
-    Assert(gui.text_append(text,"long title",100));
-    Assert(gui.text_layout(text,pane.size,1,"none","end",10));
-    AssertEq(gui.text_line_text(text,0),"Item …");
-    const cache=gui.cache_create();const id=gui.cache_add(cache,0);
-    Assert(gui.cache_begin(cache,0));
-    Assert(gui.cache_arrange(cache,id,pane.pos,0,pane.size,24));
-    Assert(gui.cache_record(cache,id));
-    Assert(gui.cache_label(cache,id,0,0,pane.size,gui.text_line_text(text,0),0xffffff,0));
-    Assert(gui.cache_commit(cache,id));
-    Assert(!gui.cache_finish(cache));
-    AssertEq(cache.buffers.Get(gui.cache_buffer_index(cache,id)).commands.Get(0).text,"Item …");
+    const router=Gui.events_create();
+    Gui.events_begin(router);
+    Assert(Gui.events_register(router,rows.first+1,0,true,false));
+    Gui.events_finish(router);
+    AssertEq(Gui.events_tab(router,false),6);
+    const text=Gui.text_create();
+    Assert(Gui.text_append(text,"Item ",35));
+    Assert(Gui.text_append(text,"long title",100));
+    Assert(Gui.text_layout(text,pane.size,1,"none","end",10));
+    AssertEq(Gui.text_line_text(text,0),"Item …");
+    const cache=Gui.cache_create();const id=Gui.cache_add(cache,0);
+    Assert(Gui.cache_begin(cache,0));
+    Assert(Gui.cache_arrange(cache,id,pane.pos,0,pane.size,24));
+    Assert(Gui.cache_record(cache,id));
+    Assert(Gui.cache_label(cache,id,0,0,pane.size,Gui.text_line_text(text,0),0xffffff,0));
+    Assert(Gui.cache_commit(cache,id));
+    Assert(!Gui.cache_finish(cache));
+    AssertEq(cache.buffers.Get(Gui.cache_buffer_index(cache,id)).commands.Get(0).text,"Item …");
 }
 
 // A named package consumer can persist a tree through the public entry type
 // without importing its private implementation module.
-class TreeSession { hierarchy:gui.TreeControl; }
+class TreeSession { hierarchy:Gui.TreeControl; }
 @Test
 fn persistent_tree_entry_type_keeps_state(){
-    const session=new TreeSession{hierarchy:gui.tree_control()};
+    const session=new TreeSession{hierarchy:Gui.tree_control()};
     const t=session.hierarchy.model;
-    Assert(gui.tree_add(t,"root","","Root","bone",true));
-    Assert(gui.tree_add(t,"child","root","Child","slot",false));
-    Assert(gui.tree_select(t,"child"));Assert(gui.tree_prepare(t,""));
-    Assert(gui.tree_row(t,1).selected);
-    Assert(gui.tree_expand(session.hierarchy.model,"root",false));
-    Assert(gui.tree_prepare(session.hierarchy.model,""));
-    AssertEq(gui.tree_count(session.hierarchy.model),1);
+    Assert(Gui.tree_add(t,"root","","Root","bone",true));
+    Assert(Gui.tree_add(t,"child","root","Child","slot",false));
+    Assert(Gui.tree_select(t,"child"));Assert(Gui.tree_prepare(t,""));
+    Assert(Gui.tree_row(t,1).selected);
+    Assert(Gui.tree_expand(session.hierarchy.model,"root",false));
+    Assert(Gui.tree_prepare(session.hierarchy.model,""));
+    AssertEq(Gui.tree_count(session.hierarchy.model),1);
     AssertEq(session.hierarchy.model.selected,"child");
 }

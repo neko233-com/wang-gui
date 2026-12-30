@@ -1,43 +1,43 @@
 // Wang GUI: immediate views, retained GPU text textures and spatial event routing.
 // This is the only import used by layout code. A port replaces the host module.
-import "windows.wang" as gpu;
-import "viewport.wang" as vp;
-import "retained.wang" as rt;
-import "events.wang" as ev;
-import "tracks.wang" as tr;
-import "text_flow.wang" as tf;
-import "virtual_list.wang" as vl;
-import "VirtualGrid.wang" as grid;
-import "AssetSelection.wang" as selection;
-import "AssetBrowser.wang" as assets;
-import "AssetDrag.wang" as assetDrag;
-import "NumericProperty.wang" as property;
-import "CommandCatalog.wang" as command;
-import "dock.wang" as dk;
-import "native.wang" as nat;
-import "TimelineAxis.wang" as timeAxis;
-import "Splitter.wang" as split;
-import "TreeRows.wang" as tree;
-import "../drawlist/src/DrawList.wang" as paint;
-import "../picker/src/FilePicker.wang" as picking;
-import "../font/src/Font.wang" as ownfont;
+import "windows.wang" as Windows;
+import "viewport.wang" as Viewport;
+import "retained.wang" as Retained;
+import "events.wang" as Events;
+import "tracks.wang" as Tracks;
+import "text_flow.wang" as TextFlow;
+import "virtual_list.wang" as VirtualList;
+import "VirtualGrid.wang" as VirtualGrid;
+import "AssetSelection.wang" as AssetSelection;
+import "AssetBrowser.wang" as AssetBrowser;
+import "AssetDrag.wang" as AssetDrag;
+import "NumericProperty.wang" as NumericProperty;
+import "CommandCatalog.wang" as CommandCatalog;
+import "dock.wang" as Dock;
+import "native.wang" as Native;
+import "TimelineAxis.wang" as TimelineAxis;
+import "Splitter.wang" as Splitter;
+import "TreeRows.wang" as TreeRows;
+import "../drawlist/src/DrawList.wang" as Drawing;
+import "../picker/src/FilePicker.wang" as FilePicker;
+import "../font/src/Font.wang" as Font;
 @Version("1")
 
 pub class Hit { id:string; x:int64; y:int64; w:int64; h:int64; }
 pub class ResizeZone { area:Hit; depth:int32; vertical:bool; }
-pub class Cached { text:string; fg:int64; bg:int64; image:gpu.Image; }
+pub class Cached { text:string; fg:int64; bg:int64; image:Windows.Image; }
 pub class Ui {
-    views:vp.Stack;
+    views:Viewport.Stack;
     origin_x:int64;
     origin_y:int64;
     capture_path:string;
-    host:gpu.Host;
+    host:Windows.Host;
     hits:List<Hit>;
     zones:List<ResizeZone>;
     sample_hover:bool;
     labels:List<Cached>;
     next:int64;
-    image:gpu.Image;
+    image:Windows.Image;
     path:string;
     width:int64;
     height:int64;
@@ -53,9 +53,9 @@ pub class Ui {
 
     fn picture_path(path:string){
         if(self.path==path){return;}
-        gpu.flush(self.host);
-        gpu.dispose(self.image);
-        self.image=gpu.png_for(self.host,path);
+        Windows.flush(self.host);
+        Windows.dispose(self.image);
+        self.image=Windows.png_for(self.host,path);
         self.path=path;
     }
 
@@ -64,24 +64,24 @@ pub class Ui {
         while(i<self.labels.Len()){
             const item=self.labels.Get(i);
             if(item.fg==fg && item.bg==bg && item.image.w==source && item.text==s){
-                if(mask){return gpu.glyph_mask(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h,ink);}
-                gpu.blit(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h);
+                if(mask){return Windows.glyph_mask(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h,ink);}
+                Windows.blit(self.host,item.image,x+self.origin_x,y+self.origin_y,w,h);
                 return true;
             }
             i+=1;
         }
-        const img=gpu.label(self.host,s,source,fg,bg);
+        const img=Windows.label(self.host,s,source,fg,bg);
         if(img.id==0){return false;}
         const slot=new Cached{text:s,fg:fg,bg:bg,image:img};
         if(self.labels.Len()<320){self.labels.Push(slot);}
         else{
             const index=self.next as int32;
-            gpu.dispose(self.labels.Get(index).image);
+            Windows.dispose(self.labels.Get(index).image);
             self.labels.Set(index,slot);
             self.next=(self.next+1)%320;
         }
-        if(mask){return gpu.glyph_mask(self.host,img,x+self.origin_x,y+self.origin_y,w,h,ink);}
-        gpu.blit(self.host,img,x+self.origin_x,y+self.origin_y,w,h);
+        if(mask){return Windows.glyph_mask(self.host,img,x+self.origin_x,y+self.origin_y,w,h,ink);}
+        Windows.blit(self.host,img,x+self.origin_x,y+self.origin_y,w,h);
         return true;
     }
 
@@ -94,13 +94,13 @@ pub class Ui {
         // The system may already have destroyed the HWND during a native
         // close. Never delete its GL names on another window's current DC.
         if(activate(self)){
-            gpu.flush(self.host);
-            gpu.dispose(self.image);
+            Windows.flush(self.host);
+            Windows.dispose(self.image);
             var i:int32=0;
-            while(i<self.labels.Len()){gpu.dispose(self.labels.Get(i).image);i+=1;}
+            while(i<self.labels.Len()){Windows.dispose(self.labels.Get(i).image);i+=1;}
         }
         self.labels.Clear();self.close=true;
-        gpu.close(self.host);
+        Windows.close(self.host);
     }
 
     fn DragSamples(enabled:bool){
@@ -123,13 +123,13 @@ pub class Ui {
         if(win.closed){self.close=true;return;}
         const resize=self.zones.Len()>0 || !Ptr.IsNull(win.resize_cursor);
         win.track_hover=self.sample_hover || resize;
-        gpu.poll_shift_alt(win,letter);
+        Windows.poll_shift_alt(win,letter);
         if(resize && win.hover && !win.closed){
             var hint:int64=0;
             if(self.width==win.width && self.height==win.height && win.hover_x>=0 && win.hover_y>=0 && win.hover_x<self.width && win.hover_y<self.height){
                 hint=resize_hint(self.zones,self.hits,win.hover_x,win.hover_y);
             }
-            gpu.resize_cursor(win,hint);
+            Windows.resize_cursor(win,hint);
         }
         self.width=win.width;
         self.height=win.height;
@@ -155,8 +155,8 @@ pub class Ui {
 
     fn Begin(){
         origin(self,0,0);
-        vp.reset(self.views,self.width,self.height);
-        gpu.begin_frame(self.host);
+        Viewport.reset(self.views,self.width,self.height);
+        Windows.begin_frame(self.host);
         self.sample_hover=false;
         self.hits.Clear();
         self.zones.Clear();
@@ -165,14 +165,14 @@ pub class Ui {
     fn CaptureNext(path:string){self.capture_path=path;}
 
     fn Present(){
-        if(self.views.frames.Get(self.views.depth).active){gpu.clip(self.host,0,0,0,0);}
-        vp.reset(self.views,self.width,self.height);
+        if(self.views.frames.Get(self.views.depth).active){Windows.clip(self.host,0,0,0,0);}
+        Viewport.reset(self.views,self.width,self.height);
         origin(self,0,0);
         if(self.capture_path!=""){
-            if(!gpu.capture(self.host,self.capture_path)){gpu.fail("Frame capture failed");}
+            if(!Windows.capture(self.host,self.capture_path)){Windows.fail("Frame capture failed");}
             self.capture_path="";
         }
-        gpu.present(self.host);self.dirty=false;
+        Windows.present(self.host);self.dirty=false;
     }
 
     fn Hit(id:string,x:int64,y:int64,w:int64,h:int64){
@@ -182,10 +182,10 @@ pub class Ui {
 
     fn Typeface(family:string)->bool{
         if(self.host.typeface==family){return true;}
-        gpu.flush(self.host);
-        if(!gpu.typeface(self.host,family)){return false;}
+        Windows.flush(self.host);
+        if(!Windows.typeface(self.host,family)){return false;}
         var i:int32=0;
-        while(i<self.labels.Len()){gpu.dispose(self.labels.Get(i).image);i+=1;}
+        while(i<self.labels.Len()){Windows.dispose(self.labels.Get(i).image);i+=1;}
         self.labels.Clear();self.next=0;self.dirty=true;
         return true;
     }
@@ -193,38 +193,38 @@ pub class Ui {
 pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
 pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
 pub fn window_backend(name:string,w:int64,h:int64,maximized:bool,backend:string)->Ui{
-    const host=gpu.open_backend(name,w,h,maximized,backend);
+    const host=Windows.open_backend(name,w,h,maximized,backend);
     const items:List<Hit> = List.New();
     const zones:List<ResizeZone> = List.New();
     const cache:List<Cached> = List.New();
-    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+    return new Ui{views:Viewport.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:Windows.empty(),path:"",width:0,height:0,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
 // Explicit GPU-only surface; no OS window, focus, event polling or capture.
 // Native framebuffer capture still uses the existing capture_path/present path.
-pub fn offscreen_supported(w:int64,h:int64,backend:string)->bool{return gpu.offscreen_supported(w,h,backend);}
+pub fn offscreen_supported(w:int64,h:int64,backend:string)->bool{return Windows.offscreen_supported(w,h,backend);}
 pub fn offscreen(w:int64,h:int64,backend:string)->Ui{
-    const host=gpu.open_offscreen(w,h,backend);
+    const host=Windows.open_offscreen(w,h,backend);
     const items:List<Hit> = List.New();const zones:List<ResizeZone> = List.New();const cache:List<Cached> = List.New();
-    return new Ui{views:vp.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:gpu.empty(),path:"",width:w,height:h,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
+    return new Ui{views:Viewport.stack(),origin_x:0,origin_y:0,capture_path:"",host:host,hits:items,zones:zones,sample_hover:false,labels:cache,next:0,image:Windows.empty(),path:"",width:w,height:h,key:0,text:"",ctrl:false,wheel:0,target:"",close:false,dirty:true};
 }
-pub fn is_offscreen(v:Ui)->bool{return gpu.is_offscreen(v.host);}
+pub fn is_offscreen(v:Ui)->bool{return Windows.is_offscreen(v.host);}
 // Replace (do not accumulate) the 2D panel offset. Only leaf drawing calls
 // and region registration translate. Mouse events stay in client space.
 pub fn origin(v:Ui,x:int64,y:int64){v.Origin(x,y);}
-pub fn activate(v:Ui)->bool{return gpu.activate(v.host);}
-pub fn backend(v:Ui)->string{return gpu.backend(v.host);}
-pub fn start_gpu_trace(v:Ui,path:string)->string{return gpu.start_gpu_trace(v.host,path);}
-pub fn stop_gpu_trace(v:Ui)->bool{return gpu.stop_gpu_trace(v.host);}
+pub fn activate(v:Ui)->bool{return Windows.activate(v.host);}
+pub fn backend(v:Ui)->string{return Windows.backend(v.host);}
+pub fn start_gpu_trace(v:Ui,path:string)->string{return Windows.start_gpu_trace(v.host,path);}
+pub fn stop_gpu_trace(v:Ui)->bool{return Windows.stop_gpu_trace(v.host);}
 pub fn backdrop(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,tintAlpha:float64)->bool{
-    return gpu.backdrop(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,tintAlpha);
+    return Windows.backdrop(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,tintAlpha);
 }
 
 // Paint after all content and before the floating control chrome. Unsupported
 // hosts return false so the application can choose an explicit solid fallback.
 pub fn glass_material(v:Ui,x:int64,y:int64,w:int64,h:int64,tint:int64,opacity:float64,blur:int64,corner:int64,lens:int64)->bool{
-    return gpu.glass_material(v.host,x+v.origin_x,y+v.origin_y,w,h,tint,opacity,blur,corner,lens);
+    return Windows.glass_material(v.host,x+v.origin_x,y+v.origin_y,w,h,tint,opacity,blur,corner,lens);
 }
-pub fn glass_snapshot_count(v:Ui)->int64{return gpu.glass_snapshot_count(v.host);}
+pub fn glass_snapshot_count(v:Ui)->int64{return Windows.glass_snapshot_count(v.host);}
 
 pub class FrostedGlass {
     enabled:bool;
@@ -242,27 +242,27 @@ pub class FrostedGlass {
     pub fn paint(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.enabled){return true;}
         const alpha=(self.opacity as float64)/256.0;
-        return gpu.backdrop_radius(v.host,x+v.origin_x,y+v.origin_y,w,h,self.tint,alpha,self.radius);
+        return Windows.backdrop_radius(v.host,x+v.origin_x,y+v.origin_y,w,h,self.tint,alpha,self.radius);
     }
 }
 pub fn frosted_glass()->FrostedGlass{
     return new FrostedGlass{enabled:true,radius:6,tint:0x25364d,opacity:72};
 }
-pub fn gl_proc(name:string)->ptr{return gpu.gl_proc(name);}
-pub fn micros()->int64{return gpu.ticks_us();}
+pub fn gl_proc(name:string)->ptr{return Windows.gl_proc(name);}
+pub fn micros()->int64{return Windows.ticks_us();}
 pub fn move_window(v:Ui,x:int64,y:int64,w:int64,h:int64)->bool{
-    return gpu.move_window(v.host,x,y,w,h);
+    return Windows.move_window(v.host,x,y,w,h);
 }
-pub fn capture_pointer(v:Ui)->bool{return gpu.capture_pointer(v.host);}
-pub fn release_pointer(v:Ui){gpu.release_pointer(v.host);}
-pub fn has_capture(v:Ui)->bool{return gpu.has_capture(v.host);}
-pub fn pointer_focused(v:Ui)->bool{return gpu.pointer_focused(v.host);}
+pub fn capture_pointer(v:Ui)->bool{return Windows.capture_pointer(v.host);}
+pub fn release_pointer(v:Ui){Windows.release_pointer(v.host);}
+pub fn has_capture(v:Ui)->bool{return Windows.has_capture(v.host);}
+pub fn pointer_focused(v:Ui)->bool{return Windows.pointer_focused(v.host);}
 
 // One control owns one captured drag session. Keep the object across frames;
 // orientation says which coordinate changes (true = vertical motion).
-pub class SplitterControl { axis:split.Axis; owner:ptr;
+pub class SplitterControl { axis:Splitter.Axis; owner:ptr;
     fn Begin(v:Ui,id:string)->bool{
-        if(id=="" || v.key!=513 || v.target!=id || v.close || !Ptr.IsNull(self.owner) || has_capture(v) || !pointer_focused(v) || !split.valid(self.axis)){return false;}
+        if(id=="" || v.key!=513 || v.target!=id || v.close || !Ptr.IsNull(self.owner) || has_capture(v) || !pointer_focused(v) || !Splitter.valid(self.axis)){return false;}
         var index:int32=v.hits.Len()-1;var matched=false;
         while(index>=0){
             const area=v.hits.Get(index);
@@ -270,18 +270,18 @@ pub class SplitterControl { axis:split.Axis; owner:ptr;
             index-=1;
         }
         if(!matched || !capture_pointer(v)){return false;}
-        if(!split.begin(self.axis,splitter_coordinate(v,self))){release_pointer(v);return false;}
+        if(!Splitter.begin(self.axis,splitter_coordinate(v,self))){release_pointer(v);return false;}
         self.owner=v.host.hwnd;v.MarkDirty();return true;
     }
 
     fn Cancel(v:Ui)->bool{
         if(Ptr.IsNull(self.owner) || self.owner!=v.host.hwnd){return false;}
-        const restored=split.cancel(self.axis);release_pointer(v);self.owner=Ptr.Null();v.MarkDirty();return restored;
+        const restored=Splitter.cancel(self.axis);release_pointer(v);self.owner=Ptr.Null();v.MarkDirty();return restored;
     }
 
     fn Update(v:Ui)->string{
         if(Ptr.IsNull(self.owner) || self.owner!=v.host.hwnd){return "idle";}
-        const result=split.event(self.axis,v.key,splitter_coordinate(v,self),!v.close && pointer_focused(v),has_capture(v));
+        const result=Splitter.event(self.axis,v.key,splitter_coordinate(v,self),!v.close && pointer_focused(v),has_capture(v));
         if(result=="released" || result=="cancelled"){
             release_pointer(v);self.owner=Ptr.Null();v.MarkDirty();
         }else if(result=="moving"){v.MarkDirty();}
@@ -289,18 +289,18 @@ pub class SplitterControl { axis:split.Axis; owner:ptr;
     }
 }
 pub fn splitter_create(verticalMotion:bool,total:int64,first:int64,minFirst:int64,minSecond:int64,gap:int64)->SplitterControl{
-    return new SplitterControl{axis:split.axis(verticalMotion,total,first,minFirst,minSecond,gap),owner:Ptr.Null()};
+    return new SplitterControl{axis:Splitter.axis(verticalMotion,total,first,minFirst,minSecond,gap),owner:Ptr.Null()};
 }
 pub fn splitter_configure(s:SplitterControl,total:int64,minFirst:int64,minSecond:int64,gap:int64)->bool{
     if(!Ptr.IsNull(s.owner)){return false;}
-    return split.configure(s.axis,total,minFirst,minSecond,gap);
+    return Splitter.configure(s.axis,total,minFirst,minSecond,gap);
 }
 pub fn splitter_set(s:SplitterControl,first:int64)->bool{
     if(!Ptr.IsNull(s.owner)){return false;}
-    return split.set(s.axis,first);
+    return Splitter.set(s.axis,first);
 }
-pub fn splitter_first(s:SplitterControl)->int64{return split.first(s.axis);}
-pub fn splitter_second(s:SplitterControl)->int64{return split.second(s.axis);}
+pub fn splitter_first(s:SplitterControl)->int64{return Splitter.first(s.axis);}
+pub fn splitter_second(s:SplitterControl)->int64{return Splitter.second(s.axis);}
 pub fn splitter_dragging(s:SplitterControl)->bool{return s.axis.dragging && !Ptr.IsNull(s.owner);}
 fn splitter_coordinate(v:Ui,s:SplitterControl)->int64{
     if(s.axis.verticalMotion){return v.host.y;}return v.host.x;
@@ -308,7 +308,7 @@ fn splitter_coordinate(v:Ui,s:SplitterControl)->int64{
 // The separator has an exact clipped hit rectangle and corresponding resize
 // cursor. Draw after pane content; do not reserve an invisible larger hit.
 pub fn splitter_draw(v:Ui,s:SplitterControl,id:string,x:int64,y:int64,crossExtent:int64,color:int64)->bool{
-    if(!split.valid(s.axis) || id=="" || crossExtent<1 || crossExtent>1000000000 || x< -1000000000 || y< -1000000000 || x>1000000000 || y>1000000000){return false;}
+    if(!Splitter.valid(s.axis) || id=="" || crossExtent<1 || crossExtent>1000000000 || x< -1000000000 || y< -1000000000 || x>1000000000 || y>1000000000){return false;}
     var sx=x;var sy=y;var w=s.axis.gap;var h=crossExtent;
     if(s.axis.verticalMotion){sy+=s.axis.first;w=crossExtent;h=s.axis.gap;}
     else{sx+=s.axis.first;}
@@ -321,25 +321,25 @@ pub fn splitter_cancel(v:Ui,s:SplitterControl)->bool{return s.Cancel(v);}
 // focus, Escape, closure or a grab lost without mouse-up cancels the layout.
 pub fn splitter_update(v:Ui,s:SplitterControl)->string{return s.Update(v);}
 
-pub fn dock_create()->dk.Tree{return dk.create();}
-pub fn dock_valid(t:dk.Tree,id:int64)->bool{return dk.valid(t,id);}
-pub fn dock_index(t:dk.Tree,id:int64)->int32{return dk.index(t,id);}
-pub fn dock_root(t:dk.Tree,window:int64)->int64{return dk.root(t,window);}
-pub fn dock_group(t:dk.Tree,panel:int64)->int64{return dk.group(t,panel);}
-pub fn dock_owner(t:dk.Tree,panel:int64)->int64{return dk.owner(t,panel);}
-pub fn dock_add(t:dk.Tree,window:int64,panel:int64)->bool{return dk.add(t,window,panel);}
-pub fn dock_select(t:dk.Tree,panel:int64)->bool{return dk.select(t,panel);}
-pub fn dock_reorder(t:dk.Tree,panel:int64,index:int64)->bool{return dk.reorder(t,panel,index);}
-pub fn dock_remove(t:dk.Tree,panel:int64)->bool{return dk.remove(t,panel);}
-pub fn dock_detach(t:dk.Tree,panel:int64,newWindow:int64,whole:bool)->bool{return dk.detach(t,panel,newWindow,whole);}
-pub fn dock_move(t:dk.Tree,panel:int64,targetPanel:int64,zone:string,whole:bool)->bool{return dk.move(t,panel,targetPanel,zone,whole);}
-pub fn dock_layout(t:dk.Tree,window:int64,w:int64,h:int64)->bool{return dk.layout(t,window,w,h);}
-pub fn dock_hit(t:dk.Tree,window:int64,x:int64,y:int64)->int64{return dk.hit(t,window,x,y);}
-pub fn dock_splitter(t:dk.Tree,window:int64,x:int64,y:int64)->int64{return dk.splitter(t,window,x,y);}
-pub fn dock_resize(t:dk.Tree,splitId:int64,x:int64,y:int64)->bool{return dk.resize(t,splitId,x,y);}
-pub fn dock_probe(t:dk.Tree,window:int64,x:int64,y:int64)->bool{return dk.probe(t,window,x,y);}
-pub fn dock_save(t:dk.Tree)->string{return dk.save(t);}
-pub fn dock_restore(t:dk.Tree,text:string)->bool{return dk.restore(t,text);}
+pub fn dock_create()->Dock.Tree{return Dock.create();}
+pub fn dock_valid(t:Dock.Tree,id:int64)->bool{return Dock.valid(t,id);}
+pub fn dock_index(t:Dock.Tree,id:int64)->int32{return Dock.index(t,id);}
+pub fn dock_root(t:Dock.Tree,window:int64)->int64{return Dock.root(t,window);}
+pub fn dock_group(t:Dock.Tree,panel:int64)->int64{return Dock.group(t,panel);}
+pub fn dock_owner(t:Dock.Tree,panel:int64)->int64{return Dock.owner(t,panel);}
+pub fn dock_add(t:Dock.Tree,window:int64,panel:int64)->bool{return Dock.add(t,window,panel);}
+pub fn dock_select(t:Dock.Tree,panel:int64)->bool{return Dock.select(t,panel);}
+pub fn dock_reorder(t:Dock.Tree,panel:int64,index:int64)->bool{return Dock.reorder(t,panel,index);}
+pub fn dock_remove(t:Dock.Tree,panel:int64)->bool{return Dock.remove(t,panel);}
+pub fn dock_detach(t:Dock.Tree,panel:int64,newWindow:int64,whole:bool)->bool{return Dock.detach(t,panel,newWindow,whole);}
+pub fn dock_move(t:Dock.Tree,panel:int64,targetPanel:int64,zone:string,whole:bool)->bool{return Dock.move(t,panel,targetPanel,zone,whole);}
+pub fn dock_layout(t:Dock.Tree,window:int64,w:int64,h:int64)->bool{return Dock.layout(t,window,w,h);}
+pub fn dock_hit(t:Dock.Tree,window:int64,x:int64,y:int64)->int64{return Dock.hit(t,window,x,y);}
+pub fn dock_splitter(t:Dock.Tree,window:int64,x:int64,y:int64)->int64{return Dock.splitter(t,window,x,y);}
+pub fn dock_resize(t:Dock.Tree,splitId:int64,x:int64,y:int64)->bool{return Dock.resize(t,splitId,x,y);}
+pub fn dock_probe(t:Dock.Tree,window:int64,x:int64,y:int64)->bool{return Dock.probe(t,window,x,y);}
+pub fn dock_save(t:Dock.Tree)->string{return Dock.save(t);}
+pub fn dock_restore(t:Dock.Tree,text:string)->bool{return Dock.restore(t,text);}
 
 // One session per pointer. Screen coordinates always come from the message,
 // including the final release. Do not sample a later global cursor position.
@@ -371,34 +371,34 @@ pub class DockDrag {
             if(v.key==514){drag_cancel(self,v);}
             return false;
         }
-        if(!gpu.screen_point(v.host,x,y)){drag_cancel(self,v);return false;}
+        if(!Windows.screen_point(v.host,x,y)){drag_cancel(self,v);return false;}
         self.screenX=Ptr.LoadI32(v.host.rect);self.screenY=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
         self.moved=true;self.up=v.key==514;self.window=0;self.target=0;self.zone="";
         if(self.up){release_pointer(v);}
         return true;
     }
 
-    fn Over(t:dk.Tree,v:Ui,window:int64)->bool{
+    fn Over(t:Dock.Tree,v:Ui,window:int64)->bool{
         if(!self.active || !self.moved || window<=0 || v.close ||
-            !gpu.over_window(v.host,self.screenX,self.screenY)){return false;}
+            !Windows.over_window(v.host,self.screenX,self.screenY)){return false;}
         self.window=-1;
         self.x=Ptr.LoadI32(v.host.rect);self.y=Ptr.LoadI32(Ptr.Add(v.host.rect,4));
         if(self.x<0 || self.y<0 || self.x>=v.width || self.y>=v.height){return false;}
-        if(dk.root(t,window)==0){
-            dk.empty_probe(t,v.width,v.height);
-        }else if(!dk.probe(t,window,self.x,self.y)){return false;}
+        if(Dock.root(t,window)==0){
+            Dock.empty_probe(t,v.width,v.height);
+        }else if(!Dock.probe(t,window,self.x,self.y)){return false;}
         self.window=window;self.target=t.target;self.zone=t.zone;
         return true;
     }
 
-    fn Drop(t:dk.Tree,newWindow:int64)->bool{
+    fn Drop(t:Dock.Tree,newWindow:int64)->bool{
         if(!self.active || !self.up){return false;}
         self.active=false;
         if(self.window<0){return false;}
-        if(self.window==0){return dk.detach(t,self.panel,newWindow,self.whole);}
-        if(self.target==0){return dk.detach(t,self.panel,self.window,self.whole);}
-        if(dk.owner(t,self.target)!=self.window){return false;}
-        return dk.move(t,self.panel,self.target,self.zone,self.whole);
+        if(self.window==0){return Dock.detach(t,self.panel,newWindow,self.whole);}
+        if(self.target==0){return Dock.detach(t,self.panel,self.window,self.whole);}
+        if(Dock.owner(t,self.target)!=self.window){return false;}
+        return Dock.move(t,self.panel,self.target,self.zone,self.whole);
     }
 }
 pub fn dock_drag()->DockDrag{
@@ -408,8 +408,8 @@ pub fn dock_drag()->DockDrag{
 pub fn drag_start(d:DockDrag,v:Ui,panel:int64,whole:bool)->bool{return d.Start(v,panel,whole);}
 pub fn drag_cancel(d:DockDrag,v:Ui){d.Cancel(v);}
 pub fn drag_update(d:DockDrag,v:Ui)->bool{return d.Update(v);}
-pub fn drag_over(d:DockDrag,t:dk.Tree,v:Ui,window:int64)->bool{return d.Over(t,v,window);}
-pub fn drag_drop(d:DockDrag,t:dk.Tree,newWindow:int64)->bool{return d.Drop(t,newWindow);}
+pub fn drag_over(d:DockDrag,t:Dock.Tree,v:Ui,window:int64)->bool{return d.Over(t,v,window);}
+pub fn drag_drop(d:DockDrag,t:Dock.Tree,newWindow:int64)->bool{return d.Drop(t,newWindow);}
 pub fn shutdown(v:Ui){v.Shutdown();}
 // Opt in only while the caller owns the drag. This does not take capture.
 pub fn drag_samples(v:Ui,enabled:bool){v.DragSamples(enabled);}
@@ -447,223 +447,223 @@ pub fn begin(v:Ui){v.Begin();}
 pub fn present(v:Ui){v.Present();}
 // Schedule caller-owned relative framebuffer output at the next present.
 pub fn capture_next(v:Ui,path:string){v.CaptureNext(path);}
-pub fn copy(text:string)->bool{return gpu.copy(text);}
-pub fn paste()->string{return gpu.paste();}
-pub fn guard(v:Ui,dirty:bool){gpu.guard(v.host,dirty);}
+pub fn copy(text:string)->bool{return Windows.copy(text);}
+pub fn paste()->string{return Windows.paste();}
+pub fn guard(v:Ui,dirty:bool){Windows.guard(v.host,dirty);}
 pub fn box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64){
-    if(w>0 && h>0){gpu.quad(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb);}
+    if(w>0 && h>0){Windows.quad(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb);}
 }
 pub fn tri(v:Ui,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64){
     const dx=v.origin_x;const dy=v.origin_y;
-    gpu.triangle(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb);
+    Windows.triangle(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb);
 }
 pub fn line(v:Ui,x:int64,y:int64,a:int64,b:int64,rgb:int64){
     const dx=v.origin_x;const dy=v.origin_y;
-    gpu.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
+    Windows.line(v.host,x+dx,y+dy,a+dx,b+dy,rgb);
 }
 fn scissor(v:Ui){
     const p=v.views.frames.Get(v.views.depth);
-    if(!p.active){gpu.clip(v.host,0,0,0,0);return;}
+    if(!p.active){Windows.clip(v.host,0,0,0,0);return;}
     // Width zero is the old host API's disable sentinel. Height zero masks all pixels.
-    if(p.r<=p.l || p.b<=p.t){gpu.clip(v.host,0,0,1,0);return;}
-    gpu.clip(v.host,p.l,p.t,p.r-p.l,p.b-p.t);
+    if(p.r<=p.l || p.b<=p.t){Windows.clip(v.host,0,0,1,0);return;}
+    Windows.clip(v.host,p.l,p.t,p.r-p.l,p.b-p.t);
 }
 pub fn clip(v:Ui,x:int64,y:int64,w:int64,h:int64){
-    vp.crop(v.views,x+v.origin_x,y+v.origin_y,w,h);
+    Viewport.crop(v.views,x+v.origin_x,y+v.origin_y,w,h);
     scissor(v);
 }
-pub fn scroll_handle()->vp.Scroll{return vp.scroll();}
+pub fn scroll_handle()->Viewport.Scroll{return Viewport.scroll();}
 // Timeline axes are pure integer geometry, independent of the window host.
-pub fn timeline_axis(duration:int64,width:int64)->timeAxis.Axis{return timeAxis.axis(duration,width);}
-pub fn timeline_configure(a:timeAxis.Axis,duration:int64,width:int64)->bool{return timeAxis.configure(a,duration,width);}
-pub fn timeline_view(a:timeAxis.Axis,start:int64,span:int64)->bool{return timeAxis.view(a,start,span);}
-pub fn timeline_pixel(a:timeAxis.Axis,unit:int64)->int64{return timeAxis.pixel(a,unit);}
-pub fn timeline_unit(a:timeAxis.Axis,pixel:int64)->int64{return timeAxis.unit(a,pixel);}
-pub fn timeline_pan(a:timeAxis.Axis,deltaUnits:int64)->bool{return timeAxis.pan(a,deltaUnits);}
-pub fn timeline_zoom(a:timeAxis.Axis,newSpan:int64,anchorPixel:int64)->bool{return timeAxis.zoom(a,newSpan,anchorPixel);}
-pub fn timeline_ticks(a:timeAxis.Axis,minPixels:int64,maxTicks:int64)->timeAxis.TickPlan{return timeAxis.ticks(a,minPixels,maxTicks);}
-pub fn timeline_snap(a:timeAxis.Axis,unit:int64,spacing:int64)->int64{return timeAxis.snap(a,unit,spacing);}
+pub fn timeline_axis(duration:int64,width:int64)->TimelineAxis.Axis{return TimelineAxis.axis(duration,width);}
+pub fn timeline_configure(a:TimelineAxis.Axis,duration:int64,width:int64)->bool{return TimelineAxis.configure(a,duration,width);}
+pub fn timeline_view(a:TimelineAxis.Axis,start:int64,span:int64)->bool{return TimelineAxis.view(a,start,span);}
+pub fn timeline_pixel(a:TimelineAxis.Axis,unit:int64)->int64{return TimelineAxis.pixel(a,unit);}
+pub fn timeline_unit(a:TimelineAxis.Axis,pixel:int64)->int64{return TimelineAxis.unit(a,pixel);}
+pub fn timeline_pan(a:TimelineAxis.Axis,deltaUnits:int64)->bool{return TimelineAxis.pan(a,deltaUnits);}
+pub fn timeline_zoom(a:TimelineAxis.Axis,newSpan:int64,anchorPixel:int64)->bool{return TimelineAxis.zoom(a,newSpan,anchorPixel);}
+pub fn timeline_ticks(a:TimelineAxis.Axis,minPixels:int64,maxTicks:int64)->TimelineAxis.TickPlan{return TimelineAxis.ticks(a,minPixels,maxTicks);}
+pub fn timeline_snap(a:TimelineAxis.Axis,unit:int64,spacing:int64)->int64{return TimelineAxis.snap(a,unit,spacing);}
 
 // Stable tree rows: build/project independently of GPU or native windows.
 // Entry-visible owner for persistent application/session fields. Existing
 // tree_* functions still accept the model, so local and packaged code share
 // the same implementation without exposing a package submodule import.
-pub class TreeControl { model:tree.Tree; }
-pub fn tree_control()->TreeControl{return new TreeControl{model:tree.create()};}
-pub fn tree_create()->tree.Tree{return tree.create();}
-pub fn tree_reset(t:tree.Tree,keepState:bool){tree.reset(t,keepState);}
-pub fn tree_add(t:tree.Tree,id:string,parentId:string,label:string,icon:string,expandedDefault:bool)->bool{return tree.add(t,id,parentId,label,icon,expandedDefault);}
-pub fn tree_expand(t:tree.Tree,id:string,expanded:bool)->bool{return tree.expand(t,id,expanded);}
-pub fn tree_select(t:tree.Tree,id:string)->bool{return tree.select(t,id);}
-pub fn tree_prepare(t:tree.Tree,query:string)->bool{return tree.prepare(t,query);}
-pub fn tree_count(t:tree.Tree)->int64{return tree.count(t);}
-pub fn tree_row(t:tree.Tree,index:int64)->tree.Row{return tree.row(t,index);}
-pub fn tree_position(t:tree.Tree,id:string)->int64{return tree.position(t,id);}
-pub fn tree_move_selection(t:tree.Tree,deltaRows:int64)->bool{return tree.move_selection(t,deltaRows);}
-pub fn tree_reveal(t:tree.Tree,id:string)->bool{return tree.reveal(t,id);}
-pub fn tree_window(t:tree.Tree,offsetPx:int64,viewportPx:int64,rowHeight:int64,maxRows:int64)->tree.Window{return tree.window(t,offsetPx,viewportPx,rowHeight,maxRows);}
-pub fn tree_reveal_offset(t:tree.Tree,id:string,offsetPx:int64,viewportPx:int64,rowHeight:int64)->int64{return tree.reveal_offset(t,id,offsetPx,viewportPx,rowHeight);}
+pub class TreeControl { model:TreeRows.Tree; }
+pub fn tree_control()->TreeControl{return new TreeControl{model:TreeRows.create()};}
+pub fn tree_create()->TreeRows.Tree{return TreeRows.create();}
+pub fn tree_reset(t:TreeRows.Tree,keepState:bool){TreeRows.reset(t,keepState);}
+pub fn tree_add(t:TreeRows.Tree,id:string,parentId:string,label:string,icon:string,expandedDefault:bool)->bool{return TreeRows.add(t,id,parentId,label,icon,expandedDefault);}
+pub fn tree_expand(t:TreeRows.Tree,id:string,expanded:bool)->bool{return TreeRows.expand(t,id,expanded);}
+pub fn tree_select(t:TreeRows.Tree,id:string)->bool{return TreeRows.select(t,id);}
+pub fn tree_prepare(t:TreeRows.Tree,query:string)->bool{return TreeRows.prepare(t,query);}
+pub fn tree_count(t:TreeRows.Tree)->int64{return TreeRows.count(t);}
+pub fn tree_row(t:TreeRows.Tree,index:int64)->TreeRows.Row{return TreeRows.row(t,index);}
+pub fn tree_position(t:TreeRows.Tree,id:string)->int64{return TreeRows.position(t,id);}
+pub fn tree_move_selection(t:TreeRows.Tree,deltaRows:int64)->bool{return TreeRows.move_selection(t,deltaRows);}
+pub fn tree_reveal(t:TreeRows.Tree,id:string)->bool{return TreeRows.reveal(t,id);}
+pub fn tree_window(t:TreeRows.Tree,offsetPx:int64,viewportPx:int64,rowHeight:int64,maxRows:int64)->TreeRows.Window{return TreeRows.window(t,offsetPx,viewportPx,rowHeight,maxRows);}
+pub fn tree_reveal_offset(t:TreeRows.Tree,id:string,offsetPx:int64,viewportPx:int64,rowHeight:int64)->int64{return TreeRows.reveal_offset(t,id,offsetPx,viewportPx,rowHeight);}
 
 // Git consumers import the package entry only. Keep the same argument order as
 // the individual modules so headless code can share their data directly.
 
 // events.wang
-pub fn events_create()->ev.Router{return ev.create();}
-pub fn events_begin(r:ev.Router){ev.begin(r);}
-pub fn events_register(r:ev.Router,id:int64,parent:int64,focusable:bool,disabled:bool)->bool{return ev.register(r,id,parent,focusable,disabled);}
-pub fn events_modal(r:ev.Router)->int64{return ev.modal(r);}
-pub fn events_focus(r:ev.Router,id:int64)->bool{return ev.focus(r,id);}
-pub fn events_tab(r:ev.Router,reverse:bool)->int64{return ev.tab(r,reverse);}
-pub fn events_cancel(r:ev.Router){ev.cancel(r);}
-pub fn events_push_modal(r:ev.Router,id:int64)->bool{return ev.push_modal(r,id);}
-pub fn events_pop_modal(r:ev.Router)->bool{return ev.pop_modal(r);}
-pub fn events_finish(r:ev.Router){ev.finish(r);}
-pub fn events_bind(r:ev.Router,id:int64,key:int64,modifiers:int64,action:string)->bool{return ev.bind(r,id,key,modifiers,action);}
-pub fn events_shortcut(r:ev.Router,key:int64,modifiers:int64)->string{return ev.shortcut(r,key,modifiers);}
-pub fn events_route(r:ev.Router,id:int64)->bool{return ev.route(r,id);}
-pub fn events_next(r:ev.Router)->bool{return ev.next(r);}
-pub fn events_stop(r:ev.Router){ev.stop(r);}
-pub fn events_prevent_default(r:ev.Router){ev.prevent_default(r);}
-pub fn events_press(r:ev.Router,id:int64,x:int64,y:int64)->bool{return ev.press(r,id,x,y);}
-pub fn events_move(r:ev.Router,hit:int64,x:int64,y:int64,threshold:int64)->int64{return ev.move(r,hit,x,y,threshold);}
-pub fn events_release(r:ev.Router,hit:int64)->int64{return ev.release(r,hit);}
+pub fn events_create()->Events.Router{return Events.create();}
+pub fn events_begin(r:Events.Router){Events.begin(r);}
+pub fn events_register(r:Events.Router,id:int64,parent:int64,focusable:bool,disabled:bool)->bool{return Events.register(r,id,parent,focusable,disabled);}
+pub fn events_modal(r:Events.Router)->int64{return Events.modal(r);}
+pub fn events_focus(r:Events.Router,id:int64)->bool{return Events.focus(r,id);}
+pub fn events_tab(r:Events.Router,reverse:bool)->int64{return Events.tab(r,reverse);}
+pub fn events_cancel(r:Events.Router){Events.cancel(r);}
+pub fn events_push_modal(r:Events.Router,id:int64)->bool{return Events.push_modal(r,id);}
+pub fn events_pop_modal(r:Events.Router)->bool{return Events.pop_modal(r);}
+pub fn events_finish(r:Events.Router){Events.finish(r);}
+pub fn events_bind(r:Events.Router,id:int64,key:int64,modifiers:int64,action:string)->bool{return Events.bind(r,id,key,modifiers,action);}
+pub fn events_shortcut(r:Events.Router,key:int64,modifiers:int64)->string{return Events.shortcut(r,key,modifiers);}
+pub fn events_route(r:Events.Router,id:int64)->bool{return Events.route(r,id);}
+pub fn events_next(r:Events.Router)->bool{return Events.next(r);}
+pub fn events_stop(r:Events.Router){Events.stop(r);}
+pub fn events_prevent_default(r:Events.Router){Events.prevent_default(r);}
+pub fn events_press(r:Events.Router,id:int64,x:int64,y:int64)->bool{return Events.press(r,id,x,y);}
+pub fn events_move(r:Events.Router,hit:int64,x:int64,y:int64,threshold:int64)->int64{return Events.move(r,hit,x,y,threshold);}
+pub fn events_release(r:Events.Router,hit:int64)->int64{return Events.release(r,hit);}
 
 
 // tracks.wang
-pub fn tracks_axis(gap:int64)->tr.Axis{return tr.axis(gap);}
-pub fn tracks_append(a:tr.Axis,mode:string,value:int64)->int32{return tr.append(a,mode,value);}
-pub fn tracks_append_detached(a:tr.Axis,t:tr.Track)->int32{return tr.append_detached(a,t);}
-pub fn tracks_clear(a:tr.Axis){tr.clear(a);}
-pub fn tracks_layout(a:tr.Axis,origin:int64,size:int64)->bool{return tr.layout(a,origin,size);}
+pub fn tracks_axis(gap:int64)->Tracks.Axis{return Tracks.axis(gap);}
+pub fn tracks_append(a:Tracks.Axis,mode:string,value:int64)->int32{return Tracks.append(a,mode,value);}
+pub fn tracks_append_detached(a:Tracks.Axis,t:Tracks.Track)->int32{return Tracks.append_detached(a,t);}
+pub fn tracks_clear(a:Tracks.Axis){Tracks.clear(a);}
+pub fn tracks_layout(a:Tracks.Axis,origin:int64,size:int64)->bool{return Tracks.layout(a,origin,size);}
 
 
 // text_flow.wang
-pub fn text_create()->tf.Flow{return tf.create();}
-pub fn text_clear(f:tf.Flow){tf.clear(f);}
-pub fn text_append_cluster(f:tf.Flow,s:string,advance:int64,breakAfter:bool)->bool{return tf.append_cluster(f,s,advance,breakAfter);}
-pub fn text_append(f:tf.Flow,s:string,advance:int64)->bool{return tf.append(f,s,advance);}
-pub fn text_layout(f:tf.Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int64)->bool{return tf.layout(f,width,limit,wrap,mode,marker);}
-pub fn text_line_text(f:tf.Flow,row:int64)->string{return tf.line_text(f,row);}
-pub fn text_hit(f:tf.Flow,row:int64,x:int64)->int64{return tf.hit(f,row,x);}
-pub fn text_caret(f:tf.Flow,index:int64)->bool{return tf.caret(f,index);}
+pub fn text_create()->TextFlow.Flow{return TextFlow.create();}
+pub fn text_clear(f:TextFlow.Flow){TextFlow.clear(f);}
+pub fn text_append_cluster(f:TextFlow.Flow,s:string,advance:int64,breakAfter:bool)->bool{return TextFlow.append_cluster(f,s,advance,breakAfter);}
+pub fn text_append(f:TextFlow.Flow,s:string,advance:int64)->bool{return TextFlow.append(f,s,advance);}
+pub fn text_layout(f:TextFlow.Flow,width:int64,limit:int64,wrap:string,mode:string,marker:int64)->bool{return TextFlow.layout(f,width,limit,wrap,mode,marker);}
+pub fn text_line_text(f:TextFlow.Flow,row:int64)->string{return TextFlow.line_text(f,row);}
+pub fn text_hit(f:TextFlow.Flow,row:int64,x:int64)->int64{return TextFlow.hit(f,row,x);}
+pub fn text_caret(f:TextFlow.Flow,index:int64)->bool{return TextFlow.caret(f,index);}
 
 
 // virtual_list.wang
-pub fn rows_uniform(count:int64,height:int64)->vl.Rows{return vl.uniform(count,height);}
-pub fn rows_variable(count:int64,estimate:int64)->vl.Rows{return vl.variable(count,estimate);}
-pub fn rows_top(r:vl.Rows,index:int64)->int64{return vl.top(r,index);}
-pub fn rows_at(r:vl.Rows,y:int64)->int64{return vl.at(r,y);}
-pub fn rows_view(r:vl.Rows,offset:int64,viewport:int64,overscan:int64){vl.view(r,offset,viewport,overscan);}
-pub fn rows_follow(r:vl.Rows,enabled:bool){vl.follow(r,enabled);}
-pub fn rows_reveal(r:vl.Rows,index:int64,align:string)->bool{return vl.reveal(r,index,align);}
-pub fn rows_measure(r:vl.Rows,index:int64,height:int64)->bool{return vl.measure(r,index,height);}
-pub fn rows_resize(r:vl.Rows,count:int64)->bool{return vl.resize(r,count);}
+pub fn rows_uniform(count:int64,height:int64)->VirtualList.Rows{return VirtualList.uniform(count,height);}
+pub fn rows_variable(count:int64,estimate:int64)->VirtualList.Rows{return VirtualList.variable(count,estimate);}
+pub fn rows_top(r:VirtualList.Rows,index:int64)->int64{return VirtualList.top(r,index);}
+pub fn rows_at(r:VirtualList.Rows,y:int64)->int64{return VirtualList.at(r,y);}
+pub fn rows_view(r:VirtualList.Rows,offset:int64,viewport:int64,overscan:int64){VirtualList.view(r,offset,viewport,overscan);}
+pub fn rows_follow(r:VirtualList.Rows,enabled:bool){VirtualList.follow(r,enabled);}
+pub fn rows_reveal(r:VirtualList.Rows,index:int64,align:string)->bool{return VirtualList.reveal(r,index,align);}
+pub fn rows_measure(r:VirtualList.Rows,index:int64,height:int64)->bool{return VirtualList.measure(r,index,height);}
+pub fn rows_resize(r:VirtualList.Rows,count:int64)->bool{return VirtualList.resize(r,count);}
 
 
 // VirtualGrid.wang: O(1) responsive asset browser layout; no item storage.
-pub fn grid_layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64,padX:int64,padY:int64,width:int64,height:int64,offset:int64,overscanPx:int64,maxCells:int64)->grid.Grid{return grid.layout(count,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,offset,overscanPx,maxCells);}
-pub fn grid_cell(g:grid.Grid,index:int64)->grid.Cell{return grid.cell(g,index);}
-pub fn grid_hit_index(g:grid.Grid,x:int64,y:int64)->int64{return grid.hit_index(g,x,y);}
-pub fn grid_reveal_offset(g:grid.Grid,index:int64,align:string)->int64{return grid.reveal_offset(g,index,align);}
-pub fn grid_anchor_offset(g:grid.Grid,index:int64,within:int64)->int64{return grid.anchor_offset(g,index,within);}
+pub fn grid_layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64,padX:int64,padY:int64,width:int64,height:int64,offset:int64,overscanPx:int64,maxCells:int64)->VirtualGrid.Grid{return VirtualGrid.layout(count,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,offset,overscanPx,maxCells);}
+pub fn grid_cell(g:VirtualGrid.Grid,index:int64)->VirtualGrid.Cell{return VirtualGrid.cell(g,index);}
+pub fn grid_hit_index(g:VirtualGrid.Grid,x:int64,y:int64)->int64{return VirtualGrid.hit_index(g,x,y);}
+pub fn grid_reveal_offset(g:VirtualGrid.Grid,index:int64,align:string)->int64{return VirtualGrid.reveal_offset(g,index,align);}
+pub fn grid_anchor_offset(g:VirtualGrid.Grid,index:int64,within:int64)->int64{return VirtualGrid.anchor_offset(g,index,within);}
 // Register only actual clipped admitted visible geometry. A caller-provided
 // stable domain ID, never a transient display index, becomes the semantic hit.
-pub fn grid_register(v:Ui,g:grid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
+pub fn grid_register(v:Ui,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
     if(viewportX< -32768||viewportX>32768||viewportY< -32768||viewportY>32768){return false;}
     const bytes=id.AsBytes();if(bytes.Len()<1||bytes.Len()>256){return false;}for i in 0..bytes.Len(){if(bytes[i]<32||bytes[i]==127){return false;}}
-    const c=grid.cell(g,index);if(!c.Ok||!c.Visible){return false;}
+    const c=VirtualGrid.cell(g,index);if(!c.Ok||!c.Visible){return false;}
     const hit=bounds(v,id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);if(hit.w<=0||hit.h<=0){return false;}
     v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight);return true;
 }
 
 // Stored application state uses a directly nameable GUI package type.
-pub class SelectionControl { Model:selection.Selection; }
-pub class SelectionRemap { Items:List<selection.Mapping>; Spans:List<selection.Span>;
+pub class SelectionControl { Model:AssetSelection.Selection; }
+pub class SelectionRemap { Items:List<AssetSelection.Mapping>; Spans:List<AssetSelection.Span>;
     fn Clear(){self.Items.Clear();self.Spans.Clear();}
-    fn AddItem(oldIndex:int64,newIndex:int64,id:string)->bool{if(self.Items.Len()>=4096){return false;}self.Items.Push(new selection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id});return true;}
-    fn AddSpan(start:int64,end:int64)->bool{if(self.Spans.Len()>=1024){return false;}self.Spans.Push(new selection.Span{Start:start,End:end});return true;}
+    fn AddItem(oldIndex:int64,newIndex:int64,id:string)->bool{if(self.Items.Len()>=4096){return false;}self.Items.Push(new AssetSelection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id});return true;}
+    fn AddSpan(start:int64,end:int64)->bool{if(self.Spans.Len()>=1024){return false;}self.Spans.Push(new AssetSelection.Span{Start:start,End:end});return true;}
 }
 // AssetSelection: bounded sparse selection over explicit order revision.
-pub fn selection_control(count:int64,revision:int64,maxSpans:int32)->SelectionControl{return new SelectionControl{Model:selection.create(count,revision,maxSpans)};}
+pub fn selection_control(count:int64,revision:int64,maxSpans:int32)->SelectionControl{return new SelectionControl{Model:AssetSelection.create(count,revision,maxSpans)};}
 pub fn selection_remap()->SelectionRemap{return new SelectionRemap{Items:List.New(),Spans:List.New()};}
 pub fn selection_remap_clear(r:SelectionRemap){r.Clear();}
 pub fn selection_remap_item(r:SelectionRemap,oldIndex:int64,newIndex:int64,id:string)->bool{return r.AddItem(oldIndex,newIndex,id);}
 pub fn selection_remap_span(r:SelectionRemap,start:int64,end:int64)->bool{return r.AddSpan(start,end);}
 
-pub fn selection_create(count:int64,revision:int64,maxSpans:int32)->selection.Selection{return selection.create(count,revision,maxSpans);}
-pub fn selection_contains(s:selection.Selection,index:int64,revision:int64)->bool{return selection.contains(s,index,revision);}
-pub fn selection_select(s:selection.Selection,index:int64,id:string,revision:int64,mode:string)->bool{return selection.select(s,index,id,revision,mode);}
-pub fn selection_clear(s:selection.Selection,revision:int64)->bool{return selection.clear(s,revision);}
-pub fn selection_all(s:selection.Selection,revision:int64)->bool{return selection.select_all(s,revision);}
-pub fn selection_edit_range(s:selection.Selection,start:int64,end:int64,revision:int64,mode:string)->bool{return selection.edit_range(s,start,end,revision,mode);}
-pub fn selection_resize_prefix(s:selection.Selection,newCount:int64,oldRevision:int64,newRevision:int64)->bool{return selection.resize_prefix(s,newCount,oldRevision,newRevision);}
-pub fn selection_rebase(s:selection.Selection,next:List<selection.Span>,removed:int64,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return selection.rebase(s,next,removed,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
-pub fn selection_mapping(oldIndex:int64,newIndex:int64,id:string)->selection.Mapping{return new selection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id};}
-pub fn selection_span(start:int64,end:int64)->selection.Span{return new selection.Span{Start:start,End:end};}
-pub fn selection_rebase_items(s:selection.Selection,items:List<selection.Mapping>,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return selection.rebase_items(s,items,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
-pub fn selection_span_count(s:selection.Selection,revision:int64)->int32{return selection.span_count(s,revision);}
-pub fn selection_span_at(s:selection.Selection,index:int32,revision:int64)->selection.Span{return selection.span_at(s,index,revision);}
-pub fn selection_page(s:selection.Selection,offset:int64,limit:int32,revision:int64)->selection.Page{return selection.page(s,offset,limit,revision);}
+pub fn selection_create(count:int64,revision:int64,maxSpans:int32)->AssetSelection.Selection{return AssetSelection.create(count,revision,maxSpans);}
+pub fn selection_contains(s:AssetSelection.Selection,index:int64,revision:int64)->bool{return AssetSelection.contains(s,index,revision);}
+pub fn selection_select(s:AssetSelection.Selection,index:int64,id:string,revision:int64,mode:string)->bool{return AssetSelection.select(s,index,id,revision,mode);}
+pub fn selection_clear(s:AssetSelection.Selection,revision:int64)->bool{return AssetSelection.clear(s,revision);}
+pub fn selection_all(s:AssetSelection.Selection,revision:int64)->bool{return AssetSelection.select_all(s,revision);}
+pub fn selection_edit_range(s:AssetSelection.Selection,start:int64,end:int64,revision:int64,mode:string)->bool{return AssetSelection.edit_range(s,start,end,revision,mode);}
+pub fn selection_resize_prefix(s:AssetSelection.Selection,newCount:int64,oldRevision:int64,newRevision:int64)->bool{return AssetSelection.resize_prefix(s,newCount,oldRevision,newRevision);}
+pub fn selection_rebase(s:AssetSelection.Selection,next:List<AssetSelection.Span>,removed:int64,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return AssetSelection.rebase(s,next,removed,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn selection_mapping(oldIndex:int64,newIndex:int64,id:string)->AssetSelection.Mapping{return new AssetSelection.Mapping{OldIndex:oldIndex,NewIndex:newIndex,Id:id};}
+pub fn selection_span(start:int64,end:int64)->AssetSelection.Span{return new AssetSelection.Span{Start:start,End:end};}
+pub fn selection_rebase_items(s:AssetSelection.Selection,items:List<AssetSelection.Mapping>,newCount:int64,oldRevision:int64,newRevision:int64,newAnchor:int64,anchorId:string,newFocus:int64,focusId:string)->bool{return AssetSelection.rebase_items(s,items,newCount,oldRevision,newRevision,newAnchor,anchorId,newFocus,focusId);}
+pub fn selection_span_count(s:AssetSelection.Selection,revision:int64)->int32{return AssetSelection.span_count(s,revision);}
+pub fn selection_span_at(s:AssetSelection.Selection,index:int32,revision:int64)->AssetSelection.Span{return AssetSelection.span_at(s,index,revision);}
+pub fn selection_page(s:AssetSelection.Selection,offset:int64,limit:int32,revision:int64)->AssetSelection.Page{return AssetSelection.page(s,offset,limit,revision);}
 
 // AssetBrowser: one bounded read-only Fs GUID manifest/projection page.
-pub class AssetBrowserControl { Model:assets.Browser; }
-pub fn asset_browser_control(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->AssetBrowserControl{return new AssetBrowserControl{Model:assets.create(base,members,guids,manifest,projection,maxFiles,maxInputBytes,maxKeyBytes)};}
-pub fn asset_browser_count(b:AssetBrowserControl,manifest:int64,projection:int64)->int32{return assets.count(b.Model,manifest,projection);}
-pub fn asset_browser_row(b:AssetBrowserControl,index:int64,manifest:int64,projection:int64)->assets.Asset{return assets.row(b.Model,index,manifest,projection);}
-pub fn asset_browser_filter(b:AssetBrowserControl,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return assets.filter(b.Model,query,manifest,projection,nextProjection);}
-pub fn asset_browser_replace(b:AssetBrowserControl,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->assets.Update{return assets.replace(b.Model,base,members,guids,manifest,projection,nextManifest,nextProjection);}
-pub fn asset_browser_resolve(b:AssetBrowserControl,guid:string,manifest:int64)->assets.Asset{return assets.resolve(b.Model,guid,manifest);}
-pub fn asset_browser_select(b:AssetBrowserControl,guid:string,manifest:int64)->bool{return assets.select(b.Model,guid,manifest);}
-pub fn asset_browser_refactor_guard(b:AssetBrowserControl,guid:string,manifest:int64,expectedKey:string)->assets.Asset{return assets.refactor_guard(b.Model,guid,manifest,expectedKey);}
-pub fn asset_browser_grid_register(v:Ui,b:AssetBrowserControl,g:grid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
-    if(g.Count!=assets.count(b.Model,manifest,projection)){return false;}
-    const at=assets.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}return grid_register(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
+pub class AssetBrowserControl { Model:AssetBrowser.Browser; }
+pub fn asset_browser_control(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->AssetBrowserControl{return new AssetBrowserControl{Model:AssetBrowser.create(base,members,guids,manifest,projection,maxFiles,maxInputBytes,maxKeyBytes)};}
+pub fn asset_browser_count(b:AssetBrowserControl,manifest:int64,projection:int64)->int32{return AssetBrowser.count(b.Model,manifest,projection);}
+pub fn asset_browser_row(b:AssetBrowserControl,index:int64,manifest:int64,projection:int64)->AssetBrowser.Asset{return AssetBrowser.row(b.Model,index,manifest,projection);}
+pub fn asset_browser_filter(b:AssetBrowserControl,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return AssetBrowser.filter(b.Model,query,manifest,projection,nextProjection);}
+pub fn asset_browser_replace(b:AssetBrowserControl,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->AssetBrowser.Update{return AssetBrowser.replace(b.Model,base,members,guids,manifest,projection,nextManifest,nextProjection);}
+pub fn asset_browser_resolve(b:AssetBrowserControl,guid:string,manifest:int64)->AssetBrowser.Asset{return AssetBrowser.resolve(b.Model,guid,manifest);}
+pub fn asset_browser_select(b:AssetBrowserControl,guid:string,manifest:int64)->bool{return AssetBrowser.select(b.Model,guid,manifest);}
+pub fn asset_browser_refactor_guard(b:AssetBrowserControl,guid:string,manifest:int64,expectedKey:string)->AssetBrowser.Asset{return AssetBrowser.refactor_guard(b.Model,guid,manifest,expectedKey);}
+pub fn asset_browser_grid_register(v:Ui,b:AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
+    if(g.Count!=AssetBrowser.count(b.Model,manifest,projection)){return false;}
+    const at=AssetBrowser.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}return grid_register(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
 }
 
 // retained.wang
-pub fn cache_create()->rt.Cache{return rt.create();}
-pub fn cache_request(c:rt.Cache)->bool{return rt.request(c);}
-pub fn cache_schedule(c:rt.Cache,at:int64)->bool{return rt.schedule(c,at);}
-pub fn cache_begin(c:rt.Cache,now:int64)->bool{return rt.begin(c,now);}
-pub fn cache_finish(c:rt.Cache)->bool{return rt.finish(c);}
-pub fn cache_valid(c:rt.Cache,id:int64)->bool{return rt.valid(c,id);}
-pub fn cache_index(c:rt.Cache,id:int64)->int32{return rt.index(c,id);}
-pub fn cache_buffer_index(c:rt.Cache,id:int64)->int32{return rt.buffer_index(c,id);}
-pub fn cache_invalidate(c:rt.Cache,id:int64,layout:bool)->bool{return rt.invalidate(c,id,layout);}
-pub fn cache_add(c:rt.Cache,parent:int64)->int64{return rt.add(c,parent);}
-pub fn cache_configure(c:rt.Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{return rt.configure(c,id,layoutVersion,paintVersion,availableW,availableH);}
-pub fn cache_needs_layout(c:rt.Cache,id:int64)->bool{return rt.needs_layout(c,id);}
-pub fn cache_needs_paint(c:rt.Cache,id:int64)->bool{return rt.needs_paint(c,id);}
-pub fn cache_arrange(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{return rt.arrange(c,id,x,y,w,h);}
-pub fn cache_record(c:rt.Cache,id:int64)->bool{return rt.record(c,id);}
-pub fn cache_box(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{return rt.box(c,id,x,y,w,h,color);}
-pub fn cache_label(c:rt.Cache,id:int64,x:int64,y:int64,w:int64,text:string,fg:int64,bg:int64)->bool{return rt.label(c,id,x,y,w,text,fg,bg);}
-pub fn cache_commit(c:rt.Cache,id:int64)->bool{return rt.commit(c,id);}
-pub fn cache_clear(c:rt.Cache){rt.clear(c);}
+pub fn cache_create()->Retained.Cache{return Retained.create();}
+pub fn cache_request(c:Retained.Cache)->bool{return Retained.request(c);}
+pub fn cache_schedule(c:Retained.Cache,at:int64)->bool{return Retained.schedule(c,at);}
+pub fn cache_begin(c:Retained.Cache,now:int64)->bool{return Retained.begin(c,now);}
+pub fn cache_finish(c:Retained.Cache)->bool{return Retained.finish(c);}
+pub fn cache_valid(c:Retained.Cache,id:int64)->bool{return Retained.valid(c,id);}
+pub fn cache_index(c:Retained.Cache,id:int64)->int32{return Retained.index(c,id);}
+pub fn cache_buffer_index(c:Retained.Cache,id:int64)->int32{return Retained.buffer_index(c,id);}
+pub fn cache_invalidate(c:Retained.Cache,id:int64,layout:bool)->bool{return Retained.invalidate(c,id,layout);}
+pub fn cache_add(c:Retained.Cache,parent:int64)->int64{return Retained.add(c,parent);}
+pub fn cache_configure(c:Retained.Cache,id:int64,layoutVersion:int64,paintVersion:int64,availableW:int64,availableH:int64)->bool{return Retained.configure(c,id,layoutVersion,paintVersion,availableW,availableH);}
+pub fn cache_needs_layout(c:Retained.Cache,id:int64)->bool{return Retained.needs_layout(c,id);}
+pub fn cache_needs_paint(c:Retained.Cache,id:int64)->bool{return Retained.needs_paint(c,id);}
+pub fn cache_arrange(c:Retained.Cache,id:int64,x:int64,y:int64,w:int64,h:int64)->bool{return Retained.arrange(c,id,x,y,w,h);}
+pub fn cache_record(c:Retained.Cache,id:int64)->bool{return Retained.record(c,id);}
+pub fn cache_box(c:Retained.Cache,id:int64,x:int64,y:int64,w:int64,h:int64,color:int64)->bool{return Retained.box(c,id,x,y,w,h,color);}
+pub fn cache_label(c:Retained.Cache,id:int64,x:int64,y:int64,w:int64,text:string,fg:int64,bg:int64)->bool{return Retained.label(c,id,x,y,w,text,fg,bg);}
+pub fn cache_commit(c:Retained.Cache,id:int64)->bool{return Retained.commit(c,id);}
+pub fn cache_clear(c:Retained.Cache){Retained.clear(c);}
 
-pub fn scroll_by(s:vp.Scroll,dx:int64,dy:int64){vp.advance(s,dx,dy);}
-pub fn scroll_to(s:vp.Scroll,x:int64,y:int64){vp.seek(s,x,y);}
-pub fn drag_thumb(s:vp.Scroll,vertical:bool,start:int64){vp.drag(s,vertical,start);}
-pub fn reveal(s:vp.Scroll,x:int64,y:int64,w:int64,h:int64){vp.reveal(s,x,y,w,h);}
+pub fn scroll_by(s:Viewport.Scroll,dx:int64,dy:int64){Viewport.advance(s,dx,dy);}
+pub fn scroll_to(s:Viewport.Scroll,x:int64,y:int64){Viewport.seek(s,x,y);}
+pub fn drag_thumb(s:Viewport.Scroll,vertical:bool,start:int64){Viewport.drag(s,vertical,start);}
+pub fn reveal(s:Viewport.Scroll,x:int64,y:int64,w:int64,h:int64){Viewport.reveal(s,x,y,w,h);}
 fn apply_view(v:Ui){
     const p=v.views.frames.Get(v.views.depth);
     origin(v,p.x,p.y);scissor(v);
 }
-pub fn push_view(v:Ui,s:vp.Scroll,x:int64,y:int64,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
-    if(!vp.configure(s,w,h,cw,ch,mx,my)){return false;}
-    vp.push(v.views,s,v.origin_x,v.origin_y,x,y);
+pub fn push_view(v:Ui,s:Viewport.Scroll,x:int64,y:int64,w:int64,h:int64,cw:int64,ch:int64,mx:string,my:string)->bool{
+    if(!Viewport.configure(s,w,h,cw,ch,mx,my)){return false;}
+    Viewport.push(v.views,s,v.origin_x,v.origin_y,x,y);
     apply_view(v);return true;
 }
 pub fn push_popup(v:Ui,x:int64,y:int64,anchorH:int64,w:int64,h:int64)->bool{
-    if(!vp.popup(v.views,v.origin_x,v.origin_y,x,y,anchorH,w,h)){return false;}
+    if(!Viewport.popup(v.views,v.origin_x,v.origin_y,x,y,anchorH,w,h)){return false;}
     apply_view(v);return true;
 }
 pub fn pop_view(v:Ui)->bool{
     const p=v.views.frames.Get(v.views.depth);
-    if(!vp.pop(v.views)){return false;}
+    if(!Viewport.pop(v.views)){return false;}
     origin(v,p.saveX,p.saveY);scissor(v);return true;
 }
-pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,thumb:int64){
+pub fn scrollbars(v:Ui,s:Viewport.Scroll,x:int64,y:int64,thickness:int64,track:int64,thumb:int64){
     const t=Math.Imin(thickness,Math.Imin(s.w,s.h));
     if(t<=0){return;}
     if(s.barX){
@@ -675,8 +675,8 @@ pub fn scrollbars(v:Ui,s:vp.Scroll,x:int64,y:int64,thickness:int64,track:int64,t
         box(v,x+s.w-t,y+s.thumbY,t,s.thumbH,thumb);
     }
 }
-pub fn replay(v:Ui,cache:rt.Cache,id:int64)->bool{
-    const slot=rt.index(cache,id);
+pub fn replay(v:Ui,cache:Retained.Cache,id:int64)->bool{
+    const slot=Retained.index(cache,id);
     if(slot<0){return false;}
     const n=cache.nodes.Get(slot);
     const commands=cache.buffers.Get(n.buffer).commands;
@@ -719,13 +719,13 @@ pub fn label_mask_sized(v:Ui,x:int64,y:int64,w:int64,h:int64,s:string,fg:int64)-
     return paint_label(v,x,y,w,h,source,s,0xffffff,0,true,fg);
 }
 pub fn alpha_box(v:Ui,x:int64,y:int64,w:int64,h:int64,rgb:int64,opacity:int64)->bool{
-    return gpu.alpha_box(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,opacity);
+    return Windows.alpha_box(v.host,x+v.origin_x,y+v.origin_y,w,h,rgb,opacity);
 }
 pub fn alpha_tri(v:Ui,x:int64,y:int64,a:int64,b:int64,c:int64,d:int64,rgb:int64,opacity:int64)->bool{
     const dx=v.origin_x;const dy=v.origin_y;
     // Validate before translation as well as at the native admission boundary.
     if(x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||a< -1000000000||a>1000000000||b< -1000000000||b>1000000000||c< -1000000000||c>1000000000||d< -1000000000||d>1000000000||dx< -1000000000||dx>1000000000||dy< -1000000000||dy>1000000000){return false;}
-    return gpu.alpha_tri(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb,opacity);
+    return Windows.alpha_tri(v.host,x+dx,y+dy,a+dx,b+dy,c+dx,d+dy,rgb,opacity);
 }
 fn bounds(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64)->Hit{
     const a=x+v.origin_x;const b=y+v.origin_y;
@@ -755,9 +755,9 @@ pub fn button_sized(v:Ui,id:string,x:int64,y:int64,w:int64,h:int64,s:string,fg:i
 }
 // Theme-independent ruler drawing over caller-selected axis units. Labels
 // occupy only their own tick cell and never register pointer hits.
-pub fn timeline_ruler(v:Ui,a:timeAxis.Axis,x:int64,y:int64,h:int64,minPixels:int64,maxTicks:int64,suffix:string,fg:int64,bg:int64,grid:int64)->bool{
+pub fn timeline_ruler(v:Ui,a:TimelineAxis.Axis,x:int64,y:int64,h:int64,minPixels:int64,maxTicks:int64,suffix:string,fg:int64,bg:int64,grid:int64)->bool{
     if(h<18 || h>64 || minPixels<12 || maxTicks>512 || suffix.Len()>16 || x< -1000000000 || y< -1000000000 || x>1000000000 || y>1000000000){return false;}
-    const plan=timeAxis.ticks(a,minPixels,maxTicks);
+    const plan=TimelineAxis.ticks(a,minPixels,maxTicks);
     if(!plan.ok){return false;}
     box(v,x,y,a.width,h,bg);
     const textHeight=Math.Imin(24,h-6);
@@ -775,20 +775,20 @@ pub fn timeline_ruler(v:Ui,a:timeAxis.Axis,x:int64,y:int64,h:int64,minPixels:int
 // Optional bounded renderer. The model is not rebuilt here; only the
 // admitted viewport rows receive paint, text raster and stable-ID hit areas.
 pub class TreeDrawResult { ok:bool; first:int64; end:int64; rendered:int64; offset:int64; total:int64; truncated:bool; }
-pub fn tree_draw(v:Ui,t:tree.Tree,offsetPx:int64,x:int64,y:int64,w:int64,h:int64,rowHeight:int64,indent:int64,hitPrefix:string,fg:int64,bg:int64,selectedBg:int64,muted:int64)->TreeDrawResult{
+pub fn tree_draw(v:Ui,t:TreeRows.Tree,offsetPx:int64,x:int64,y:int64,w:int64,h:int64,rowHeight:int64,indent:int64,hitPrefix:string,fg:int64,bg:int64,selectedBg:int64,muted:int64)->TreeDrawResult{
     const result=new TreeDrawResult{ok:false,first:0,end:0,rendered:0,offset:0,total:0,truncated:false};
     if(w<48 || w>2048 || h<1 || h>8192 || rowHeight<16 || rowHeight>40 || indent<0 || indent>64 || hitPrefix=="" || hitPrefix.Len()>128){return result;}
-    const page=tree.window(t,offsetPx,h,rowHeight,512);
+    const page=TreeRows.window(t,offsetPx,h,rowHeight,512);
     if(!page.ok){return result;}
     result.first=page.first;result.end=page.end;result.offset=page.offset;result.total=page.total;result.truncated=page.truncated;
     box(v,x,y,w,h,bg);
-    const scroll=vp.scroll();
-    if(!vp.configure(scroll,w,h,w,page.total,"hidden","scroll")){return result;}
-    vp.seek(scroll,0,page.offset);
+    const scroll=Viewport.scroll();
+    if(!Viewport.configure(scroll,w,h,w,page.total,"hidden","scroll")){return result;}
+    Viewport.seek(scroll,0,page.offset);
     if(!push_view(v,scroll,x,y,w,h,w,page.total,"hidden","scroll")){return result;}
     var i=page.first;const iconSize=Math.Imin(16,rowHeight-4);const textHeight=Math.Imin(24,rowHeight-2);
     while(i<page.end){
-        const row=tree.row(t,i);
+        const row=TreeRows.row(t,i);
         if(!row.ok){pop_view(v);return result;}
         const top=i*rowHeight;var color=bg;
         if(row.selected){color=selectedBg;}box(v,0,top,w,rowHeight,color);
@@ -873,7 +873,7 @@ pub fn picture(v:Ui,path:string,x:int64,y:int64,w:int64,h:int64)->bool{
     var th=h;
     if(w*img.h>h*img.w){tw=h*img.w/img.h;}
     else {th=w*img.h/img.w;}
-    gpu.blit(v.host,img,x+v.origin_x+(w-tw)/2,y+v.origin_y+(h-th)/2,tw,th);
+    Windows.blit(v.host,img,x+v.origin_x+(w-tw)/2,y+v.origin_y+(h-th)/2,tw,th);
     return true;
 }
 
@@ -958,75 +958,75 @@ pub fn list(v:Ui,data:Search,labels:List<string>,x:int64,y:int64,w:int64,rows:in
     if(n>rows){box(v,x+w-5,y+40+rows*32*data.first/n,3,rows*32*rows/n,0xb3a3ff);}
 }
 
-pub fn to_utf16(s:string)->ptr{return gpu.wide(s);}
-pub fn from_utf16(p:ptr)->string{return gpu.utf8(p);}
-pub fn icon(v:Ui,path:string){gpu.icon(v.host,path);}
+pub fn to_utf16(s:string)->ptr{return Windows.wide(s);}
+pub fn from_utf16(p:ptr)->string{return Windows.utf8(p);}
+pub fn icon(v:Ui,path:string){Windows.icon(v.host,path);}
 
 
 // Trusted borrowed buffers: validate spans, finite floats and indices
 // against vertex count before passing any data to the native backend.
-pub fn begin_mesh(v:Ui){gpu.begin_mesh(v.host);}
+pub fn begin_mesh(v:Ui){Windows.begin_mesh(v.host);}
 pub fn mesh(v:Ui,m:ptr,rgb:int64,pos:ptr,stride:int64,normal:ptr,normal_stride:int64,indices:ptr,code:int64,count:int64){
     Assert(!Ptr.IsNull(m) && !Ptr.IsNull(pos) && stride>=12 && count>0 && count%3==0);
     Assert(Ptr.IsNull(normal) || normal_stride>=12);
     Assert(Ptr.IsNull(indices) || code==5121 || code==5123 || code==5125);
-    gpu.mesh(v.host,m,rgb,pos,stride,normal,normal_stride,indices,code,count);
+    Windows.mesh(v.host,m,rgb,pos,stride,normal,normal_stride,indices,code,count);
 }
-pub fn end_mesh(){gpu.end_mesh();}
+pub fn end_mesh(){Windows.end_mesh();}
 
 // An explicit GPU render target preserves UI ordering. The Metal target owns
 // its depth buffer and supports exact ID reads separately from presentation.
-pub fn scene_target(v:Ui,w:int64,h:int64)->gpu.SceneTarget{return gpu.scene_target(v.host,w,h);}
-pub fn scene_target_valid(s:gpu.SceneTarget)->bool{return gpu.scene_target_valid(s);}
-pub fn close_scene_target(s:gpu.SceneTarget){gpu.close_scene_target(s);}
-pub fn begin_scene_target(s:gpu.SceneTarget,rgb:int64,transparent:bool)->bool{
-    return gpu.begin_scene_target(s,rgb,transparent);
+pub fn scene_target(v:Ui,w:int64,h:int64)->Windows.SceneTarget{return Windows.scene_target(v.host,w,h);}
+pub fn scene_target_valid(s:Windows.SceneTarget)->bool{return Windows.scene_target_valid(s);}
+pub fn close_scene_target(s:Windows.SceneTarget){Windows.close_scene_target(s);}
+pub fn begin_scene_target(s:Windows.SceneTarget,rgb:int64,transparent:bool)->bool{
+    return Windows.begin_scene_target(s,rgb,transparent);
 }
-pub fn scene_target_viewport(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
-    return gpu.scene_target_viewport(s,x,y,w,h);
+pub fn scene_target_viewport(s:Windows.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return Windows.scene_target_viewport(s,x,y,w,h);
 }
-pub fn scene_target_scissor(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
-    return gpu.scene_target_scissor(s,x,y,w,h);
+pub fn scene_target_scissor(s:Windows.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return Windows.scene_target_scissor(s,x,y,w,h);
 }
-pub fn scene_target_mesh(s:gpu.SceneTarget,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,
+pub fn scene_target_mesh(s:Windows.SceneTarget,m:ptr,rgb:int64,pos:ptr,vertexCount:int64,stride:int64,
     indices:ptr,count:int64,indexBytes:int64)->bool{
-    return gpu.scene_target_mesh(s,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
+    return Windows.scene_target_mesh(s,m,rgb,pos,vertexCount,stride,indices,count,indexBytes);
 }
-pub fn end_scene_target(s:gpu.SceneTarget)->bool{return gpu.end_scene_target(s);}
-pub fn scene_target_rgb(s:gpu.SceneTarget,x:int64,y:int64)->int64{return gpu.scene_target_rgb(s,x,y);}
-pub fn read_scene_target(s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
-    return gpu.read_scene_target(s,x,y,w,h,out);
+pub fn end_scene_target(s:Windows.SceneTarget)->bool{return Windows.end_scene_target(s);}
+pub fn scene_target_rgb(s:Windows.SceneTarget,x:int64,y:int64)->int64{return Windows.scene_target_rgb(s,x,y);}
+pub fn read_scene_target(s:Windows.SceneTarget,x:int64,y:int64,w:int64,h:int64,out:ptr)->bool{
+    return Windows.read_scene_target(s,x,y,w,h,out);
 }
-pub fn draw_scene_target(v:Ui,s:gpu.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
-    return gpu.draw_scene_target(v.host,s,x+v.origin_x,y+v.origin_y,w,h);
+pub fn draw_scene_target(v:Ui,s:Windows.SceneTarget,x:int64,y:int64,w:int64,h:int64)->bool{
+    return Windows.draw_scene_target(v.host,s,x+v.origin_x,y+v.origin_y,w,h);
 }
 
-pub class Texture { image:gpu.Image; width:int64; height:int64;
+pub class Texture { image:Windows.Image; width:int64; height:int64;
     fn Release(){
-    gpu.dispose(self.image);self.width=0;self.height=0;
+    Windows.dispose(self.image);self.width=0;self.height=0;
     }
 }
-pub fn blank()->Texture{return new Texture{image:gpu.empty(),width:0,height:0};}
+pub fn blank()->Texture{return new Texture{image:Windows.empty(),width:0,height:0};}
 pub fn texture(path:string)->Texture{
-    const img=gpu.png(path);
+    const img=Windows.png(path);
     return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture(t:Texture){t.Release();}
-pub fn owns_texture(v:Ui,t:Texture)->bool{return gpu.owns(v.host,t.image);}
+pub fn owns_texture(v:Ui,t:Texture)->bool{return Windows.owns(v.host,t.image);}
 pub fn texture_for(v:Ui,path:string)->Texture{
-    gpu.flush(v.host);
-    const img=gpu.png_for(v.host,path);
+    Windows.flush(v.host);
+    const img=Windows.png_for(v.host,path);
     return new Texture{image:img,width:img.w,height:img.h};
 }
 pub fn release_texture_for(v:Ui,t:Texture)->bool{
     if(t.image.id==0){return true;}
     if(!owns_texture(v,t)){return false;}
-    gpu.flush(v.host);
+    Windows.flush(v.host);
     release_texture(t);return true;
 }
-pub fn regions_begin(v:Ui,t:Texture,point:bool){gpu.regions_begin(v.host,t.image,point);}
+pub fn regions_begin(v:Ui,t:Texture,point:bool){Windows.regions_begin(v.host,t.image,point);}
 pub fn region(v:Ui,t:Texture,s:int64,y0:int64,a:int64,b:int64,x:int64,y:int64,w:int64,h:int64){
-    gpu.region(v.host,t.image,s,y0,a,b,x+v.origin_x,y+v.origin_y,w,h);
+    Windows.region(v.host,t.image,s,y0,a,b,x+v.origin_x,y+v.origin_y,w,h);
 }
 // Destination corners follow the source TL, TR, BR, BL. Supply already
 // projected pixels and positive camera depth (unit depth for orthographic).
@@ -1036,7 +1036,7 @@ pub fn projective_region(v:Ui,t:Texture,left:int64,top:int64,width:int64,height:
     rgb:int64,alpha:int64)->bool{
     const dx=v.origin_x as float64;
     const dy=v.origin_y as float64;
-    return gpu.projective_region(v.host,t.image,left,top,width,height,
+    return Windows.projective_region(v.host,t.image,left,top,width,height,
         x0+dx,y0+dy,w0,x1+dx,y1+dy,w1,x2+dx,y2+dy,w2,x3+dx,y3+dy,w3,rgb,alpha);
 }
 // UVs are relative to the source rectangle, independent of the view origin.
@@ -1047,79 +1047,79 @@ pub fn projective_triangle(v:Ui,t:Texture,left:int64,top:int64,width:int64,heigh
     rgb:int64,alpha:int64)->bool{
     const dx=v.origin_x as float64;
     const dy=v.origin_y as float64;
-    return gpu.projective_triangle(v.host,t.image,left,top,width,height,
+    return Windows.projective_triangle(v.host,t.image,left,top,width,height,
         ax+dx,ay+dy,aw,au,av,bx+dx,by+dy,bw,bu,bv,cx+dx,cy+dy,cw,cu,cv,rgb,alpha);
 }
-pub fn regions_end(v:Ui){gpu.regions_end(v.host);}
+pub fn regions_end(v:Ui){Windows.regions_end(v.host);}
 
 pub fn typeface(v:Ui,family:string)->bool{return v.Typeface(family);}
 
 // Only use application-owned shader source with a live current context.
 // Pair inside begin_mesh/end_mesh; blank() means no sampleable image.
-pub class MeshShader { program:gpu.Program; error:string;
+pub class MeshShader { program:Windows.Program; error:string;
     fn Release(){
-        gpu.dispose_program(self.program);
+        Windows.dispose_program(self.program);
         self.error=self.program.error;
     }
 }
 pub fn blank_shader()->MeshShader{
-    const p=gpu.empty_program();
+    const p=Windows.empty_program();
     return new MeshShader{program:p,error:p.error};
 }
 pub fn mesh_shader(vertex:string,fragment:string)->MeshShader{
-    const p=gpu.mesh_program(vertex,fragment);
+    const p=Windows.mesh_program(vertex,fragment);
     return new MeshShader{program:p,error:p.error};
 }
 pub fn begin_shader(shader:MeshShader,texture:Texture){
-    gpu.begin_program(shader.program,texture.image);
+    Windows.begin_program(shader.program,texture.image);
 }
 pub fn mesh_uniform(shader:MeshShader,name:string,x:float64,y:float64,z:float64,w:float64){
-    gpu.uniform4(shader.program,name,x,y,z,w);
+    Windows.uniform4(shader.program,name,x,y,z,w);
 }
-pub fn end_shader(shader:MeshShader){gpu.end_program(shader.program);}
+pub fn end_shader(shader:MeshShader){Windows.end_program(shader.program);}
 pub fn release_shader(shader:MeshShader){shader.Release();}
 
 // Cross-platform native window (macOS Metal / Windows Direct3D 12) for model editors.
-pub fn open_native_window(title:string, width:int64, height:int64) -> nat.NativeWindow {
-    return nat.open_window(title, width, height);
+pub fn open_native_window(title:string, width:int64, height:int64) -> Native.NativeWindow {
+    return Native.open_window(title, width, height);
 }
 
 // Read-only asset rename planning; the application owns any apply transaction.
-pub fn asset_browser_plan_rename(b:AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->assets.RenamePlan{return assets.plan_rename(b.Model,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
-pub fn asset_browser_validate_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.validate_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
-pub fn asset_browser_preflight_rename(b:AssetBrowserControl,p:assets.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return assets.preflight_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
+pub fn asset_browser_plan_rename(b:AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->AssetBrowser.RenamePlan{return AssetBrowser.plan_rename(b.Model,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
+pub fn asset_browser_validate_rename(b:AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return AssetBrowser.validate_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
+pub fn asset_browser_preflight_rename(b:AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return AssetBrowser.preflight_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
 
 // Stable asset drag event reducer. App supplies the same owner router and
 // exact domain revisions, then applies any accepted proposal itself.
-pub class AssetDragControl { Model:assetDrag.Drag; }
-pub fn asset_drag_control()->AssetDragControl{return new AssetDragControl{Model:assetDrag.create()};}
-pub fn asset_drag_begin(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return assetDrag.begin(d.Model,b.Model,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
-pub fn asset_drag_move(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return assetDrag.move(d.Model,b.Model,r,session,context,manifest,route,x,y,focused);}
-pub fn asset_drag_hover(d:AssetDragControl,r:ev.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return assetDrag.hover(d.Model,r,session,route,id,kind,revision,operation,admitted);}
-pub fn asset_drag_release(d:AssetDragControl,b:AssetBrowserControl,r:ev.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return assetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
-pub fn asset_drag_consume(d:AssetDragControl,b:AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->assetDrag.Proposal{return assetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
-pub fn asset_drag_cancel(d:AssetDragControl,r:ev.Router,session:int64)->bool{return assetDrag.cancel(d.Model,r,session);}
+pub class AssetDragControl { Model:AssetDrag.Drag; }
+pub fn asset_drag_control()->AssetDragControl{return new AssetDragControl{Model:AssetDrag.create()};}
+pub fn asset_drag_begin(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return AssetDrag.begin(d.Model,b.Model,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
+pub fn asset_drag_move(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return AssetDrag.move(d.Model,b.Model,r,session,context,manifest,route,x,y,focused);}
+pub fn asset_drag_hover(d:AssetDragControl,r:Events.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return AssetDrag.hover(d.Model,r,session,route,id,kind,revision,operation,admitted);}
+pub fn asset_drag_release(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return AssetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
+pub fn asset_drag_consume(d:AssetDragControl,b:AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->AssetDrag.Proposal{return AssetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
+pub fn asset_drag_cancel(d:AssetDragControl,r:Events.Router,session:int64)->bool{return AssetDrag.cancel(d.Model,r,session);}
 
 // Numeric property transaction. Fixed-point units, caller-owned selection,
 // preview/pending/one-shot receipt; stable property ID independent of row.
-pub class NumericPropertyControl { Model:property.Editor; }
-pub class NumericPropertySnapshot { readonly Model:property.Snapshot; }
-pub fn numeric_property_control()->NumericPropertyControl{return new NumericPropertyControl{Model:property.create()};}
-pub fn numeric_property_snapshot(context:string,propertyId:string,revision:int64,minimum:int64,maximum:int64,step:int64,ids:ReadOnlyList<string>,values:ReadOnlyList<int64>)->NumericPropertySnapshot{return new NumericPropertySnapshot{Model:property.snapshot(context,propertyId,revision,minimum,maximum,step,ids,values)};}
-pub fn numeric_property_summary(s:NumericPropertySnapshot)->property.Summary{return property.summary(s.Model);}
-pub fn numeric_property_preview(d:NumericPropertyControl,s:NumericPropertySnapshot)->property.Summary{return property.preview(d.Model,s.Model);}
-pub fn numeric_property_begin(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,mode:string,anchorPixel:int64,pixelsPerStep:int64,admitted:bool)->bool{return property.begin(d.Model,s.Model,session,mode,anchorPixel,pixelsPerStep,admitted);}
-pub fn numeric_property_set_value(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,value:int64)->bool{return property.set_value(d.Model,s.Model,session,value);}
-pub fn numeric_property_set_delta(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,delta:int64)->bool{return property.set_delta(d.Model,s.Model,session,delta);}
-pub fn numeric_property_scrub(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,pixel:int64,focused:bool,captured:bool)->bool{return property.scrub(d.Model,s.Model,session,pixel,focused,captured);}
-pub fn numeric_property_stage(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool,focused:bool,captured:bool)->bool{return property.stage(d.Model,s.Model,session,admitted,focused,captured);}
-pub fn numeric_property_consume(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool)->property.Receipt{return property.consume(d.Model,s.Model,session,admitted);}
-pub fn numeric_property_cancel(d:NumericPropertyControl,session:int64)->bool{return property.cancel(d.Model,session);}
+pub class NumericPropertyControl { Model:NumericProperty.Editor; }
+pub class NumericPropertySnapshot { readonly Model:NumericProperty.Snapshot; }
+pub fn numeric_property_control()->NumericPropertyControl{return new NumericPropertyControl{Model:NumericProperty.create()};}
+pub fn numeric_property_snapshot(context:string,propertyId:string,revision:int64,minimum:int64,maximum:int64,step:int64,ids:ReadOnlyList<string>,values:ReadOnlyList<int64>)->NumericPropertySnapshot{return new NumericPropertySnapshot{Model:NumericProperty.snapshot(context,propertyId,revision,minimum,maximum,step,ids,values)};}
+pub fn numeric_property_summary(s:NumericPropertySnapshot)->NumericProperty.Summary{return NumericProperty.summary(s.Model);}
+pub fn numeric_property_preview(d:NumericPropertyControl,s:NumericPropertySnapshot)->NumericProperty.Summary{return NumericProperty.preview(d.Model,s.Model);}
+pub fn numeric_property_begin(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,mode:string,anchorPixel:int64,pixelsPerStep:int64,admitted:bool)->bool{return NumericProperty.begin(d.Model,s.Model,session,mode,anchorPixel,pixelsPerStep,admitted);}
+pub fn numeric_property_set_value(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,value:int64)->bool{return NumericProperty.set_value(d.Model,s.Model,session,value);}
+pub fn numeric_property_set_delta(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,delta:int64)->bool{return NumericProperty.set_delta(d.Model,s.Model,session,delta);}
+pub fn numeric_property_scrub(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,pixel:int64,focused:bool,captured:bool)->bool{return NumericProperty.scrub(d.Model,s.Model,session,pixel,focused,captured);}
+pub fn numeric_property_stage(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool,focused:bool,captured:bool)->bool{return NumericProperty.stage(d.Model,s.Model,session,admitted,focused,captured);}
+pub fn numeric_property_consume(d:NumericPropertyControl,s:NumericPropertySnapshot,session:int64,admitted:bool)->NumericProperty.Receipt{return NumericProperty.consume(d.Model,s.Model,session,admitted);}
+pub fn numeric_property_cancel(d:NumericPropertyControl,session:int64)->bool{return NumericProperty.cancel(d.Model,session);}
 // Theme-neutral compact integer display; a mixed value is never a fake scalar.
 // Caller may draw custom fixed-point formatting using the same semantic ID.
 pub fn numeric_property_row(v:Ui,d:NumericPropertyControl,s:NumericPropertySnapshot,x:int64,y:int64,w:int64,h:int64,fg:int64,bg:int64,mixedBg:int64,previewBg:int64)->bool{
     if(x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||v.origin_x< -1000000000||v.origin_x>1000000000||v.origin_y< -1000000000||v.origin_y>1000000000||fg<0||fg>0xffffff||bg<0||bg>0xffffff||mixedBg<0||mixedBg>0xffffff||previewBg<0||previewBg>0xffffff){return false;}
-    const info=property.preview(d.Model,s.Model);if(!info.Ok){return false;}var caption=ToString(info.Value);var fill=bg;
+    const info=NumericProperty.preview(d.Model,s.Model);if(!info.Ok){return false;}var caption=ToString(info.Value);var fill=bg;
     if(info.Mixed){caption="Mixed";fill=mixedBg;}if(d.Model.Phase!="idle"&&d.Model.PreviewReady){fill=previewBg;}
     return button_sized(v,s.Model.PropertyId,x,y,w,h,caption,fg,fill);
 }
@@ -1127,34 +1127,34 @@ pub fn numeric_property_row(v:Ui,d:NumericPropertyControl,s:NumericPropertySnaps
 // Stable command catalog and one-shot local invocation receipt. Explicit
 // active scope precedence, no OS shortcut injection or executable callbacks.
 pub class CommandSpec { Id:string; Label:string; Category:string; Scope:string; Chord:string; Enabled:bool; }
-pub class CommandCatalogSnapshot { readonly Model:command.Catalog; }
-pub class CommandControl { Model:command.Control; }
+pub class CommandCatalogSnapshot { readonly Model:CommandCatalog.Catalog; }
+pub class CommandControl { Model:CommandCatalog.Control; }
 pub fn command_spec(id:string,label:string,category:string,scope:string,chord:string,enabled:bool)->CommandSpec{return new CommandSpec{Id:id,Label:label,Category:category,Scope:scope,Chord:chord,Enabled:enabled};}
 pub fn command_catalog_snapshot(context:string,revision:int64,contextRevision:int64,platform:string,scopes:ReadOnlyList<string>,specs:ReadOnlyList<CommandSpec>)->CommandCatalogSnapshot{
-    const rows:List<command.Spec> = List.New();var n=specs.Len();if(n>4097){n=4097;}for i in 0..n{const item=specs.Get(i);rows.Push(new command.Spec{Id:item.Id,Label:item.Label,Category:item.Category,Scope:item.Scope,Chord:item.Chord,Enabled:item.Enabled});}
-    return new CommandCatalogSnapshot{Model:command.catalog(context,revision,contextRevision,platform,scopes,rows)};
+    const rows:List<CommandCatalog.Spec> = List.New();var n=specs.Len();if(n>4097){n=4097;}for i in 0..n{const item=specs.Get(i);rows.Push(new CommandCatalog.Spec{Id:item.Id,Label:item.Label,Category:item.Category,Scope:item.Scope,Chord:item.Chord,Enabled:item.Enabled});}
+    return new CommandCatalogSnapshot{Model:CommandCatalog.catalog(context,revision,contextRevision,platform,scopes,rows)};
 }
-pub fn command_normalize_chord(raw:string,platform:string)->command.Chord{return command.normalize_chord(raw,platform);}
-pub fn command_lookup(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,id:string)->command.Match{return command.lookup(c.Model,context,revision,contextRevision,id);}
-pub fn command_shortcut(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,chord:string)->command.Match{return command.shortcut(c.Model,context,revision,contextRevision,chord);}
-pub fn command_search(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,query:string,offset:int64,limit:int32,includeDisabled:bool)->command.Page{return command.search(c.Model,context,revision,contextRevision,query,offset,limit,includeDisabled);}
-pub fn command_control()->CommandControl{return new CommandControl{Model:command.create()};}
-pub fn command_prepare_palette(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,id:string,admitted:bool)->bool{return command.prepare_palette(d.Model,c.Model,session,context,revision,contextRevision,id,admitted);}
-pub fn command_prepare_shortcut(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,chord:string,admitted:bool)->bool{return command.prepare_shortcut(d.Model,c.Model,session,context,revision,contextRevision,chord,admitted);}
-pub fn command_consume(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,admitted:bool)->command.Receipt{return command.consume(d.Model,c.Model,session,context,revision,contextRevision,admitted);}
-pub fn command_cancel(d:CommandControl,session:int64)->bool{return command.cancel(d.Model,session);}
+pub fn command_normalize_chord(raw:string,platform:string)->CommandCatalog.Chord{return CommandCatalog.normalize_chord(raw,platform);}
+pub fn command_lookup(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,id:string)->CommandCatalog.Match{return CommandCatalog.lookup(c.Model,context,revision,contextRevision,id);}
+pub fn command_shortcut(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,chord:string)->CommandCatalog.Match{return CommandCatalog.shortcut(c.Model,context,revision,contextRevision,chord);}
+pub fn command_search(c:CommandCatalogSnapshot,context:string,revision:int64,contextRevision:int64,query:string,offset:int64,limit:int32,includeDisabled:bool)->CommandCatalog.Page{return CommandCatalog.search(c.Model,context,revision,contextRevision,query,offset,limit,includeDisabled);}
+pub fn command_control()->CommandControl{return new CommandControl{Model:CommandCatalog.create()};}
+pub fn command_prepare_palette(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,id:string,admitted:bool)->bool{return CommandCatalog.prepare_palette(d.Model,c.Model,session,context,revision,contextRevision,id,admitted);}
+pub fn command_prepare_shortcut(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,chord:string,admitted:bool)->bool{return CommandCatalog.prepare_shortcut(d.Model,c.Model,session,context,revision,contextRevision,chord,admitted);}
+pub fn command_consume(d:CommandControl,c:CommandCatalogSnapshot,session:int64,context:string,revision:int64,contextRevision:int64,admitted:bool)->CommandCatalog.Receipt{return CommandCatalog.consume(d.Model,c.Model,session,context,revision,contextRevision,admitted);}
+pub fn command_cancel(d:CommandControl,session:int64)->bool{return CommandCatalog.cancel(d.Model,session);}
 // Theme-neutral palette row; disabled entries remain visually discoverable
 // but register no interactive hit. App semantic metadata can expose them read-only.
-pub fn command_palette_row(v:Ui,row:command.Entry,selectedId:string,x:int64,y:int64,w:int64,h:int64,fg:int64,bg:int64,selectedBg:int64,disabledFg:int64,disabledBg:int64)->bool{
+pub fn command_palette_row(v:Ui,row:CommandCatalog.Entry,selectedId:string,x:int64,y:int64,w:int64,h:int64,fg:int64,bg:int64,selectedBg:int64,disabledFg:int64,disabledBg:int64)->bool{
     if(row.Id==""||w<24||w>4096||h<16||h>40||x< -1000000000||x>1000000000||y< -1000000000||y>1000000000||v.origin_x< -1000000000||v.origin_x>1000000000||v.origin_y< -1000000000||v.origin_y>1000000000||fg<0||fg>0xffffff||bg<0||bg>0xffffff||selectedBg<0||selectedBg>0xffffff||disabledFg<0||disabledFg>0xffffff||disabledBg<0||disabledBg>0xffffff){return false;}
     var caption=row.Label;if(row.Chord!=""){caption+="  ["+row.Chord+"]";}var fill=bg;if(selectedId==row.Id){fill=selectedBg;}
     if(row.Enabled){return button_sized(v,row.SemanticId,x,y,w,h,caption,fg,fill);}
     box(v,x,y,w,h,disabledBg);const labelH=Math.Imin(24,h-4);return label_sized(v,x+6,y+(h-labelH)/2,w-12,labelH,caption,disabledFg,disabledBg);
 }
 
-pub class PaintControl { Model:paint.DrawList; }
-pub fn paint_control(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->PaintControl{return new PaintControl{Model:paint.Create(width,height,clearRGB,budget,hitBudget)};}
-pub fn paint_packet(c:PaintControl)->paint.DrawPacket{return c.Model.Packet();}
+pub class PaintControl { Model:Drawing.DrawList; }
+pub fn paint_control(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->PaintControl{return new PaintControl{Model:Drawing.Create(width,height,clearRGB,budget,hitBudget)};}
+pub fn paint_packet(c:PaintControl)->Drawing.DrawPacket{return c.Model.Packet();}
 pub fn paint_rectangle(c:PaintControl,x:int64,y:int64,w:int64,h:int64,rgb:int64,alpha:int64)->bool{return c.Model.Rectangle(x,y,w,h,rgb,alpha);}
 pub fn paint_triangle(c:PaintControl,ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,rgb:int64,alpha:int64)->bool{return c.Model.Triangle(ax,ay,bx,by,cx,cy,rgb,alpha);}
 pub fn paint_clip_push(c:PaintControl,x:int64,y:int64,w:int64,h:int64)->bool{return c.Model.PushClip(x,y,w,h);}
@@ -1165,18 +1165,18 @@ pub fn paint_switch(c:PaintControl,id:string,x:int64,y:int64,w:int64,h:int64,on:
 pub fn paint_checkbox(c:PaintControl,id:string,x:int64,y:int64,size:int64,state:int32,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,ink:int64)->bool{return c.Model.Checkbox(id,x,y,size,state,enabled,border,field,accent,muted,ink);}
 pub fn paint_radio(c:PaintControl,id:string,x:int64,y:int64,size:int64,on:bool,enabled:bool,border:int64,field:int64,accent:int64,muted:int64,dot:int64)->bool{return c.Model.Radio(id,x,y,size,on,enabled,border,field,accent,muted,dot);}
 
-pub class PickerControl { Model:picking.Picker; }
-pub fn picker_entry(name:string,kind:string)->picking.Entry{return new picking.Entry{Name:name.AsBytes().AsString(),Kind:kind.AsBytes().AsString()};}
-pub fn picker_request(mode:string,operation:string,root:string,multi:bool,maximum:int32,caseInsensitive:bool,filters:ReadOnlyList<string>)->picking.Request{return picking.NewRequest(mode,operation,root,multi,maximum,caseInsensitive,filters);}
-pub fn picker_create(request:picking.Request,directory:string,entries:ReadOnlyList<picking.Entry>,revision:int64,projection:int64)->PickerControl{return new PickerControl{Model:picking.Create(request,directory,entries,revision,projection)};}
+pub class PickerControl { Model:FilePicker.Picker; }
+pub fn picker_entry(name:string,kind:string)->FilePicker.Entry{return new FilePicker.Entry{Name:name.AsBytes().AsString(),Kind:kind.AsBytes().AsString()};}
+pub fn picker_request(mode:string,operation:string,root:string,multi:bool,maximum:int32,caseInsensitive:bool,filters:ReadOnlyList<string>)->FilePicker.Request{return FilePicker.NewRequest(mode,operation,root,multi,maximum,caseInsensitive,filters);}
+pub fn picker_create(request:FilePicker.Request,directory:string,entries:ReadOnlyList<FilePicker.Entry>,revision:int64,projection:int64)->PickerControl{return new PickerControl{Model:FilePicker.Create(request,directory,entries,revision,projection)};}
 pub fn picker_count(c:PickerControl,revision:int64,projection:int64)->int32{return c.Model.RowCount(revision,projection);}
-pub fn picker_row(c:PickerControl,index:int32,revision:int64,projection:int64)->picking.Row{return c.Model.RowAt(index,revision,projection);}
+pub fn picker_row(c:PickerControl,index:int32,revision:int64,projection:int64)->FilePicker.Row{return c.Model.RowAt(index,revision,projection);}
 pub fn picker_filter(c:PickerControl,query:string,revision:int64,projection:int64,next:int64)->bool{return c.Model.Filter(query,revision,projection,next);}
 pub fn picker_select(c:PickerControl,id:string,revision:int64,projection:int64,toggle:bool)->bool{return c.Model.Select(id,revision,projection,toggle);}
-pub fn picker_navigate(c:PickerControl,target:string,entries:ReadOnlyList<picking.Entry>,revision:int64,projection:int64,nextRevision:int64,nextProjection:int64)->bool{return c.Model.Navigate(target,entries,revision,projection,nextRevision,nextProjection);}
-pub fn picker_confirm(c:PickerControl,revision:int64,projection:int64,allowExistingReview:bool,currentFolder:bool)->picking.PickResult{return c.Model.Confirm(revision,projection,allowExistingReview,currentFolder);}
-pub fn picker_cancel(c:PickerControl,revision:int64,projection:int64)->picking.PickResult{return c.Model.Cancel(revision,projection);}
-pub fn picker_system_unavailable(request:picking.Request)->picking.PickResult{return picking.SystemUnavailable(request);}
+pub fn picker_navigate(c:PickerControl,target:string,entries:ReadOnlyList<FilePicker.Entry>,revision:int64,projection:int64,nextRevision:int64,nextProjection:int64)->bool{return c.Model.Navigate(target,entries,revision,projection,nextRevision,nextProjection);}
+pub fn picker_confirm(c:PickerControl,revision:int64,projection:int64,allowExistingReview:bool,currentFolder:bool)->FilePicker.PickResult{return c.Model.Confirm(revision,projection,allowExistingReview,currentFolder);}
+pub fn picker_cancel(c:PickerControl,revision:int64,projection:int64)->FilePicker.PickResult{return c.Model.Cancel(revision,projection);}
+pub fn picker_system_unavailable(request:FilePicker.Request)->FilePicker.PickResult{return FilePicker.SystemUnavailable(request);}
 // Bounded row geometry only; labels use the corresponding owned picker_row.
 pub fn picker_record_rows(c:PickerControl,target:PaintControl,first:int32,maxRows:int32,x:int64,y:int64,w:int64,rowHeight:int64,normal:int64,selected:int64,disabled:int64,revision:int64,projection:int64)->bool{
     const count=c.Model.RowCount(revision,projection);
@@ -1190,12 +1190,12 @@ pub fn picker_record_rows(c:PickerControl,target:PaintControl,first:int32,maxRow
     }return true;
 }
 
-pub class OwnFontControl { Model:ownfont.Face; }
-pub fn open_pinned_noto_sans_sc(path:string)->OwnFontControl{return new OwnFontControl{Model:ownfont.OpenNotoSansSC(path)};}
+pub class OwnFontControl { Model:Font.Face; }
+pub fn open_pinned_noto_sans_sc(path:string)->OwnFontControl{return new OwnFontControl{Model:Font.OpenNotoSansSC(path)};}
 pub fn own_font_close(c:OwnFontControl)->bool{return c.Model.Close();}
-pub fn own_font_metrics(c:OwnFontControl,scalar:int32)->ownfont.Metrics{return c.Model.Metrics(scalar);}
-pub fn own_font_measure(c:OwnFontControl,text:string)->ownfont.Measure{return c.Model.MeasureScalars(text);}
-pub fn own_font_layout(c:OwnFontControl,text:string,maxWidthUnits:int64,kerning:bool)->ownfont.Layout{return c.Model.LayoutScalars(text,maxWidthUnits,kerning);}
+pub fn own_font_metrics(c:OwnFontControl,scalar:int32)->Font.Metrics{return c.Model.Metrics(scalar);}
+pub fn own_font_measure(c:OwnFontControl,text:string)->Font.Measure{return c.Model.MeasureScalars(text);}
+pub fn own_font_layout(c:OwnFontControl,text:string,maxWidthUnits:int64,kerning:bool)->Font.Layout{return c.Model.LayoutScalars(text,maxWidthUnits,kerning);}
 pub fn paint_alpha_mask(c:PaintControl,x:int64,y:int64,w:int32,h:int32,alpha:bytes,rgb:int64,opacity:int64)->bool{return c.Model.AlphaMask(x,y,w,h,alpha,rgb,opacity);}
 pub fn paint_own_glyph(c:PaintControl,font:OwnFontControl,scalar:int32,ppem:int64,baselineX:int64,baselineY:int64,rgb:int64,opacity:int64)->bool{
     if(rgb<0||rgb>0xffffff||opacity<0||opacity>255||baselineX< -1000000||baselineX>1000000||baselineY< -1000000||baselineY>1000000){return false;}

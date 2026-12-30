@@ -1,4 +1,4 @@
-import os;
+import OperatingSystem;
 fn d_k(name:string)->ptr{return Ptr.Resolve("kernel32.dll",name);}
 
 fn d_u(name:string)->ptr{return Ptr.Resolve("user32.dll",name);}
@@ -394,7 +394,7 @@ fn d_make_pso(vsBlob:ptr,psBlob:ptr)->ptr{
 }
 
 fn valid()->bool{
-    return os.platform()=="windows" && !Ptr.IsNull(self.device) && !Ptr.IsNull(self.offTex) && !self.closed &&
+    return OperatingSystem.platform()=="windows" && !Ptr.IsNull(self.device) && !Ptr.IsNull(self.offTex) && !self.closed &&
         (Ptr.IsNull(self.swap) || (!Ptr.IsNull(self.bb0) && !Ptr.IsNull(self.bb1)));
 }
 
@@ -1259,7 +1259,7 @@ pub fn poll(){
 pub fn close(){
     if(self.closed){return;}
     self.closed=true;
-    if(os.platform()!="windows"){return;}
+    if(OperatingSystem.platform()!="windows"){return;}
     // Flush pending GPU work before releasing objects.
     if(!Ptr.IsNull(self.device) && !Ptr.IsNull(self.list) && !Ptr.IsNull(self.queue) && !Ptr.IsNull(self.fence) && !Ptr.IsNull(self.execArr)){
         self.d_reset_list();
@@ -1675,7 +1675,7 @@ pub fn new_scene(win:Dx12Host,w:int64,h:int64)->Dx12Scene{
 }
 
 pub fn scene_valid(s:Dx12Scene)->bool{
-    return os.platform()=="windows" && !s.lost && !Ptr.IsNull(s.device) && !Ptr.IsNull(s.queue) &&
+    return OperatingSystem.platform()=="windows" && !s.lost && !Ptr.IsNull(s.device) && !Ptr.IsNull(s.queue) &&
         !Ptr.IsNull(s.color) && !Ptr.IsNull(s.depth) && !Ptr.IsNull(s.pipeline) && !Ptr.IsNull(s.scratch);
 }
 pub fn close_scene(s:Dx12Scene){s.close_scene();}
@@ -1702,14 +1702,14 @@ pub fn draw_scene(win:Dx12Host,s:Dx12Scene,x:int64,y:int64,w:int64,h:int64)->boo
 
 pub fn new_offscreen(w:int64,h:int64)->Dx12Host{
     var win=d_empty_host(w,h);
-    if(os.platform()!="windows" || w<=0 || h<=0){return win;}
+    if(OperatingSystem.platform()!="windows" || w<=0 || h<=0){return win;}
     if(!win.d_init_gpu(false)){win.closed=true;}
     return win;
 }
 
 pub fn open(title:string,w:int64,h:int64)->Dx12Host{
     var win=d_empty_host(w,h);
-    if(os.platform()!="windows" || w<=0 || h<=0){return win;}
+    if(OperatingSystem.platform()!="windows" || w<=0 || h<=0){return win;}
     Ptr.CallI32(d_u("SetProcessDPIAware"));
     const inst=Ptr.CallPtr(d_k("GetModuleHandleW"),0);
     const name=d_wide("WangDx12HostWindow");

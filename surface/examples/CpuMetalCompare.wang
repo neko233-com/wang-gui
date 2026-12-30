@@ -1,5 +1,5 @@
-import "../src/Surface.wang" as surface;
-import "../../drawlist/src/DrawList.wang" as paint;
-import "../../tests/CpuRaster.test.wang" as tests;
+import "../src/Surface.wang" as Surface;
+import "../../drawlist/src/DrawList.wang" as DrawList;
+import "../../tests/CpuRaster.test.wang" as CpuRaster;
 @Version("1")
-fn main(){const packet=tests.Fixture();const cpu=paint.RenderCpuV1(packet.Data,8,8,208);Assert(cpu.Ok);var gpu=surface.OpenOffscreen(8,8,1);Assert(gpu.Ok);Assert(Result.UnwrapOr(surface.Submit(gpu,packet.Data),false));const result=surface.Readback(gpu,256);Assert(Result.IsOk(result));const rgba=Result.UnwrapOr(result,Bytes.New(0));AssertEq(rgba.Len(),cpu.Data.Len());var max:int32=0;for i in 0..rgba.Len(){const difference=Math.Iabs(rgba[i]-cpu.Data[i]) as int32;max=Math.Imax(max,difference) as int32;}Assert(max<=1);Assert(Result.UnwrapOr(surface.Close(gpu),false));Io.Println("CPU/Metal all bytes max="+ToString(max)+" CPU="+Crypto.Sha256Hex(Crypto.HexEncode(cpu.Data))+" Metal="+Crypto.Sha256Hex(Crypto.HexEncode(rgba)));}
+fn main(){const packet=CpuRaster.Fixture();const cpu=DrawList.RenderCpuV1(packet.Data,8,8,208);Assert(cpu.Ok);var gpu=Surface.OpenOffscreen(8,8,1);Assert(gpu.Ok);Assert(Result.UnwrapOr(Surface.Submit(gpu,packet.Data),false));const result=Surface.Readback(gpu,256);Assert(Result.IsOk(result));const rgba=Result.UnwrapOr(result,Bytes.New(0));AssertEq(rgba.Len(),cpu.Data.Len());var max:int32=0;for i in 0..rgba.Len(){const difference=Math.Iabs(rgba[i]-cpu.Data[i]) as int32;max=Math.Imax(max,difference) as int32;}Assert(max<=1);Assert(Result.UnwrapOr(Surface.Close(gpu),false));Io.Println("CPU/Metal all bytes max="+ToString(max)+" CPU="+Crypto.Sha256Hex(Crypto.HexEncode(cpu.Data))+" Metal="+Crypto.Sha256Hex(Crypto.HexEncode(rgba)));}

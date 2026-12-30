@@ -1,22 +1,22 @@
 // Native end-to-end probe for the example. Only post to HWNDs we created.
 // Arguments are distinct BMP paths for the workspace and detached Samples.
-import "../examples/docking.wang" as studio;
-import "../src/gui.wang" as gui;
-import "../src/windows.wang" as gpu;
-import "../src/dock.wang" as dk;
+import "../examples/docking.wang" as Docking;
+import "../src/gui.wang" as Gui;
+import "../src/windows.wang" as Windows;
+import "../src/dock.wang" as Dock;
 @Version("1")
 
-fn sample(s:studio.Studio,v:gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
+fn sample(s:Docking.Studio,v:Gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
     Assert(x>= -32768 && x<32768 && y>= -32768 && y<32768);
     var bits=(x+65536)%65536+((y+65536)%65536)*65536;
     if(kind==256){bits=1;}
     Assert(!v.close && !Ptr.IsNull(v.host.hwnd));
-    Assert(Ptr.CallI32(gpu.u("PostMessageW"),v.host.hwnd,kind,wp,bits)!=0);
+    Assert(Ptr.CallI32(Windows.u("PostMessageW"),v.host.hwnd,kind,wp,bits)!=0);
     // Capture changes can enqueue another motion. Deliver it through the
     // actual example loop, never consume or replay the sample out of band.
     var i:int32=0;
     while(i<32){
-        Assert(studio.frame(s));
+        Assert(Docking.frame(s));
         if(v.key!=512 || (kind==512 && v.host.x==x && v.host.y==y)){break;}
         i+=1;
     }
@@ -25,26 +25,26 @@ fn sample(s:studio.Studio,v:gui.Ui,kind:int64,wp:int64,x:int64,y:int64){
     AssertEq(v.host.x,x);AssertEq(v.host.y,y);
 }
 
-fn group_index(s:studio.Studio,id:int64)->int32{
-    const handle=dk.group(s.tree,id);
-    Assert(dk.valid(s.tree,handle));
-    return dk.index(s.tree,handle);
+fn group_index(s:Docking.Studio,id:int64)->int32{
+    const handle=Dock.group(s.tree,id);
+    Assert(Dock.valid(s.tree,handle));
+    return Dock.index(s.tree,handle);
 }
 
-fn splitter_cancel(s:studio.Studio,v:gui.Ui){
-    const root=s.tree.nodes.Get(dk.index(s.tree,dk.root(s.tree,1)));
+fn splitter_cancel(s:Docking.Studio,v:Gui.Ui){
+    const root=s.tree.nodes.Get(Dock.index(s.tree,Dock.root(s.tree,1)));
     const before=root.ratio;
     const x=root.sx+root.sw/2;const y=root.sy+root.sh/2;
     sample(s,v,513,1,x,y);
-    Assert(s.split==root.id && gui.has_capture(v));
+    Assert(s.split==root.id && Gui.has_capture(v));
     sample(s,v,512,1,x+46,y);
     Assert(root.ratio>before);
     sample(s,v,256,27,0,0);
-    Assert(s.split==0 && s.source==0 && !gui.has_capture(v));
+    Assert(s.split==0 && s.source==0 && !Gui.has_capture(v));
     AssertEq(root.ratio,before);
 }
 
-fn reorder(s:studio.Studio,v:gui.Ui){
+fn reorder(s:Docking.Studio,v:Gui.Ui){
     const n=s.tree.nodes.Get(group_index(s,4));
     AssertEq(n.tabs.Get(0),4);AssertEq(n.tabs.Get(1),5);
     const x=n.x;const y=n.y+17;
@@ -53,11 +53,11 @@ fn reorder(s:studio.Studio,v:gui.Ui){
     sample(s,v,512,1,x+50,y);
     AssertEq(s.drag.window,1);
     sample(s,v,514,0,x+50,y);
-    Assert(!s.drag.active && !gui.has_capture(v));
+    Assert(!s.drag.active && !Gui.has_capture(v));
     AssertEq(n.tabs.Get(0),5);AssertEq(n.tabs.Get(1),4);
 }
 
-fn detach(s:studio.Studio,a:gui.Ui,whole:bool){
+fn detach(s:Docking.Studio,a:Gui.Ui,whole:bool){
     const n=s.tree.nodes.Get(group_index(s,4));
     const tab=n.tabs.Get(0);
     var buttons:int64=1;
@@ -68,27 +68,27 @@ fn detach(s:studio.Studio,a:gui.Ui,whole:bool){
     Assert(s.drag.moved && s.drag.window==0);
     AssertEq(s.windows.Len(),1);
     sample(s,a,514,0,a.width+110,108);
-    Assert(!s.drag.active && !gui.has_capture(a));
+    Assert(!s.drag.active && !Gui.has_capture(a));
     AssertEq(s.windows.Len(),2);
     const f=s.windows.Get(1);
     const b=f.v;
     Assert(b.host.hwnd!=a.host.hwnd && b.host.rc!=a.host.rc);
-    AssertEq(dk.owner(s.tree,5),f.id);
-    if(whole){AssertEq(dk.owner(s.tree,4),f.id);}
-    else{AssertEq(dk.owner(s.tree,4),1);}
+    AssertEq(Dock.owner(s.tree,5),f.id);
+    if(whole){AssertEq(Dock.owner(s.tree,4),f.id);}
+    else{AssertEq(Dock.owner(s.tree,4),1);}
     // Leave the main window's leftmost group exposed for a return drag.
-    Assert(gui.move_window(b,450,65,640,470));
-    Assert(studio.frame(s));
+    Assert(Gui.move_window(b,450,65,640,470));
+    Assert(Docking.frame(s));
     Assert(!b.close && b.width>320 && b.height>200);
 }
 
-fn return_to_edge(s:studio.Studio,a:gui.Ui,b:gui.Ui){
+fn return_to_edge(s:Docking.Studio,a:Gui.Ui,b:Gui.Ui){
     const old=b.host.hwnd;
     const dst=s.tree.nodes.Get(group_index(s,1));
     const p=Ptr.Alloc(8);
     Ptr.StoreI32(p,dst.x+5);Ptr.StoreI32(Ptr.Add(p,4),dst.y+dst.h/2);
-    Assert(Ptr.CallI32(gpu.u("ClientToScreen"),a.host.hwnd,p)!=0);
-    Assert(Ptr.CallI32(gpu.u("ScreenToClient"),old,p)!=0);
+    Assert(Ptr.CallI32(Windows.u("ClientToScreen"),a.host.hwnd,p)!=0);
+    Assert(Ptr.CallI32(Windows.u("ScreenToClient"),old,p)!=0);
     const x=Ptr.LoadI32(p);const y=Ptr.LoadI32(Ptr.Add(p,4));
     Ptr.Free(p);
     Assert(x<0);
@@ -98,32 +98,32 @@ fn return_to_edge(s:studio.Studio,a:gui.Ui,b:gui.Ui){
     Assert(s.drag.window==1 && s.drag.target==1 && s.drag.zone=="left");
     sample(s,b,514,0,x,y);
     AssertEq(s.windows.Len(),1);
-    Assert(b.close && Ptr.CallI32(gpu.u("IsWindow"),old)==0);
-    AssertEq(dk.owner(s.tree,5),1);
+    Assert(b.close && Ptr.CallI32(Windows.u("IsWindow"),old)==0);
+    AssertEq(Dock.owner(s.tree,5),1);
     const left=s.tree.nodes.Get(group_index(s,5));const right=s.tree.nodes.Get(group_index(s,1));
     Assert(left.parent==right.parent && left.id!=right.id);
     AssertEq(left.x+left.w+s.tree.gap,right.x);
-    Assert(left.parent!=dk.root(s.tree,1));
+    Assert(left.parent!=Dock.root(s.tree,1));
 }
 
-fn merge_tabs(s:studio.Studio,a:gui.Ui){
+fn merge_tabs(s:Docking.Studio,a:Gui.Ui){
     const src=s.tree.nodes.Get(group_index(s,5));const dst=s.tree.nodes.Get(group_index(s,4));
     sample(s,a,513,1,src.x+40,src.y+17);
     const x=dst.x+dst.w/2;const y=dst.y+dst.h/2;
     sample(s,a,512,1,x,y);
     Assert(s.drag.window==1 && s.drag.target==4 && s.drag.zone=="center");
     sample(s,a,514,0,x,y);
-    AssertEq(dk.group(s.tree,4),dk.group(s.tree,5));
+    AssertEq(Dock.group(s.tree,4),Dock.group(s.tree,5));
     AssertEq(s.tree.nodes.Get(group_index(s,4)).tabs.Len(),2);
 }
 
 fn main(){
     const args=Os.Args();
     AssertEq(args.Len(),2);Assert(args.Get(0)!=args.Get(1));
-    const s=studio.workspace();
+    const s=Docking.workspace();
     const a=s.windows.Get(0).v;
-    Assert(gui.move_window(a,24,30,1080,710));
-    Assert(studio.frame(s));
+    Assert(Gui.move_window(a,24,30,1080,710));
+    Assert(Docking.frame(s));
     Assert(a.width>800 && a.height>480);
     splitter_cancel(s,a);
     reorder(s,a);
@@ -131,23 +131,23 @@ fn main(){
     const b=s.windows.Get(1).v;
     a.capture_path=args.Get(0);b.capture_path=args.Get(1);
     a.dirty=true;b.dirty=true;
-    Assert(studio.frame(s));
+    Assert(Docking.frame(s));
     Assert(a.capture_path=="" && b.capture_path=="" && !a.dirty && !b.dirty);
     return_to_edge(s,a,b);
     merge_tabs(s,a);
     detach(s,a,true);
     const c=s.windows.Get(1).v;
     const old=c.host.hwnd;
-    Assert(Ptr.CallI32(gpu.u("PostMessageW"),old,16,0,0)!=0);
-    Assert(studio.frame(s));
-    Assert(c.close && Ptr.CallI32(gpu.u("IsWindow"),old)==0);
+    Assert(Ptr.CallI32(Windows.u("PostMessageW"),old,16,0,0)!=0);
+    Assert(Docking.frame(s));
+    Assert(c.close && Ptr.CallI32(Windows.u("IsWindow"),old)==0);
     AssertEq(s.windows.Len(),1);
-    AssertEq(dk.group(s.tree,4),dk.group(s.tree,5));
+    AssertEq(Dock.group(s.tree,4),Dock.group(s.tree,5));
     var i:int64=1;
-    while(i<=5){AssertEq(dk.owner(s.tree,i),1);i+=1;}
+    while(i<=5){AssertEq(Dock.owner(s.tree,i),1);i+=1;}
     const cursor=s.cursor;
     sample(s,a,256,39,0,0);
     AssertEq(s.cursor,cursor+1);
-    gui.shutdown(a);
+    Gui.shutdown(a);
     Io.Println("PASS studio splitter cancel, reorder, detach, nested return, merge, Ctrl group and close recovery");
 }

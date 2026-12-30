@@ -1,7 +1,7 @@
 // WGDL/v1: deterministic Wang-owned paint commands. No host/system calls.
 // Logical client pixels, straight RGB + opacity, half-open clip.
-import binary;
-import utf8;
+import Binary;
+import Utf8;
 @Version("1")
 pub class PaintRect { X:int64;Y:int64;Width:int64;Height:int64; }
 pub class PaintCommand {
@@ -21,7 +21,7 @@ fn ValidRect(x:int64,y:int64,w:int64,h:int64)->bool{return Coord(x)&&Coord(y)&&w
 fn ValidColor(rgb:int64,alpha:int64)->bool{return rgb>=0&&rgb<=0xffffff&&alpha>=0&&alpha<=255;}
 fn ValidFrame(w:int64,h:int64,rgb:int64,budget:int32,hitBudget:int32)->bool{return w>=1&&w<=4096&&h>=1&&h<=4096&&ValidColor(rgb,255)&&budget>=1&&budget<=4096&&hitBudget>=0&&hitBudget<=4096;}
 fn ValidId(id:string)->bool{
-    const b=id.AsBytes();if(b.Len()<1||b.Len()>128||utf8.first_error(b)>=0){return false;}
+    const b=id.AsBytes();if(b.Len()<1||b.Len()>128||Utf8.first_error(b)>=0){return false;}
     for i in 0..b.Len(){if(b[i]<32||b[i]==127){return false;}}return true;
 }
 fn BlankCommand()->PaintCommand{return new PaintCommand{Kind:0,RGB:0,Opacity:0,AX:0,AY:0,BX:0,BY:0,CX:0,CY:0,ClipX:0,ClipY:0,ClipW:0,ClipH:0};}
@@ -36,10 +36,10 @@ fn ValidCommand(c:PaintCommand,w:int64,h:int64)->bool{
     return Math.Imax(c.AX,Math.Imax(c.BX,c.CX))>c.ClipX&&Math.Imax(c.AY,Math.Imax(c.BY,c.CY))>c.ClipY&&Math.Imin(c.AX,Math.Imin(c.BX,c.CX))<c.ClipX+c.ClipW&&Math.Imin(c.AY,Math.Imin(c.BY,c.CY))<c.ClipY+c.ClipH;
 }
 fn WriteRecord(data:bytes,at:int32,c:PaintCommand){
-    binary.write_le(data,at,1,c.Kind as int64);binary.write_le(data,at+1,1,c.Opacity);binary.write_le(data,at+4,4,c.RGB);
-    binary.write_signed_le(data,at+8,4,c.AX);binary.write_signed_le(data,at+12,4,c.AY);binary.write_signed_le(data,at+16,4,c.BX);binary.write_signed_le(data,at+20,4,c.BY);
-    binary.write_signed_le(data,at+24,4,c.CX);binary.write_signed_le(data,at+28,4,c.CY);
-    binary.write_le(data,at+32,4,c.ClipX);binary.write_le(data,at+36,4,c.ClipY);binary.write_le(data,at+40,4,c.ClipW);binary.write_le(data,at+44,4,c.ClipH);
+    Binary.write_le(data,at,1,c.Kind as int64);Binary.write_le(data,at+1,1,c.Opacity);Binary.write_le(data,at+4,4,c.RGB);
+    Binary.write_signed_le(data,at+8,4,c.AX);Binary.write_signed_le(data,at+12,4,c.AY);Binary.write_signed_le(data,at+16,4,c.BX);Binary.write_signed_le(data,at+20,4,c.BY);
+    Binary.write_signed_le(data,at+24,4,c.CX);Binary.write_signed_le(data,at+28,4,c.CY);
+    Binary.write_le(data,at+32,4,c.ClipX);Binary.write_le(data,at+36,4,c.ClipY);Binary.write_le(data,at+40,4,c.ClipW);Binary.write_le(data,at+44,4,c.ClipH);
 }
 fn PacketError(error:string)->DrawPacket{return new DrawPacket{Ok:false,Error:error,Data:Bytes.New(0),Sha256:"",HitSha256:"",Commands:0,Hits:0};}
 pub class DrawList{
@@ -144,8 +144,8 @@ pub class DrawList{
             if(!ValidId(h.Id)||h.Ordinal!=ordinal||!FrameRect(h.X,h.Y,h.Width,h.Height,self.Width,self.Height)){return PacketError("invalid semantic hit");}
             ordinals.Set(h.Id,ordinal+1);semantic+="|"+ToString(h.Id.AsBytes().Len())+":"+h.Id+":"+ToString(h.Ordinal)+":"+ToString(h.X)+":"+ToString(h.Y)+":"+ToString(h.Width)+":"+ToString(h.Height);
         }
-        const raw=Bytes.New(32+count*48);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,1);binary.write_le(raw,6,2,32);
-        binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);
+        const raw=Bytes.New(32+count*48);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;Binary.write_le(raw,4,2,1);Binary.write_le(raw,6,2,32);
+        Binary.write_le(raw,8,4,self.Width);Binary.write_le(raw,12,4,self.Height);Binary.write_le(raw,16,4,count);Binary.write_le(raw,20,4,self.ClearRGB);
         for i in 0..count{WriteRecord(raw,32+i*48,self.Commands[i]);}
         return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw)),HitSha256:Crypto.Sha256(semantic),Commands:count,Hits:self.Hits.Len()};
     }
@@ -159,13 +159,13 @@ pub fn Create(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int
 pub class PacketInfo { Ok:bool;Error:string;Width:int64;Height:int64;ClearRGB:int64;Count:int32;Sha256:string; }
 fn BadInfo(reason:string)->PacketInfo{return new PacketInfo{Ok:false,Error:reason,Width:0,Height:0,ClearRGB:0,Count:0,Sha256:""};}
 pub fn InspectPacket(raw:bytes)->PacketInfo{
-    if(raw.Len()<32||raw.Len()>196640||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=1||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=0||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL header");}
-    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(raw.Len()<32||raw.Len()>196640||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||Binary.read_le(raw,4,2)!=1||Binary.read_le(raw,6,2)!=32||Binary.read_le(raw,24,4)!=0||Binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL header");}
+    const w=Binary.read_le(raw,8,4);const h=Binary.read_le(raw,12,4);const count=Binary.read_le(raw,16,4);const clear=Binary.read_le(raw,20,4);
     if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*48){return BadInfo("invalid WGDL dimensions/count/length");}
     for i in 0..count{
         const at=32+(i as int32)*48;
-        if(binary.read_le(raw,at+2,2)!=0){return BadInfo("nonzero WGDL record reserved field");}
-        const c=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+        if(Binary.read_le(raw,at+2,2)!=0){return BadInfo("nonzero WGDL record reserved field");}
+        const c=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:Binary.read_le(raw,at+4,4),AX:Binary.read_signed_le(raw,at+8,4),AY:Binary.read_signed_le(raw,at+12,4),BX:Binary.read_signed_le(raw,at+16,4),BY:Binary.read_signed_le(raw,at+20,4),CX:Binary.read_signed_le(raw,at+24,4),CY:Binary.read_signed_le(raw,at+28,4),ClipX:Binary.read_le(raw,at+32,4),ClipY:Binary.read_le(raw,at+36,4),ClipW:Binary.read_le(raw,at+40,4),ClipH:Binary.read_le(raw,at+44,4)};
         if(!ValidCommand(c,w,h)){return BadInfo("invalid WGDL paint command");}
     }
     return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
@@ -231,8 +231,8 @@ fn ValidTextureRecord(c:TextureRecord,w:int64,h:int64)->bool{
 }
 fn PureTextureRecord(base:PaintCommand)->TextureRecord{return new TextureRecord{Base:CopyCommand(base),Handle:0,Sampler:0,U0:0,V0:0,U1:0,V1:0,U2:0,V2:0};}
 fn WriteTextureRecord(raw:bytes,at:int32,c:TextureRecord){
-    WriteRecord(raw,at,c.Base);if(c.Base.Kind==3){binary.write_le(raw,at+2,1,c.Sampler as int64);binary.write_le(raw,at+48,8,c.Handle);
-        binary.write_le(raw,at+56,4,c.U0);binary.write_le(raw,at+60,4,c.V0);binary.write_le(raw,at+64,4,c.U1);binary.write_le(raw,at+68,4,c.V1);binary.write_le(raw,at+72,4,c.U2);binary.write_le(raw,at+76,4,c.V2);}
+    WriteRecord(raw,at,c.Base);if(c.Base.Kind==3){Binary.write_le(raw,at+2,1,c.Sampler as int64);Binary.write_le(raw,at+48,8,c.Handle);
+        Binary.write_le(raw,at+56,4,c.U0);Binary.write_le(raw,at+60,4,c.V0);Binary.write_le(raw,at+64,4,c.U1);Binary.write_le(raw,at+68,4,c.V1);Binary.write_le(raw,at+72,4,c.U2);Binary.write_le(raw,at+76,4,c.V2);}
 }
 // Reusable font-generation and exact physical-pixel glyph atlas batching.
 // Rasterizer and atlas packer remain independently owned typed packages.
@@ -305,7 +305,7 @@ pub class TextureFrame {
     }
     pub fn PacketV2()->DrawPacket{
         if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Records.Len()>self.Budget||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget)){return PacketError("invalid v2 frame");}
-        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,2);binary.write_le(raw,6,2,32);binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);binary.write_le(raw,24,4,96);
+        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;Binary.write_le(raw,4,2,2);Binary.write_le(raw,6,2,32);Binary.write_le(raw,8,4,self.Width);Binary.write_le(raw,12,4,self.Height);Binary.write_le(raw,16,4,count);Binary.write_le(raw,20,4,self.ClearRGB);Binary.write_le(raw,24,4,96);
         for i in 0..count{const record=self.Records[i];if(!ValidTextureRecord(record,self.Width,self.Height)){return PacketError("invalid v2 record");}WriteTextureRecord(raw,32+i*96,record);}
         return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw)),HitSha256:semantic.HitSha256,Commands:count,Hits:semantic.Hits};
     }
@@ -315,12 +315,12 @@ pub fn CreateTextureFrame(width:int64,height:int64,clearRGB:int64,budget:int32,h
 }
 fn ValidTextureWireRecord(raw:bytes,at:int32,w:int64,h:int64)->bool{
     if(raw[at+3]!=0){return false;}for j in 80..96{if(raw[at+j]!=0){return false;}}
-    const base=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
-    const r=new TextureRecord{Base:base,Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};return ValidTextureRecord(r,w,h);
+    const base=new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:Binary.read_le(raw,at+4,4),AX:Binary.read_signed_le(raw,at+8,4),AY:Binary.read_signed_le(raw,at+12,4),BX:Binary.read_signed_le(raw,at+16,4),BY:Binary.read_signed_le(raw,at+20,4),CX:Binary.read_signed_le(raw,at+24,4),CY:Binary.read_signed_le(raw,at+28,4),ClipX:Binary.read_le(raw,at+32,4),ClipY:Binary.read_le(raw,at+36,4),ClipW:Binary.read_le(raw,at+40,4),ClipH:Binary.read_le(raw,at+44,4)};
+    const r=new TextureRecord{Base:base,Handle:Binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:Binary.read_le(raw,at+56,4),V0:Binary.read_le(raw,at+60,4),U1:Binary.read_le(raw,at+64,4),V1:Binary.read_le(raw,at+68,4),U2:Binary.read_le(raw,at+72,4),V2:Binary.read_le(raw,at+76,4)};return ValidTextureRecord(r,w,h);
 }
 pub fn InspectPacketV2(raw:bytes)->PacketInfo{
-    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=2||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=96||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v2 header");}
-    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||Binary.read_le(raw,4,2)!=2||Binary.read_le(raw,6,2)!=32||Binary.read_le(raw,24,4)!=96||Binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v2 header");}
+    const w=Binary.read_le(raw,8,4);const h=Binary.read_le(raw,12,4);const count=Binary.read_le(raw,16,4);const clear=Binary.read_le(raw,20,4);
     if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*96){return BadInfo("invalid WGDL/v2 dimensions/count/length");}
     for i in 0..count{const at=32+(i as int32)*96;if(raw[at+3]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}for j in 80..96{if(raw[at+j]!=0){return BadInfo("nonzero WGDL/v2 reserved field");}}if(!ValidTextureWireRecord(raw,at,w,h)){return BadInfo("invalid WGDL/v2 texture/paint command");}}return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
 }
@@ -338,12 +338,12 @@ fn MaterialParams(radius:int64,blur:int64,refractionQ8:int64,rimWidthQ8:int64,ri
 // -1 malformed; otherwise clipped conservative area. Preserve original rect
 // geometry across clipping so the rounded signed-distance field never reflows.
 fn MaterialWireArea(raw:bytes,at:int32,w:int64,h:int64)->int64{
-    if(raw[at]!=4||raw[at+2]!=0||raw[at+3]!=0||binary.read_le(raw,at+4,4)>0xffffff||binary.read_le(raw,at+24,4)!=0||binary.read_le(raw,at+28,4)!=0){return -1;}
+    if(raw[at]!=4||raw[at+2]!=0||raw[at+3]!=0||Binary.read_le(raw,at+4,4)>0xffffff||Binary.read_le(raw,at+24,4)!=0||Binary.read_le(raw,at+28,4)!=0){return -1;}
     for j in 69..96{if(raw[at+j]!=0){return -1;}}
-    const x=binary.read_signed_le(raw,at+8,4);const y=binary.read_signed_le(raw,at+12,4);const right=binary.read_signed_le(raw,at+16,4);const bottom=binary.read_signed_le(raw,at+20,4);
+    const x=Binary.read_signed_le(raw,at+8,4);const y=Binary.read_signed_le(raw,at+12,4);const right=Binary.read_signed_le(raw,at+16,4);const bottom=Binary.read_signed_le(raw,at+20,4);
     if(!ValidRect(x,y,right-x,bottom-y)||right<=x||bottom<=y){return -1;}
-    const cx=binary.read_le(raw,at+32,4);const cy=binary.read_le(raw,at+36,4);const cw=binary.read_le(raw,at+40,4);const ch=binary.read_le(raw,at+44,4);
-    if(!FrameRect(cx,cy,cw,ch,w,h)||!MaterialParams(binary.read_le(raw,at+48,4),binary.read_le(raw,at+52,4),binary.read_le(raw,at+56,4),binary.read_le(raw,at+60,4),binary.read_le(raw,at+64,4),raw[at+68] as int64,right-x,bottom-y)){return -1;}
+    const cx=Binary.read_le(raw,at+32,4);const cy=Binary.read_le(raw,at+36,4);const cw=Binary.read_le(raw,at+40,4);const ch=Binary.read_le(raw,at+44,4);
+    if(!FrameRect(cx,cy,cw,ch,w,h)||!MaterialParams(Binary.read_le(raw,at+48,4),Binary.read_le(raw,at+52,4),Binary.read_le(raw,at+56,4),Binary.read_le(raw,at+60,4),Binary.read_le(raw,at+64,4),raw[at+68] as int64,right-x,bottom-y)){return -1;}
     const clipped=Intersect(Rect(x,y,right-x,bottom-y),Rect(cx,cy,cw,ch));if(clipped.Width<=0||clipped.Height<=0){return -1;}return clipped.Width*clipped.Height;
 }
 pub class MaterialFrame {
@@ -377,21 +377,21 @@ pub class MaterialFrame {
         const clip=self.Semantic.Clips[self.Semantic.Clips.Len()-1];const actual=Intersect(clip,Rect(x,y,w,h));if(actual.Width==0||actual.Height==0){return true;}
         const area=actual.Width*actual.Height;if(self.Records.Len()>=self.Budget||self.Panes>=8||self.PanePixels+area>self.Width*self.Height*2){return false;}
         const base=new PaintCommand{Kind:4,RGB:tintRGB,Opacity:tintOpacity,AX:x,AY:y,BX:x+w,BY:y+h,CX:0,CY:0,ClipX:clip.X,ClipY:clip.Y,ClipW:clip.Width,ClipH:clip.Height};
-        const raw=Bytes.New(96);WriteRecord(raw,0,base);binary.write_le(raw,48,4,radius);binary.write_le(raw,52,4,blur);binary.write_le(raw,56,4,refractionQ8);binary.write_le(raw,60,4,rimWidthQ8);binary.write_le(raw,64,4,rimRGB);binary.write_le(raw,68,1,rimOpacity);
+        const raw=Bytes.New(96);WriteRecord(raw,0,base);Binary.write_le(raw,48,4,radius);Binary.write_le(raw,52,4,blur);Binary.write_le(raw,56,4,refractionQ8);Binary.write_le(raw,60,4,rimWidthQ8);Binary.write_le(raw,64,4,rimRGB);Binary.write_le(raw,68,1,rimOpacity);
         if(MaterialWireArea(raw,0,self.Width,self.Height)!=area){return false;}self.Records.Push(raw);self.Panes+=1;self.PanePixels+=area;return true;
     }
     pub fn PacketV3()->DrawPacket{
         if(!self.Ok||self.Semantic.Width!=self.Width||self.Semantic.Height!=self.Height||self.Semantic.ClearRGB!=self.ClearRGB||self.Semantic.Count()!=0||self.Records.Len()>self.Budget||!ValidFrame(self.Width,self.Height,self.ClearRGB,self.Budget,self.Semantic.HitBudget)){return PacketError("invalid v3 frame");}
-        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;binary.write_le(raw,4,2,3);binary.write_le(raw,6,2,32);binary.write_le(raw,8,4,self.Width);binary.write_le(raw,12,4,self.Height);binary.write_le(raw,16,4,count);binary.write_le(raw,20,4,self.ClearRGB);binary.write_le(raw,24,4,96);
-        for i in 0..count{const r=self.Records[i];if(r.Len()!=96){return PacketError("invalid v3 record length");}binary.copy(raw,32+i*96,r,0,96);}const info=InspectPacketV3(raw);if(!info.Ok){return PacketError(info.Error);}return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:info.Sha256,HitSha256:semantic.HitSha256,Commands:count,Hits:semantic.Hits};
+        const semantic=self.Semantic.Packet();if(!semantic.Ok){return PacketError(semantic.Error);}const count=self.Records.Len();const raw=Bytes.New(32+count*96);raw[0]=87;raw[1]=71;raw[2]=68;raw[3]=76;Binary.write_le(raw,4,2,3);Binary.write_le(raw,6,2,32);Binary.write_le(raw,8,4,self.Width);Binary.write_le(raw,12,4,self.Height);Binary.write_le(raw,16,4,count);Binary.write_le(raw,20,4,self.ClearRGB);Binary.write_le(raw,24,4,96);
+        for i in 0..count{const r=self.Records[i];if(r.Len()!=96){return PacketError("invalid v3 record length");}Binary.copy(raw,32+i*96,r,0,96);}const info=InspectPacketV3(raw);if(!info.Ok){return PacketError(info.Error);}return new DrawPacket{Ok:true,Error:"",Data:raw,Sha256:info.Sha256,HitSha256:semantic.HitSha256,Commands:count,Hits:semantic.Hits};
     }
 }
 pub fn CreateMaterialFrame(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32)->MaterialFrame{
     return new MaterialFrame{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,Ok:ValidFrame(width,height,clearRGB,budget,hitBudget),Semantic:Create(width,height,clearRGB,1,hitBudget),Records:List.New(),Panes:0,PanePixels:0};
 }
 pub fn InspectPacketV3(raw:bytes)->PacketInfo{
-    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||binary.read_le(raw,4,2)!=3||binary.read_le(raw,6,2)!=32||binary.read_le(raw,24,4)!=96||binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v3 header");}
-    const w=binary.read_le(raw,8,4);const h=binary.read_le(raw,12,4);const count=binary.read_le(raw,16,4);const clear=binary.read_le(raw,20,4);
+    if(raw.Len()<32||raw.Len()>393248||raw[0]!=87||raw[1]!=71||raw[2]!=68||raw[3]!=76||Binary.read_le(raw,4,2)!=3||Binary.read_le(raw,6,2)!=32||Binary.read_le(raw,24,4)!=96||Binary.read_le(raw,28,4)!=0){return BadInfo("invalid WGDL/v3 header");}
+    const w=Binary.read_le(raw,8,4);const h=Binary.read_le(raw,12,4);const count=Binary.read_le(raw,16,4);const clear=Binary.read_le(raw,20,4);
     if(!ValidFrame(w,h,clear,4096,0)||count>4096||raw.Len() as int64!=32+count*96){return BadInfo("invalid WGDL/v3 dimensions/count/length");}
     var panes:int32=0;var pixels:int64=0;for i in 0..count{const at=32+(i as int32)*96;if(raw[at]==4){const area=MaterialWireArea(raw,at,w,h);if(area<0){return BadInfo("invalid material record");}panes+=1;pixels+=area;if(panes>8||pixels>w*h*2){return BadInfo("material work limit");}}else if(!ValidTextureWireRecord(raw,at,w,h)){return BadInfo("invalid WGDL/v3 texture/paint command");}}
     return new PacketInfo{Ok:true,Error:"",Width:w,Height:h,ClearRGB:clear,Count:count as int32,Sha256:Crypto.Sha256Hex(Crypto.HexEncode(raw))};
@@ -430,7 +430,7 @@ pub fn ChooseBackendForFrame(request:int32,wireVersion:int32,available:ReadOnlyL
 pub class CpuReadback { Ok:bool;Code:string;Data:bytes;WorkPixels:int64; }
 fn CpuError(code:string)->CpuReadback{return new CpuReadback{Ok:false,Code:code,Data:Bytes.New(0),WorkPixels:0};}
 fn CpuCommand(raw:bytes,at:int32)->PaintCommand{
-    return new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:binary.read_le(raw,at+4,4),AX:binary.read_signed_le(raw,at+8,4),AY:binary.read_signed_le(raw,at+12,4),BX:binary.read_signed_le(raw,at+16,4),BY:binary.read_signed_le(raw,at+20,4),CX:binary.read_signed_le(raw,at+24,4),CY:binary.read_signed_le(raw,at+28,4),ClipX:binary.read_le(raw,at+32,4),ClipY:binary.read_le(raw,at+36,4),ClipW:binary.read_le(raw,at+40,4),ClipH:binary.read_le(raw,at+44,4)};
+    return new PaintCommand{Kind:raw[at] as int32,Opacity:raw[at+1] as int64,RGB:Binary.read_le(raw,at+4,4),AX:Binary.read_signed_le(raw,at+8,4),AY:Binary.read_signed_le(raw,at+12,4),BX:Binary.read_signed_le(raw,at+16,4),BY:Binary.read_signed_le(raw,at+20,4),CX:Binary.read_signed_le(raw,at+24,4),CY:Binary.read_signed_le(raw,at+28,4),ClipX:Binary.read_le(raw,at+32,4),ClipY:Binary.read_le(raw,at+36,4),ClipW:Binary.read_le(raw,at+40,4),ClipH:Binary.read_le(raw,at+44,4)};
 }
 fn CpuBounds(c:PaintCommand)->PaintRect{
     if(c.Kind==1){return Rect(c.AX,c.AY,c.BX-c.AX,c.BY-c.AY);}
@@ -450,7 +450,7 @@ fn CpuTextureBounds(c:PaintCommand)->PaintRect{
     const x=CpuFloorQ8(Math.Imin(c.AX,Math.Imin(c.BX,c.CX)));const y=CpuFloorQ8(Math.Imin(c.AY,Math.Imin(c.BY,c.CY)));const r=CpuCeilQ8(Math.Imax(c.AX,Math.Imax(c.BX,c.CX)));const b=CpuCeilQ8(Math.Imax(c.AY,Math.Imax(c.BY,c.CY)));
     return Intersect(Rect(x,y,r-x,b-y),Rect(c.ClipX,c.ClipY,c.ClipW,c.ClipH));
 }
-fn CpuTextureRecord(raw:bytes,at:int32)->TextureRecord{return new TextureRecord{Base:CpuCommand(raw,at),Handle:binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:binary.read_le(raw,at+56,4),V0:binary.read_le(raw,at+60,4),U1:binary.read_le(raw,at+64,4),V1:binary.read_le(raw,at+68,4),U2:binary.read_le(raw,at+72,4),V2:binary.read_le(raw,at+76,4)};}
+fn CpuTextureRecord(raw:bytes,at:int32)->TextureRecord{return new TextureRecord{Base:CpuCommand(raw,at),Handle:Binary.read_signed_le(raw,at+48,8),Sampler:raw[at+2],U0:Binary.read_le(raw,at+56,4),V0:Binary.read_le(raw,at+60,4),U1:Binary.read_le(raw,at+64,4),V1:Binary.read_le(raw,at+68,4),U2:Binary.read_le(raw,at+72,4),V2:Binary.read_le(raw,at+76,4)};}
 fn CpuClamp(n:float64,lo:float64,hi:float64)->float64{if(n<lo){return lo;}if(n>hi){return hi;}return n;}
 fn CpuNearest(n:float64,extent:int32)->int32{const scaled=CpuClamp(n,0.0,65536.0)*(extent as float64)/65536.0;const nearest=Math.Floor(scaled+0.5);var resolved=scaled;if(Math.Abs(scaled-nearest)<0.000000001){resolved=nearest;}return Math.Imin(extent-1,Math.Imax(0,Math.Floor(resolved) as int32)) as int32;}
 fn CpuPremultChannel(tex:CpuTextureEntry,a:int32,b:int32,c:int32,d:int32,channel:int32,w0:float64,w1:float64,w2:float64,w3:float64)->float64{return (tex.Data[a+channel] as float64)*(tex.Data[a+3] as float64)*w0+(tex.Data[b+channel] as float64)*(tex.Data[b+3] as float64)*w1+(tex.Data[c+channel] as float64)*(tex.Data[c+3] as float64)*w2+(tex.Data[d+channel] as float64)*(tex.Data[d+3] as float64)*w3;}
@@ -512,7 +512,7 @@ class CpuRasterBuffer {
         }e0+=dx0;e1+=dx1;e2+=dx2;at+=4;}row0+=dy0;row1+=dy1;row2+=dy2;}
     }
     fn PaintMaterial(raw:bytes,recordAt:int32,c:PaintCommand,bounds:PaintRect,snapshot:bytes,snapshotWidth:int64,snapshotX:int64,snapshotY:int64,fullWidth:int64,fullHeight:int64){
-        const radius=binary.read_le(raw,recordAt+48,4) as float64;const blur=binary.read_le(raw,recordAt+52,4) as float64;const refraction=(binary.read_le(raw,recordAt+56,4) as float64)/256.0;const rimWidth=(binary.read_le(raw,recordAt+60,4) as float64)/256.0;const rimRGB=binary.read_le(raw,recordAt+64,4);const rimOpacity=(raw[recordAt+68] as float64)/255.0;
+        const radius=Binary.read_le(raw,recordAt+48,4) as float64;const blur=Binary.read_le(raw,recordAt+52,4) as float64;const refraction=(Binary.read_le(raw,recordAt+56,4) as float64)/256.0;const rimWidth=(Binary.read_le(raw,recordAt+60,4) as float64)/256.0;const rimRGB=Binary.read_le(raw,recordAt+64,4);const rimOpacity=(raw[recordAt+68] as float64)/255.0;
         const tint=(c.Opacity as float64)/255.0;const tr=((c.RGB/65536)%256) as float64;const tg=((c.RGB/256)%256) as float64;const tb=(c.RGB%256) as float64;const rr=((rimRGB/65536)%256) as float64;const rg=((rimRGB/256)%256) as float64;const rb=(rimRGB%256) as float64;
         const halfW=((c.BX-c.AX) as float64)*0.5;const halfH=((c.BY-c.AY) as float64)*0.5;const centerX=(c.AX as float64)+halfW;const centerY=(c.AY as float64)+halfH;
         for y in bounds.Y..bounds.Y+bounds.Height{var at=(((y-self.OriginY)*self.Width+bounds.X-self.OriginX)*4) as int32;for x in bounds.X..bounds.X+bounds.Width{
@@ -628,7 +628,7 @@ fn SameTile(old:CpuTilePlan,tile:CpuTileWork,raw:bytes,version:int32,clear:int64
     for i in 0..tile.Records.Len(){const at=32+tile.Records[i]*stride;const prior=32+before.Records[i]*stride;for j in 0..stride{if(raw[at+j]!=old.Raw[prior+j]){return false;}}}for i in 0..tile.HaloRecords.Len(){const at=32+tile.HaloRecords[i]*stride;const prior=32+before.HaloRecords[i]*stride;for j in 0..stride{if(raw[at+j]!=old.Raw[prior+j]){return false;}}}return true;
 }
 fn PrepareTilePlan(raw:bytes,width:int64,height:int64,tileExtent:int64,tileWorkLimit:int64,frameWorkLimit:int64,revision:int64,textures:ReadOnlyList<CpuTextureEntry>,previous:CpuTilePlan)->CpuTilePlan{
-    if(raw.Len()<32||raw.Len()>393248){return BadTilePlan("InvalidPacket");}const version=binary.read_le(raw,4,2) as int32;var stride:int32=48;var info=InspectPacket(raw);if(version==2){stride=96;info=InspectPacketV2(raw);}if(version==3){stride=96;info=InspectPacketV3(raw);}if(!info.Ok){return BadTilePlan("InvalidPacket");}
+    if(raw.Len()<32||raw.Len()>393248){return BadTilePlan("InvalidPacket");}const version=Binary.read_le(raw,4,2) as int32;var stride:int32=48;var info=InspectPacket(raw);if(version==2){stride=96;info=InspectPacketV2(raw);}if(version==3){stride=96;info=InspectPacketV3(raw);}if(!info.Ok){return BadTilePlan("InvalidPacket");}
     if(info.Width!=width||info.Height!=height){return BadTilePlan("DimensionMismatch");}if(width<1||height<1||width>4096||height>4096||(tileExtent!=128&&tileExtent!=256)||tileWorkLimit<1||tileWorkLimit>4194304||frameWorkLimit<1||frameWorkLimit>33554432){return BadTilePlan("InvalidTileBudget");}
     const columns=(width+tileExtent-1)/tileExtent;const rows=(height+tileExtent-1)/tileExtent;if(columns*rows>256){return BadTilePlan("TileCountLimit");}
     const records:List<TextureRecord> = List.New();const bounds:List<PaintRect> = List.New();const hashes:List<string> = List.New();var firstMaterial:int32=-1;

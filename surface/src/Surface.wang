@@ -1,27 +1,27 @@
 // Typed offscreen provider facade. No raw pointer, SDK, foreign import,
 // implicit renderer choice, host/tool discovery or software fallback.
-import "../v1/src/SurfaceV1.wang" as v1;
+import "../v1/src/SurfaceV1.wang" as SurfaceV1;
 @Version("1")
 pub class CloseStatus { Ok:bool;Code:string; }
 pub class SurfaceSession {
     Ok:bool;Code:string;Width:int32;Height:int32;Backend:int32;Handle:int64;
     pub fn CloseOwned()->CloseStatus{
         if(!self.Ok||self.Handle<=0){return new CloseStatus{Ok:false,Code:"InvalidHandle"};}
-        const result=v1.CloseHandle(self.Handle);if(Result.UnwrapOr(result,false)){self.Handle=0;self.Ok=false;self.Code="Closed";return new CloseStatus{Ok:true,Code:""};}
+        const result=SurfaceV1.CloseHandle(self.Handle);if(Result.UnwrapOr(result,false)){self.Handle=0;self.Ok=false;self.Code="Closed";return new CloseStatus{Ok:true,Code:""};}
         return new CloseStatus{Ok:false,Code:Result.ErrorOr(result,"CloseFailed")};
     }
 }
 pub fn OpenOffscreen(width:int32,height:int32,backend:int32)->SurfaceSession{
-    const result=v1.OpenHandle(width,height,backend);const handle=Result.UnwrapOr(result,0 as int64);
+    const result=SurfaceV1.OpenHandle(width,height,backend);const handle=Result.UnwrapOr(result,0 as int64);
     if(handle<=0){return new SurfaceSession{Ok:false,Code:Result.ErrorOr(result,"InvalidHandle"),Width:width,Height:height,Backend:backend,Handle:0};}
     return new SurfaceSession{Ok:true,Code:"",Width:width,Height:height,Backend:backend,Handle:handle};
 }
 // Ordinary typed functions preserve Result lanes (not method signature sums).
 pub fn Submit(session:SurfaceSession,packet:bytes)->Result<bool,string>{
-    if(!session.Ok||session.Handle<=0){return Result.Error("InvalidHandle");}const version=v1.WireVersion(packet);if(version==0){return Result.Error("InvalidPacket");}if(version<1||version>2){return Result.Error("UnsupportedFrameVersion");}return v1.SubmitHandle(session.Handle,packet);
+    if(!session.Ok||session.Handle<=0){return Result.Error("InvalidHandle");}const version=SurfaceV1.WireVersion(packet);if(version==0){return Result.Error("InvalidPacket");}if(version<1||version>2){return Result.Error("UnsupportedFrameVersion");}return SurfaceV1.SubmitHandle(session.Handle,packet);
 }
 pub fn Readback(session:SurfaceSession,maxBytes:int64)->Result<bytes,string>{
-    if(!session.Ok||session.Handle<=0){return Result.Error("InvalidHandle");}return v1.ReadbackHandle(session.Handle,maxBytes);
+    if(!session.Ok||session.Handle<=0){return Result.Error("InvalidHandle");}return SurfaceV1.ReadbackHandle(session.Handle,maxBytes);
 }
 pub fn Close(session:SurfaceSession)->Result<bool,string>{
     const result=session.CloseOwned();if(result.Ok){return Result.Ok(true);}return Result.Error(result.Code);

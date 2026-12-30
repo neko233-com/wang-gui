@@ -1,22 +1,22 @@
-import os;
-import "../src/dx12_host.wang" as dx;
+import OperatingSystem;
+import "../src/dx12_host.wang" as Dx12Host;
 @Version("1")
 
 @Test
 fn dx12_rejects_glsl_without_fallback() {
-    Assert(!dx.supports_glsl());
+    Assert(!Dx12Host.supports_glsl());
 }
 
 @Test
 fn dx12_offscreen_and_lifecycle_contract() {
-    if (os.platform() == "windows") {
-        const win = dx.new_offscreen(64, 64);
-        Assert(dx.valid(win));
-        Assert(dx.device_name(win).Len() > 0);
-        dx.begin(win, 0x101828);
-        dx.rgba(win, 8, 8, 32, 32, 1.0, 0.0, 0.0, 1.0);
-        dx.end(win);
-        const p = dx.read_bgra(win);
+    if (OperatingSystem.platform() == "windows") {
+        const win = Dx12Host.new_offscreen(64, 64);
+        Assert(Dx12Host.valid(win));
+        Assert(Dx12Host.device_name(win).Len() > 0);
+        Dx12Host.begin(win, 0x101828);
+        Dx12Host.rgba(win, 8, 8, 32, 32, 1.0, 0.0, 0.0, 1.0);
+        Dx12Host.end(win);
+        const p = Dx12Host.read_bgra(win);
         Assert(!Ptr.IsNull(p));
         // BGRA little-endian at center of the red quad (x=20, y=20).
         const off = (20 * 64 + 20) * 4;
@@ -24,11 +24,11 @@ fn dx12_offscreen_and_lifecycle_contract() {
         AssertEq(Ptr.LoadU8(Ptr.Add(p, off + 1)) as int64, 0);
         Assert(Ptr.LoadU8(Ptr.Add(p, off + 2)) as int64 >= 253);
         AssertEq(Ptr.LoadU8(Ptr.Add(p, off + 3)) as int64, 255);
-        dx.free_pixels(p);
-        dx.close(win);
+        Dx12Host.free_pixels(p);
+        Dx12Host.close(win);
     } else {
-        const win = dx.new_offscreen(64, 64);
-        Assert(!dx.valid(win));
-        dx.close(win);
+        const win = Dx12Host.new_offscreen(64, 64);
+        Assert(!Dx12Host.valid(win));
+        Dx12Host.close(win);
     }
 }

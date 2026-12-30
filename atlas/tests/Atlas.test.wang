@@ -1,29 +1,29 @@
-import "../src/Atlas.wang" as atlas;
+import "../src/Atlas.wang" as Atlas;
 @Version("1")
-fn S(id:string,w:int32,h:int32)->atlas.TileSpec{return new atlas.TileSpec{Id:id,Width:w,Height:h};}
-fn R(id:string,w:int32,h:int32,r:int32,g:int32,b:int32,a:int32)->atlas.Payload{const data=Bytes.New(w*h*4);for i in 0..w*h{data[i*4]=r;data[i*4+1]=g;data[i*4+2]=b;data[i*4+3]=a;}return atlas.MakeRgbaTile(id,w,h,data);}
-fn Pixel(page:atlas.PageData,x:int32,y:int32,r:int32,g:int32,b:int32,a:int32){const at=(y*page.Width+x)*4;AssertEq(page.Data[at],r);AssertEq(page.Data[at+1],g);AssertEq(page.Data[at+2],b);AssertEq(page.Data[at+3],a);}
+fn S(id:string,w:int32,h:int32)->Atlas.TileSpec{return new Atlas.TileSpec{Id:id,Width:w,Height:h};}
+fn R(id:string,w:int32,h:int32,r:int32,g:int32,b:int32,a:int32)->Atlas.Payload{const data=Bytes.New(w*h*4);for i in 0..w*h{data[i*4]=r;data[i*4+1]=g;data[i*4+2]=b;data[i*4+3]=a;}return Atlas.MakeRgbaTile(id,w,h,data);}
+fn Pixel(page:Atlas.PageData,x:int32,y:int32,r:int32,g:int32,b:int32,a:int32){const at=(y*page.Width+x)*4;AssertEq(page.Data[at],r);AssertEq(page.Data[at+1],g);AssertEq(page.Data[at+2],b);AssertEq(page.Data[at+3],a);}
 @Test
 fn CanonicalSortShelfPaddingAndUV(){
-    const specs=[S("atlas:b",3,1),S("atlas:a",1,2),S("atlas:z",2,2)];const plan=atlas.BuildAtlas(specs,8,8,1,2);const reordered=atlas.BuildAtlas([specs[2],specs[0],specs[1]],8,8,1,2);Assert(plan.Ok&&reordered.Ok);AssertEq(plan.Fingerprint,reordered.Fingerprint);AssertEq(plan.Pages.Len(),1);AssertEq(plan.Pages[0].Width,7);AssertEq(plan.Pages[0].Height,7);AssertEq(plan.Placements[0].Id,"atlas:z");AssertEq(plan.Placements[0].X,1);AssertEq(plan.Placements[1].X,5);AssertEq(plan.Placements[2].Y,5);
-    const rgba=Bytes.New(16);rgba[0]=255;rgba[3]=255;rgba[5]=255;rgba[7]=255;rgba[10]=255;rgba[11]=128;rgba[12]=255;rgba[13]=255;const z=atlas.MakeRgbaTile("atlas:z",2,2,rgba);rgba[0]=0;
-    const payloads=[R("atlas:b",3,1,25,26,27,255),R("atlas:a",1,2,0,255,255,128),z];const page=atlas.MaterializePage(plan,0,payloads);Assert(page.Ok);AssertEq(page.Data.Len(),196);
+    const specs=[S("atlas:b",3,1),S("atlas:a",1,2),S("atlas:z",2,2)];const plan=Atlas.BuildAtlas(specs,8,8,1,2);const reordered=Atlas.BuildAtlas([specs[2],specs[0],specs[1]],8,8,1,2);Assert(plan.Ok&&reordered.Ok);AssertEq(plan.Fingerprint,reordered.Fingerprint);AssertEq(plan.Pages.Len(),1);AssertEq(plan.Pages[0].Width,7);AssertEq(plan.Pages[0].Height,7);AssertEq(plan.Placements[0].Id,"atlas:z");AssertEq(plan.Placements[0].X,1);AssertEq(plan.Placements[1].X,5);AssertEq(plan.Placements[2].Y,5);
+    const rgba=Bytes.New(16);rgba[0]=255;rgba[3]=255;rgba[5]=255;rgba[7]=255;rgba[10]=255;rgba[11]=128;rgba[12]=255;rgba[13]=255;const z=Atlas.MakeRgbaTile("atlas:z",2,2,rgba);rgba[0]=0;
+    const payloads=[R("atlas:b",3,1,25,26,27,255),R("atlas:a",1,2,0,255,255,128),z];const page=Atlas.MaterializePage(plan,0,payloads);Assert(page.Ok);AssertEq(page.Data.Len(),196);
     Pixel(page,0,0,255,0,0,255);Pixel(page,3,0,0,255,0,255);Pixel(page,0,3,0,0,255,128);Pixel(page,3,3,255,255,0,0);Pixel(page,4,0,0,255,255,128);Pixel(page,0,4,25,26,27,255);Pixel(page,6,6,0,0,0,0);
-    const uv=atlas.TileUV(plan,"atlas:z");Assert(uv.Ok);AssertEq(uv.U0,9362);AssertEq(uv.U1,28087);AssertEq(uv.V0,9362);AssertEq(uv.V1,28087);const all=atlas.TileUVs(plan);Assert(all.Ok);AssertEq(all.Entries.Len(),3);AssertEq(all.Entries[0].U0,uv.U0);
-    Assert(!atlas.MaterializePage(plan,0,[payloads[0],payloads[1]]).Ok);Assert(!atlas.MaterializePage(plan,0,[payloads[0],payloads[1],R("atlas:z",1,2,0,0,0,0)]).Ok);Assert(!atlas.MaterializePage(plan,0,[payloads[0],payloads[1],payloads[2],payloads[2]]).Ok);
+    const uv=Atlas.TileUV(plan,"atlas:z");Assert(uv.Ok);AssertEq(uv.U0,9362);AssertEq(uv.U1,28087);AssertEq(uv.V0,9362);AssertEq(uv.V1,28087);const all=Atlas.TileUVs(plan);Assert(all.Ok);AssertEq(all.Entries.Len(),3);AssertEq(all.Entries[0].U0,uv.U0);
+    Assert(!Atlas.MaterializePage(plan,0,[payloads[0],payloads[1]]).Ok);Assert(!Atlas.MaterializePage(plan,0,[payloads[0],payloads[1],R("atlas:z",1,2,0,0,0,0)]).Ok);Assert(!Atlas.MaterializePage(plan,0,[payloads[0],payloads[1],payloads[2],payloads[2]]).Ok);
 }
 @Test
 fn MultiPageLimitsAndGlyphPayload(){
-    const plan=atlas.BuildAtlas([S("b",2,2),S("a",2,2)],4,4,1,2);Assert(plan.Ok);AssertEq(plan.Pages.Len(),2);AssertEq(plan.Placements[0].Id,"a");AssertEq(plan.Placements[1].PageIndex,1);
-    Assert(!atlas.BuildAtlas([S("a",2,2),S("b",2,2)],4,4,1,1).Ok);Assert(!atlas.BuildAtlas([S("a",2,2),S("a",2,2)],4,4,1,2).Ok);Assert(!atlas.BuildAtlas([S("a b",2,2)],4,4,1,1).Ok);Assert(!atlas.BuildAtlas([S("huge",4096,513)],4096,513,1,1).Ok);
-    const alpha=Bytes.New(4);alpha[1]=64;alpha[2]=128;alpha[3]=255;const glyph=atlas.MakeGlyphTile("a",2,2,alpha);Assert(glyph.Ok);AssertEq(glyph.Data[0],255);AssertEq(glyph.Data[3],0);AssertEq(glyph.Data[7],64);AssertEq(glyph.Data[15],255);Assert(!atlas.MakeGlyphTile("a",3,2,alpha).Ok);
-    const p=atlas.MaterializePage(plan,0,[glyph]);Assert(p.Ok);Pixel(p,0,0,255,255,255,0);Pixel(p,3,3,255,255,255,255);Assert(!atlas.MaterializePage(plan,1,[glyph]).Ok);
+    const plan=Atlas.BuildAtlas([S("b",2,2),S("a",2,2)],4,4,1,2);Assert(plan.Ok);AssertEq(plan.Pages.Len(),2);AssertEq(plan.Placements[0].Id,"a");AssertEq(plan.Placements[1].PageIndex,1);
+    Assert(!Atlas.BuildAtlas([S("a",2,2),S("b",2,2)],4,4,1,1).Ok);Assert(!Atlas.BuildAtlas([S("a",2,2),S("a",2,2)],4,4,1,2).Ok);Assert(!Atlas.BuildAtlas([S("a b",2,2)],4,4,1,1).Ok);Assert(!Atlas.BuildAtlas([S("huge",4096,513)],4096,513,1,1).Ok);
+    const alpha=Bytes.New(4);alpha[1]=64;alpha[2]=128;alpha[3]=255;const glyph=Atlas.MakeGlyphTile("a",2,2,alpha);Assert(glyph.Ok);AssertEq(glyph.Data[0],255);AssertEq(glyph.Data[3],0);AssertEq(glyph.Data[7],64);AssertEq(glyph.Data[15],255);Assert(!Atlas.MakeGlyphTile("a",3,2,alpha).Ok);
+    const p=Atlas.MaterializePage(plan,0,[glyph]);Assert(p.Ok);Pixel(p,0,0,255,255,255,0);Pixel(p,3,3,255,255,255,255);Assert(!Atlas.MaterializePage(plan,1,[glyph]).Ok);
 }
 @Test
 fn BoundedActualCompressedPngAndDigest(){
     const encoded=Crypto.HexDecodeBytes("89504e470d0a1a0a0000000d494844520000000200000002080600000072b60d24000000144944415478da63f8cfc0f01f0c8174c37f2005004450077a5fa3aa920000000049454e44ae426082");
     // exact digest checked independently from the encoded fixture at runtime
-    const sha=Crypto.Sha256Hex(Crypto.HexEncode(encoded));AssertEq(sha,"9e11cc1794fc960393092b378019032792a96fa1b8db03aa9a3d6347a7f4fd3a");const decoded=atlas.DecodePngTile("atlas:png",encoded,sha,1024,16,1000000);Assert(decoded.Ok);AssertEq(decoded.Tile.Width,2);AssertEq(decoded.Tile.Height,2);AssertEq(decoded.Tile.Data.Len(),16);AssertEq(decoded.Tile.Data[0],255);AssertEq(decoded.Tile.Data[5],255);AssertEq(decoded.Tile.Data[10],255);AssertEq(decoded.Tile.Data[11],128);AssertEq(decoded.Tile.Data[15],0);
-    Assert(!atlas.DecodePngTile("atlas:png",encoded,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",1024,16,1000000).Ok);Assert(!atlas.DecodePngTile("atlas:png",encoded,sha,16,16,1000000).Ok);Assert(!atlas.DecodePngTile("atlas:png",encoded,sha,1024,15,1000000).Ok);Assert(!atlas.DecodePngTile("atlas:png",encoded,sha,1024,16,1).Ok);
-    const broken=encoded.Slice(0,encoded.Len());broken[40]=broken[40]+1;Assert(!atlas.DecodePngTile("atlas:png",broken,"",1024,16,1000000).Ok);
+    const sha=Crypto.Sha256Hex(Crypto.HexEncode(encoded));AssertEq(sha,"9e11cc1794fc960393092b378019032792a96fa1b8db03aa9a3d6347a7f4fd3a");const decoded=Atlas.DecodePngTile("atlas:png",encoded,sha,1024,16,1000000);Assert(decoded.Ok);AssertEq(decoded.Tile.Width,2);AssertEq(decoded.Tile.Height,2);AssertEq(decoded.Tile.Data.Len(),16);AssertEq(decoded.Tile.Data[0],255);AssertEq(decoded.Tile.Data[5],255);AssertEq(decoded.Tile.Data[10],255);AssertEq(decoded.Tile.Data[11],128);AssertEq(decoded.Tile.Data[15],0);
+    Assert(!Atlas.DecodePngTile("atlas:png",encoded,"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",1024,16,1000000).Ok);Assert(!Atlas.DecodePngTile("atlas:png",encoded,sha,16,16,1000000).Ok);Assert(!Atlas.DecodePngTile("atlas:png",encoded,sha,1024,15,1000000).Ok);Assert(!Atlas.DecodePngTile("atlas:png",encoded,sha,1024,16,1).Ok);
+    const broken=encoded.Slice(0,encoded.Len());broken[40]=broken[40]+1;Assert(!Atlas.DecodePngTile("atlas:png",broken,"",1024,16,1000000).Ok);
 }

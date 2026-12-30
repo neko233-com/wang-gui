@@ -1,9 +1,9 @@
 // Actual app-owned keyboard router + offscreen native focus ring, no OS key injection.
-import "../src/events.wang" as events;
-import "../src/metal_host.wang" as metal;
-import "../dev/src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/events.wang" as Events;
+import "../src/metal_host.wang" as MetalHost;
+import "../dev/src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 fn Key(id:int64)->string{
     if(id==101){return "first";}if(id==102){return "disabled";}if(id==103){return "second";}if(id==104){return "readonly";}if(id==105){return "open-modal";}if(id==201){return "modal-first";}if(id==202){return "modal-second";}return "close-modal";
@@ -12,36 +12,36 @@ fn Id(key:string)->int64{
     if(key=="first"){return 101;}if(key=="disabled"){return 102;}if(key=="second"){return 103;}if(key=="readonly"){return 104;}if(key=="open-modal"){return 105;}if(key=="modal-first"){return 201;}if(key=="modal-second"){return 202;}if(key=="close-modal"){return 203;}return 0;
 }
 fn Focusable(id:int64)->bool{return id==101||id==103||id==104||id==201||id==202;}
-fn Build(r:events.Router,modal:bool){
-    events.begin(r);Assert(events.register(r,101,0,true,false));Assert(events.register(r,102,0,true,true));Assert(events.register(r,103,0,true,false));Assert(events.register(r,104,0,true,false));Assert(events.register(r,105,0,false,false));
-    if(modal){Assert(events.register(r,200,0,false,false));Assert(events.register(r,201,200,true,false));Assert(events.register(r,202,200,true,false));Assert(events.register(r,203,200,false,false));}events.finish(r);
+fn Build(r:Events.Router,modal:bool){
+    Events.begin(r);Assert(Events.register(r,101,0,true,false));Assert(Events.register(r,102,0,true,true));Assert(Events.register(r,103,0,true,false));Assert(Events.register(r,104,0,true,false));Assert(Events.register(r,105,0,false,false));
+    if(modal){Assert(Events.register(r,200,0,false,false));Assert(Events.register(r,201,200,true,false));Assert(Events.register(r,202,200,true,false));Assert(Events.register(r,203,200,false,false));}Events.finish(r);
 }
-fn DrawPublish(s:dev.Session,w:metal.MetalHost,r:events.Router,modal:bool)->bool{
-    const controls:List<dev.Control> = List.New();const meta:List<dev.Semantic> = List.New();const caps:List<dev.SemanticCapability> = List.New();const links:List<dev.SemanticLink> = List.New();
+fn DrawPublish(s:Dev.Session,w:MetalHost.MetalHost,r:Events.Router,modal:bool)->bool{
+    const controls:List<Dev.Control> = List.New();const meta:List<Dev.Semantic> = List.New();const caps:List<Dev.SemanticCapability> = List.New();const links:List<Dev.SemanticLink> = List.New();
     const ids:List<int64> = List.New();ids.Push(101);ids.Push(102);ids.Push(103);ids.Push(104);ids.Push(105);if(modal){ids.Push(201);ids.Push(202);ids.Push(203);}
-    metal.begin(w,0x15191f);var i:int32=0;while(i<ids.Len()){
+    MetalHost.begin(w,0x15191f);var i:int32=0;while(i<ids.Len()){
         const id=ids.Get(i);const key=Key(id);var x:int64=4+(i as int64)*24;var y:int64=10;if(id>=200){x=28+((id-201)*24);y=50;}
         const disabled=id==102||(modal&&id<200);const focused=id==r.focused&&!disabled;var border:int64=0x778899;if(focused){border=0x44cc88;}if(disabled){border=0x661111;}
-        metal.quad(w,x,y,20,22,border);metal.quad(w,x+2,y+2,16,18,0x334455);
-        controls.Push(new dev.Control{Id:key,X:x,Y:y,Width:20,Height:22});const states:List<string> = List.New();if(disabled){states.Push("disabled");}else if(id==104){states.Push("readonly");}else{states.Push("enabled");}if(focused){states.Push("focused");}
-        var role="button";if(id==104){role="textfield";}meta.Push(new dev.Semantic{Id:key,Ordinal:0,Role:role,Label:key,States:states,CanActivate:!disabled&&(id==105||id==203)});
-        if(!disabled&&Focusable(id)){caps.Push(new dev.SemanticCapability{Id:key,Ordinal:0,Kind:"focus",MaxBytes:0});if(focused){caps.Push(new dev.SemanticCapability{Id:key,Ordinal:0,Kind:"focus-navigation",MaxBytes:0});}}
+        MetalHost.quad(w,x,y,20,22,border);MetalHost.quad(w,x+2,y+2,16,18,0x334455);
+        controls.Push(new Dev.Control{Id:key,X:x,Y:y,Width:20,Height:22});const states:List<string> = List.New();if(disabled){states.Push("disabled");}else if(id==104){states.Push("readonly");}else{states.Push("enabled");}if(focused){states.Push("focused");}
+        var role="button";if(id==104){role="textfield";}meta.Push(new Dev.Semantic{Id:key,Ordinal:0,Role:role,Label:key,States:states,CanActivate:!disabled&&(id==105||id==203)});
+        if(!disabled&&Focusable(id)){caps.Push(new Dev.SemanticCapability{Id:key,Ordinal:0,Kind:"focus",MaxBytes:0});if(focused){caps.Push(new Dev.SemanticCapability{Id:key,Ordinal:0,Kind:"focus-navigation",MaxBytes:0});}}
         i+=1;
     }
-    metal.end(w);return s.PublishStableActionContext(128,96,controls,meta,links,caps,"focused="+Key(r.focused)+",modal="+ToString(modal));
+    MetalHost.end(w);return s.PublishStableActionContext(128,96,controls,meta,links,caps,"focused="+Key(r.focused)+",modal="+ToString(modal));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);AssertEq(os.platform(),"macos");const s=dev.Open(args.Get(0),fs.read_text("token"),args.Get(1));Assert(s.IsOpen());Assert(s.EnableVerifiedCapture());
-    const w=metal.new_offscreen(128,96);Assert(metal.valid(w));const router=events.create();Build(router,false);Assert(events.focus(router,101));var modal=false;var captures:int32=0;Assert(DrawPublish(s,w,router,modal));Io.Println("ready "+s.Address());
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);AssertEq(OperatingSystem.platform(),"macos");const s=Dev.Open(args.Get(0),FileSystem.read_text("token"),args.Get(1));Assert(s.IsOpen());Assert(s.EnableVerifiedCapture());
+    const w=MetalHost.new_offscreen(128,96);Assert(MetalHost.valid(w));const router=Events.create();Build(router,false);Assert(Events.focus(router,101));var modal=false;var captures:int32=0;Assert(DrawPublish(s,w,router,modal));Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;
     while(Time.NowUs()<deadline){const request=s.Poll();if(request.Ready){
-        if(request.Operation=="focus"){Assert(events.focus(router,Id(request.Id)));Assert(DrawPublish(s,w,router,modal));Assert(s.Reply(true,"ok",Key(router.focused)));}
-        else if(request.Operation=="focus-next"||request.Operation=="focus-previous"){AssertEq(router.focused,Id(request.Id));Assert(events.tab(router,request.Operation=="focus-previous")>0);Assert(DrawPublish(s,w,router,modal));Assert(s.Reply(true,"ok",Key(router.focused)));}
+        if(request.Operation=="focus"){Assert(Events.focus(router,Id(request.Id)));Assert(DrawPublish(s,w,router,modal));Assert(s.Reply(true,"ok",Key(router.focused)));}
+        else if(request.Operation=="focus-next"||request.Operation=="focus-previous"){AssertEq(router.focused,Id(request.Id));Assert(Events.tab(router,request.Operation=="focus-previous")>0);Assert(DrawPublish(s,w,router,modal));Assert(s.Reply(true,"ok",Key(router.focused)));}
         else if(request.Operation=="action"){
-            if(request.Id=="open-modal"){Assert(!modal);modal=true;Build(router,true);Assert(events.push_modal(router,200));}
-            else{AssertEq(request.Id,"close-modal");Assert(modal);Assert(events.pop_modal(router));modal=false;Build(router,false);}
+            if(request.Id=="open-modal"){Assert(!modal);modal=true;Build(router,true);Assert(Events.push_modal(router,200));}
+            else{AssertEq(request.Id,"close-modal");Assert(modal);Assert(Events.pop_modal(router));modal=false;Build(router,false);}
             Assert(DrawPublish(s,w,router,modal));Assert(s.Reply(true,"ok",Key(router.focused)));
-        }else if(request.Operation=="capture"){Assert(s.CaptureCurrent());Assert(DrawPublish(s,w,router,modal));Assert(s.CaptureCurrent());captures+=1;const name="Focus"+ToString(captures)+".bmp";Assert(s.CaptureNameAvailable(name));Assert(metal.capture(w,name));Assert(s.ReplyCapture(name,""));}
-        else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}metal.close(w);s.Close();return;}
-    }Time.SleepMs(1);}metal.close(w);s.Close();Assert(false);
+        }else if(request.Operation=="capture"){Assert(s.CaptureCurrent());Assert(DrawPublish(s,w,router,modal));Assert(s.CaptureCurrent());captures+=1;const name="Focus"+ToString(captures)+".bmp";Assert(s.CaptureNameAvailable(name));Assert(MetalHost.capture(w,name));Assert(s.ReplyCapture(name,""));}
+        else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}MetalHost.close(w);s.Close();return;}
+    }Time.SleepMs(1);}MetalHost.close(w);s.Close();Assert(false);
 }

@@ -1,5 +1,5 @@
-import os;
-import "../src/metal_host.wang" as mh;
+import OperatingSystem;
+import "../src/metal_host.wang" as MetalHost;
 @Version("1")
 
 fn px_expect(p: ptr, r: int64, g: int64, b: int64) {
@@ -16,30 +16,30 @@ fn px_expect(p: ptr, r: int64, g: int64, b: int64) {
 
 @Test
 fn metal_rejects_glsl_without_fallback() {
-    Assert(!mh.supports_glsl());
-    if (os.platform() != "macos") {
-        const w = mh.new_offscreen(64, 64);
-        Assert(!mh.valid(w));
-        mh.close(w);
+    Assert(!MetalHost.supports_glsl());
+    if (OperatingSystem.platform() != "macos") {
+        const w = MetalHost.new_offscreen(64, 64);
+        Assert(!MetalHost.valid(w));
+        MetalHost.close(w);
     }
 }
 
 @Test
 fn metal_native_gpu_draw_and_readback() {
-    if (os.platform() != "macos") { return; }
-    const w = mh.new_offscreen(128, 96);
-    Assert(mh.valid(w));
-    Assert(mh.device_name(w).Len() > 0);
+    if (OperatingSystem.platform() != "macos") { return; }
+    const w = MetalHost.new_offscreen(128, 96);
+    Assert(MetalHost.valid(w));
+    Assert(MetalHost.device_name(w).Len() > 0);
 
-    mh.begin(w, 0x101828);
-    mh.quad(w, 8, 8, 40, 32, 0xFF2020);
-    mh.clip(w, 64, 8, 20, 20);
-    mh.quad(w, 56, 8, 48, 32, 0x20E040);
-    mh.clip(w, 0, 0, 0, 0);
-    mh.triangle(w, 20, 56, 52, 56, 36, 88, 0x2040FF);
-    mh.end(w);
+    MetalHost.begin(w, 0x101828);
+    MetalHost.quad(w, 8, 8, 40, 32, 0xFF2020);
+    MetalHost.clip(w, 64, 8, 20, 20);
+    MetalHost.quad(w, 56, 8, 48, 32, 0x20E040);
+    MetalHost.clip(w, 0, 0, 0, 0);
+    MetalHost.triangle(w, 20, 56, 52, 56, 36, 88, 0x2040FF);
+    MetalHost.end(w);
 
-    const pixels = mh.read_bgra(w);
+    const pixels = MetalHost.read_bgra(w);
     Assert(!Ptr.IsNull(pixels));
     // Background
     px_expect(Ptr.Add(pixels, (4 * 128 + 4) * 4), 16, 24, 40);
@@ -53,15 +53,15 @@ fn metal_native_gpu_draw_and_readback() {
     px_expect(Ptr.Add(pixels, (64 * 128 + 36) * 4), 32, 64, 255);
 
     // CoreText label uploads a non-null Metal texture.
-    const lbl = mh.label(w, "Metal 标签 ABC", 220, 0xFFFFFF, 0x101828);
+    const lbl = MetalHost.label(w, "Metal 标签 ABC", 220, 0xFFFFFF, 0x101828);
     Assert(!Ptr.IsNull(lbl.tex));
     Assert(lbl.w == 220 && lbl.h == 24);
-    mh.region(w, lbl, 0, 64, 64, 24, 0.0, 0.0, 1.0, 1.0);
-    mh.end(w);
-    const pixels2 = mh.read_bgra(w);
+    MetalHost.region(w, lbl, 0, 64, 64, 24, 0.0, 0.0, 1.0, 1.0);
+    MetalHost.end(w);
+    const pixels2 = MetalHost.read_bgra(w);
     Assert(!Ptr.IsNull(pixels2));
-    mh.free_pixels(pixels2);
-    mh.free_pixels(pixels);
-    mh.dispose_image(lbl);
-    mh.close(w);
+    MetalHost.free_pixels(pixels2);
+    MetalHost.free_pixels(pixels);
+    MetalHost.dispose_image(lbl);
+    MetalHost.close(w);
 }

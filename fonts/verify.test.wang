@@ -1,5 +1,5 @@
 // Windows-only private GDI registration. Run from wang-gui, never ship this test.
-import "../src/windows.wang" as win;
+import "../src/windows.wang" as Windows;
 
 fn g(name: string) -> ptr { return Ptr.Resolve("gdi32.dll",name); }
 
@@ -48,7 +48,7 @@ fn bilingual(dc: ptr) {
     }
     Assert(n == 6763);
     const han = Ptr.Alloc(2*n);
-    const converted = Ptr.CallI32(win.k("MultiByteToWideChar"),936,8,encoded,2*n,han,n);
+    const converted = Ptr.CallI32(Windows.k("MultiByteToWideChar"),936,8,encoded,2*n,han,n);
     Assert(converted == n);
     coverage(dc,han,n);
     Ptr.Free(han);
@@ -56,9 +56,9 @@ fn bilingual(dc: ptr) {
 }
 
 fn check(path: string, family: string, adjustment: int64, glyphCount: int64) {
-    const relative = win.wide(path);
+    const relative = Windows.wide(path);
     const file = Ptr.Alloc(65536);
-    const size = Ptr.CallI32(win.k("GetFullPathNameW"),relative,32768,file,0);
+    const size = Ptr.CallI32(Windows.k("GetFullPathNameW"),relative,32768,file,0);
     Assert(size > 0 && size < 32768);
     Ptr.Free(relative);
     const faces = Ptr.CallI32(g("AddFontResourceExW"),file,16,0);
@@ -66,13 +66,13 @@ fn check(path: string, family: string, adjustment: int64, glyphCount: int64) {
     Assert(faces > 0);
     const dc = Ptr.CallPtr(g("CreateCompatibleDC"),0);
     Assert(!Ptr.IsNull(dc));
-    const name = win.wide(family);
+    const name = Windows.wide(family);
     const font = Ptr.CallPtr(g("CreateFontW"),-18,0,0,0,400,0,0,0,1,0,0,4,0,name);
     Assert(!Ptr.IsNull(font));
     const old = Ptr.CallPtr(g("SelectObject"),dc,font);
     const buf = Ptr.Alloc(256);
     Assert(Ptr.CallI32(g("GetTextFaceW"),dc,128,buf) > 0);
-    const actual = win.utf8(buf);
+    const actual = Windows.utf8(buf);
     Io.Println(actual);
     Assert(actual == family);
     // Check the selected face's sfnt head.checkSumAdjustment, not just the name.

@@ -1,14 +1,14 @@
 // Only the hidden window and child belonging to this test receive input.
-import "../src/gui.wang" as gui;
-import "../src/windows.wang" as gpu;
+import "../src/gui.wang" as Gui;
+import "../src/windows.wang" as Windows;
 @Version("1")
 
 fn post(hwnd:ptr,kind:int64,key:int64,data:int64){
-    Assert(Ptr.CallI32(gpu.u("PostMessageW"),hwnd,kind,key,data)!=0);
+    Assert(Ptr.CallI32(Windows.u("PostMessageW"),hwnd,kind,key,data)!=0);
 }
-fn chord(v:gui.Ui,hwnd:ptr,letter:int64,mods:int64,repeat:bool,expected:bool){
+fn chord(v:Gui.Ui,hwnd:ptr,letter:int64,mods:int64,repeat:bool,expected:bool){
     const previous=Ptr.Alloc(256);const keys=Ptr.Alloc(256);
-    Assert(Ptr.CallI32(gpu.u("GetKeyboardState"),previous)!=0);
+    Assert(Ptr.CallI32(Windows.u("GetKeyboardState"),previous)!=0);
     Ptr.StoreI32(Ptr.Add(keys,16),mods);
     var bits:int64=0x201e0001;
     if(repeat){bits=0x601e0001;}
@@ -17,24 +17,24 @@ fn chord(v:gui.Ui,hwnd:ptr,letter:int64,mods:int64,repeat:bool,expected:bool){
     // A sentinel following the release checks both suppression and order.
     post(v.host.hwnd,256,113,1);
     post(v.host.hwnd,257,113,0xc0000001);
-    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),keys)!=0);
-    if(letter==0){gui.poll(v);}else{gui.poll_shift_alt(v,letter);}
+    Assert(Ptr.CallI32(Windows.u("SetKeyboardState"),keys)!=0);
+    if(letter==0){Gui.poll(v);}else{Gui.poll_shift_alt(v,letter);}
     const first=v.key;
     const clean=!v.ctrl && v.text=="" && v.target=="";
-    if(first==65){gui.poll_shift_alt(v,letter);}
-    Assert(Ptr.CallI32(gpu.u("SetKeyboardState"),previous)!=0);
+    if(first==65){Gui.poll_shift_alt(v,letter);}
+    Assert(Ptr.CallI32(Windows.u("SetKeyboardState"),previous)!=0);
     Ptr.Free(previous);Ptr.Free(keys);
     if(expected){Assert(first==65 && clean);}else{Assert(first==113);}
     AssertEq(v.key,113);
-    gui.poll(v);
+    Gui.poll(v);
 }
 fn main(){
-    const v=gui.window("Wang GUI / System key QA",400,240);
+    const v=Gui.window("Wang GUI / System key QA",400,240);
     const w=v.host.hwnd;
-    Ptr.CallI32(gpu.u("ShowWindow"),w,0);
-    gui.poll(v);
-    const name=gpu.wide("STATIC");
-    const child=Ptr.CallPtr(gpu.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(gpu.k("GetModuleHandleW"),0),0);
+    Ptr.CallI32(Windows.u("ShowWindow"),w,0);
+    Gui.poll(v);
+    const name=Windows.wide("STATIC");
+    const child=Ptr.CallPtr(Windows.u("CreateWindowExW"),0,name,0,1073741824,0,0,1,1,w,0,Ptr.CallPtr(Windows.k("GetModuleHandleW"),0),0);
     Ptr.Free(name);Assert(!Ptr.IsNull(child));
     const mods:int64=0x800080;
     chord(v,w,65,mods,false,true);
@@ -45,6 +45,6 @@ fn main(){
     chord(v,w,65,0x808080,false,false);
     chord(v,child,65,mods,false,false);
     chord(v,w,65,mods,false,true);
-    gui.shutdown(v);
+    Gui.shutdown(v);
     Io.Println("PASS addressed Shift+Alt, modifiers, default poll, repeat suppression and queue order");
 }

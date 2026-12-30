@@ -1,40 +1,40 @@
-import "../src/VirtualGrid.wang" as grid;
-import "../src/gui.wang" as gui;
-import "./headless.wang" as fixture;
-import "../src/viewport.wang" as vp;
+import "../src/VirtualGrid.wang" as VirtualGrid;
+import "../src/gui.wang" as Gui;
+import "./headless.wang" as Headless;
+import "../src/viewport.wang" as Viewport;
 @Version("1")
 @Test
 fn ResponsiveExactGeometryGapsAndTail(){
-    const g=grid.layout(13,40,20,10,5,5,3,155,55,0,0,32);
+    const g=VirtualGrid.layout(13,40,20,10,5,5,3,155,55,0,0,32);
     Assert(g.Ok);AssertEq(g.Columns,3);AssertEq(g.Rows,5);AssertEq(g.TotalHeight,126);AssertEq(g.First,0);AssertEq(g.End,9);
-    const c=grid.cell(g,0);Assert(c.Ok&&c.Visible);AssertEq(c.X,5);AssertEq(c.Y,3);AssertEq(c.ClipWidth,40);AssertEq(c.ClipHeight,20);
-    AssertEq(grid.hit_index(g,5,3),0);AssertEq(grid.hit_index(g,45,3),-1);AssertEq(grid.hit_index(g,5,23),-1);AssertEq(grid.hit_index(g,55,28),4);AssertEq(grid.hit_index(g,4,10),-1);
-    const tail=grid.layout(13,40,20,10,5,5,3,155,55,99999,0,32);AssertEq(tail.Offset,71);AssertEq(tail.First,6);AssertEq(tail.End,13);
-    AssertEq(grid.hit_index(tail,5,32),12);AssertEq(grid.hit_index(tail,55,32),-1);Assert(!grid.cell(tail,13).Ok);
-    const oversize=grid.layout(1,40,20,0,0,2,0,20,20,0,0,2);AssertEq(oversize.Columns,1);AssertEq(grid.cell(oversize,0).ClipWidth,16);AssertEq(grid.hit_index(oversize,17,1),0);AssertEq(grid.hit_index(oversize,18,1),-1);
+    const c=VirtualGrid.cell(g,0);Assert(c.Ok&&c.Visible);AssertEq(c.X,5);AssertEq(c.Y,3);AssertEq(c.ClipWidth,40);AssertEq(c.ClipHeight,20);
+    AssertEq(VirtualGrid.hit_index(g,5,3),0);AssertEq(VirtualGrid.hit_index(g,45,3),-1);AssertEq(VirtualGrid.hit_index(g,5,23),-1);AssertEq(VirtualGrid.hit_index(g,55,28),4);AssertEq(VirtualGrid.hit_index(g,4,10),-1);
+    const tail=VirtualGrid.layout(13,40,20,10,5,5,3,155,55,99999,0,32);AssertEq(tail.Offset,71);AssertEq(tail.First,6);AssertEq(tail.End,13);
+    AssertEq(VirtualGrid.hit_index(tail,5,32),12);AssertEq(VirtualGrid.hit_index(tail,55,32),-1);Assert(!VirtualGrid.cell(tail,13).Ok);
+    const oversize=VirtualGrid.layout(1,40,20,0,0,2,0,20,20,0,0,2);AssertEq(oversize.Columns,1);AssertEq(VirtualGrid.cell(oversize,0).ClipWidth,16);AssertEq(VirtualGrid.hit_index(oversize,17,1),0);AssertEq(VirtualGrid.hit_index(oversize,18,1),-1);
 }
 @Test
 fn OverscanBudgetPrioritizesRealVisibleCells(){
-    const g=grid.layout(1000,10,10,0,0,0,0,100,20,200,100,25);
-    AssertEq(g.First,200);AssertEq(g.End,220);AssertEq(g.Start,198);AssertEq(g.Stop,223);Assert(g.Truncated&&!g.VisibleTruncated);Assert(grid.cell(g,199).Ok&&!grid.cell(g,199).Visible);
-    const cap=grid.layout(1000,10,10,0,0,0,0,100,20,200,100,11);AssertEq(cap.Start,200);AssertEq(cap.Stop,211);Assert(cap.Truncated&&cap.VisibleTruncated);AssertEq(grid.hit_index(cap,1,11),210);AssertEq(grid.hit_index(cap,11,11),-1);Assert(!grid.cell(cap,211).Ok);
-    const gap=grid.layout(100,10,10,0,10,0,0,100,2,10,4,32);AssertEq(gap.First,10);AssertEq(gap.End,10);AssertEq(gap.Start,0);AssertEq(gap.Stop,10);AssertEq(grid.hit_index(gap,1,1),-1);Assert(grid.cell(gap,0).Ok&&!grid.cell(gap,0).Visible);
-    const huge=grid.layout(1073741824,1,1,0,0,0,0,16384,16384,0,0,4096);Assert(huge.Ok&&huge.VisibleTruncated);AssertEq(huge.Stop-huge.Start,4096);AssertEq(huge.End,268435456);AssertEq(grid.hit_index(huge,4096,0),-1);
+    const g=VirtualGrid.layout(1000,10,10,0,0,0,0,100,20,200,100,25);
+    AssertEq(g.First,200);AssertEq(g.End,220);AssertEq(g.Start,198);AssertEq(g.Stop,223);Assert(g.Truncated&&!g.VisibleTruncated);Assert(VirtualGrid.cell(g,199).Ok&&!VirtualGrid.cell(g,199).Visible);
+    const cap=VirtualGrid.layout(1000,10,10,0,0,0,0,100,20,200,100,11);AssertEq(cap.Start,200);AssertEq(cap.Stop,211);Assert(cap.Truncated&&cap.VisibleTruncated);AssertEq(VirtualGrid.hit_index(cap,1,11),210);AssertEq(VirtualGrid.hit_index(cap,11,11),-1);Assert(!VirtualGrid.cell(cap,211).Ok);
+    const gap=VirtualGrid.layout(100,10,10,0,10,0,0,100,2,10,4,32);AssertEq(gap.First,10);AssertEq(gap.End,10);AssertEq(gap.Start,0);AssertEq(gap.Stop,10);AssertEq(VirtualGrid.hit_index(gap,1,1),-1);Assert(VirtualGrid.cell(gap,0).Ok&&!VirtualGrid.cell(gap,0).Visible);
+    const huge=VirtualGrid.layout(1073741824,1,1,0,0,0,0,16384,16384,0,0,4096);Assert(huge.Ok&&huge.VisibleTruncated);AssertEq(huge.Stop-huge.Start,4096);AssertEq(huge.End,268435456);AssertEq(VirtualGrid.hit_index(huge,4096,0),-1);
 }
 @Test
 fn RevealAnchorAndLogicalBillionWithoutData(){
-    const g=grid.layout(13,40,20,10,5,5,3,155,55,0,0,32);AssertEq(grid.reveal_offset(g,4,"nearest"),0);AssertEq(grid.reveal_offset(g,7,"start"),53);AssertEq(grid.reveal_offset(g,7,"end"),18);AssertEq(grid.reveal_offset(g,7,"center"),36);AssertEq(grid.reveal_offset(g,12,"end"),68);AssertEq(grid.reveal_offset(g,13,"start"),-1);AssertEq(grid.reveal_offset(g,1,"invalid"),-1);
-    const resized=grid.layout(13,40,20,10,5,5,3,105,55,0,0,32);AssertEq(resized.Columns,2);AssertEq(grid.anchor_offset(resized,7,5),83);AssertEq(grid.anchor_offset(resized,7,-5),73);AssertEq(grid.anchor_offset(resized,7,-6),-1);
-    const billion=grid.layout(1000000000,48,32,8,6,4,4,300,170,9223372036854775807,76,32);Assert(billion.Ok);AssertEq(billion.Count,1000000000);AssertEq(billion.Columns,5);AssertEq(billion.Rows,200000000);AssertEq(billion.TotalHeight,7600000002);AssertEq(billion.Offset,7599999832);Assert(billion.Stop-billion.Start<=32);AssertEq(billion.End,1000000000);
-    const tallest=grid.layout(1073741824,16384,16384,16384,16384,0,16384,16384,1,9223372036854775807,16384,4096);Assert(tallest.Ok);Assert(tallest.TotalHeight>30000000000000);AssertEq(tallest.End,tallest.Count);
-    Assert(!grid.layout(1073741825,1,1,0,0,0,0,1,1,0,0,1).Ok);Assert(!grid.layout(1,1,1,0,0,9223372036854775807,0,1,1,0,0,1).Ok);Assert(!grid.layout(1,1,1,0,0,0,0,1,1,0,0,4097).Ok);
-    const empty=grid.layout(0,40,20,0,0,0,0,100,80,100,16,20);Assert(empty.Ok);AssertEq(empty.TotalHeight,0);AssertEq(empty.Start,empty.Stop);AssertEq(grid.hit_index(empty,0,0),-1);
+    const g=VirtualGrid.layout(13,40,20,10,5,5,3,155,55,0,0,32);AssertEq(VirtualGrid.reveal_offset(g,4,"nearest"),0);AssertEq(VirtualGrid.reveal_offset(g,7,"start"),53);AssertEq(VirtualGrid.reveal_offset(g,7,"end"),18);AssertEq(VirtualGrid.reveal_offset(g,7,"center"),36);AssertEq(VirtualGrid.reveal_offset(g,12,"end"),68);AssertEq(VirtualGrid.reveal_offset(g,13,"start"),-1);AssertEq(VirtualGrid.reveal_offset(g,1,"invalid"),-1);
+    const resized=VirtualGrid.layout(13,40,20,10,5,5,3,105,55,0,0,32);AssertEq(resized.Columns,2);AssertEq(VirtualGrid.anchor_offset(resized,7,5),83);AssertEq(VirtualGrid.anchor_offset(resized,7,-5),73);AssertEq(VirtualGrid.anchor_offset(resized,7,-6),-1);
+    const billion=VirtualGrid.layout(1000000000,48,32,8,6,4,4,300,170,9223372036854775807,76,32);Assert(billion.Ok);AssertEq(billion.Count,1000000000);AssertEq(billion.Columns,5);AssertEq(billion.Rows,200000000);AssertEq(billion.TotalHeight,7600000002);AssertEq(billion.Offset,7599999832);Assert(billion.Stop-billion.Start<=32);AssertEq(billion.End,1000000000);
+    const tallest=VirtualGrid.layout(1073741824,16384,16384,16384,16384,0,16384,16384,1,9223372036854775807,16384,4096);Assert(tallest.Ok);Assert(tallest.TotalHeight>30000000000000);AssertEq(tallest.End,tallest.Count);
+    Assert(!VirtualGrid.layout(1073741825,1,1,0,0,0,0,1,1,0,0,1).Ok);Assert(!VirtualGrid.layout(1,1,1,0,0,9223372036854775807,0,1,1,0,0,1).Ok);Assert(!VirtualGrid.layout(1,1,1,0,0,0,0,1,1,0,0,4097).Ok);
+    const empty=VirtualGrid.layout(0,40,20,0,0,0,0,100,80,100,16,20);Assert(empty.Ok);AssertEq(empty.TotalHeight,0);AssertEq(empty.Start,empty.Stop);AssertEq(VirtualGrid.hit_index(empty,0,0),-1);
 }
 @Test
 fn StableIdsRegisteredOnlyInActualClippedAdmittedCells(){
-    const v=fixture.view();v.width=100;v.height=80;vp.reset(v.views,100,80);vp.crop(v.views,10,10,50,25);gui.origin(v,10,10);
-    const g=gui.grid_layout(100,20,20,5,5,1,1,70,40,0,20,3);AssertEq(g.Start,0);AssertEq(g.Stop,3);
-    Assert(gui.grid_register(v,g,0,"asset:stable-guid-A",0,0));Assert(gui.grid_register(v,g,1,"asset:stable-guid-B",0,0));Assert(!gui.grid_register(v,g,2,"asset:outside",0,0));Assert(!gui.grid_register(v,g,3,"asset:truncated",0,0));Assert(!gui.grid_register(v,g,0,"",0,0));Assert(!gui.grid_register(v,g,0,"bad\nID",0,0));
+    const v=Headless.view();v.width=100;v.height=80;Viewport.reset(v.views,100,80);Viewport.crop(v.views,10,10,50,25);Gui.origin(v,10,10);
+    const g=Gui.grid_layout(100,20,20,5,5,1,1,70,40,0,20,3);AssertEq(g.Start,0);AssertEq(g.Stop,3);
+    Assert(Gui.grid_register(v,g,0,"asset:stable-guid-A",0,0));Assert(Gui.grid_register(v,g,1,"asset:stable-guid-B",0,0));Assert(!Gui.grid_register(v,g,2,"asset:outside",0,0));Assert(!Gui.grid_register(v,g,3,"asset:truncated",0,0));Assert(!Gui.grid_register(v,g,0,"",0,0));Assert(!Gui.grid_register(v,g,0,"bad\nID",0,0));
     AssertEq(v.hits.Len(),2);AssertEq(v.hits.Get(0).id,"asset:stable-guid-A");AssertEq(v.hits.Get(0).x,11);AssertEq(v.hits.Get(0).y,11);AssertEq(v.hits.Get(1).id,"asset:stable-guid-B");
 }
 @Test
@@ -43,10 +43,10 @@ fn SmallReferenceSweepMatchesClippedAdmittedCells(){
     // padding, gap, offset and budget. No large data or renderer.
     for k in 0..24{
         const width=19+k%5*7;const height=5+k%4*5;const cellWidth=3+k%6*4;const cellHeight=2+k%5*3;const gapX=k%4;const gapY=k%3;const padX=k%3;const padY=k%5;
-        const g=grid.layout(3+k,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,k*7,k%8,1+k%9);Assert(g.Ok);
+        const g=VirtualGrid.layout(3+k,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,k*7,k%8,1+k%9);Assert(g.Ok);
         for y in 0..height{for x in 0..width{
-            var expected:int64=-1;for i in g.Start..g.Stop{const c=grid.cell(g,i);if(c.Visible&&x>=c.ClipX&&y>=c.ClipY&&x<c.ClipX+c.ClipWidth&&y<c.ClipY+c.ClipHeight){AssertEq(expected,-1);expected=i as int64;}}
-            AssertEq(grid.hit_index(g,x,y),expected);
+            var expected:int64=-1;for i in g.Start..g.Stop{const c=VirtualGrid.cell(g,i);if(c.Visible&&x>=c.ClipX&&y>=c.ClipY&&x<c.ClipX+c.ClipWidth&&y<c.ClipY+c.ClipHeight){AssertEq(expected,-1);expected=i as int64;}}
+            AssertEq(VirtualGrid.hit_index(g,x,y),expected);
         }}
     }
 }

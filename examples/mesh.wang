@@ -1,8 +1,8 @@
 // Draw near and far in reverse painter order. Center must stay green.
-import "../src/gui.wang" as gui;
+import "../src/gui.wang" as Gui;
 @Version("1")
 fn main(){
-    const v=gui.window("Wang GUI / mesh pass",420,320);
+    const v=Gui.window("Wang GUI / mesh pass",420,320);
     const args=Os.Args();
     const pos=Ptr.Alloc(36);
     Ptr.StoreI32(Ptr.Add(pos,12),0x43000000);
@@ -14,25 +14,25 @@ fn main(){
     Ptr.StoreF64(Ptr.Add(m,80),1.0);Ptr.StoreF64(Ptr.Add(m,120),1.0);
     Ptr.StoreF64(Ptr.Add(m,96),90.0);Ptr.StoreF64(Ptr.Add(m,104),75.0);
     while(!v.close){
-        gui.poll(v);
+        Gui.poll(v);
         if(v.close || v.key==27){break;}
         if(v.dirty && v.width>0 && v.height>0){
-            gui.begin(v);
-            gui.box(v,0,0,v.width,v.height,0x16161f);
-            gui.begin_mesh(v);
+            Gui.begin(v);
+            Gui.box(v,0,0,v.width,v.height,0x16161f);
+            Gui.begin_mesh(v);
             Ptr.StoreF64(Ptr.Add(m,112),20.0);
-            gui.mesh(v,m,0x50d698,pos,12,Ptr.Null(),0,ids,5121,3);
+            Gui.mesh(v,m,0x50d698,pos,12,Ptr.Null(),0,ids,5121,3);
             Ptr.StoreF64(Ptr.Add(m,112),0.0);
-            gui.mesh(v,m,0xd66060,pos,12,Ptr.Null(),0,Ptr.Null(),0,3);
-            gui.end_mesh();
-            gui.box(v,96,81,8,8,0x9676ff);
-            gui.label(v,22,24,360,"GPU  /  indexed depth + 2D overlay",0xf2efff,0x16161f);
+            Gui.mesh(v,m,0xd66060,pos,12,Ptr.Null(),0,Ptr.Null(),0,3);
+            Gui.end_mesh();
+            Gui.box(v,96,81,8,8,0x9676ff);
+            Gui.label(v,22,24,360,"GPU  /  indexed depth + 2D overlay",0xf2efff,0x16161f);
             if(args.Len()==1){v.capture_path=args.Get(0);}
-            gui.present(v);
+            Gui.present(v);
             if(args.Len()==1){break;}
         }
         Time.SleepMs(12);
     }
     Ptr.Free(m);Ptr.Free(ids);Ptr.Free(pos);
-    gui.shutdown(v);
+    Gui.shutdown(v);
 }

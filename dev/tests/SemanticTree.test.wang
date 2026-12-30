@@ -1,21 +1,21 @@
-import "../src/Dev.wang" as dev;
+import "../src/Dev.wang" as Dev;
 @Version("1")
 @Test
 fn SemanticTreeRejectsCyclesAndUnmatchedLinks(){
-    const session=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();const meta:List<dev.Semantic> = List.New();
-    controls.Push(new dev.Control{Id:"parent",X:0,Y:0,Width:20,Height:20});controls.Push(new dev.Control{Id:"parent",X:20,Y:0,Width:20,Height:20});controls.Push(new dev.Control{Id:"child",X:0,Y:20,Width:20,Height:20});
-    const links:List<dev.SemanticLink> = List.New();const link=new dev.SemanticLink{ChildId:"child",ChildOrdinal:0,ParentId:"parent",ParentOrdinal:1};links.Push(link);
+    const session=Dev.Open("local","","127.0.0.1:0");const controls:List<Dev.Control> = List.New();const meta:List<Dev.Semantic> = List.New();
+    controls.Push(new Dev.Control{Id:"parent",X:0,Y:0,Width:20,Height:20});controls.Push(new Dev.Control{Id:"parent",X:20,Y:0,Width:20,Height:20});controls.Push(new Dev.Control{Id:"child",X:0,Y:20,Width:20,Height:20});
+    const links:List<Dev.SemanticLink> = List.New();const link=new Dev.SemanticLink{ChildId:"child",ChildOrdinal:0,ParentId:"parent",ParentOrdinal:1};links.Push(link);
     Assert(session.PublishTreeContext(40,40,controls,meta,links,""));const revision=session.Frame();const stamp=session.Fingerprint();
     link.ParentOrdinal=2;Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));link.ParentOrdinal=1;
     link.ParentId="child";link.ParentOrdinal=0;Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));link.ParentId="parent";link.ParentOrdinal=1;
-    links.Push(new dev.SemanticLink{ChildId:"child",ChildOrdinal:0,ParentId:"parent",ParentOrdinal:0});Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));links.Pop();
-    links.Push(new dev.SemanticLink{ChildId:"parent",ChildOrdinal:1,ParentId:"child",ParentOrdinal:0});Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));links.Pop();
+    links.Push(new Dev.SemanticLink{ChildId:"child",ChildOrdinal:0,ParentId:"parent",ParentOrdinal:0});Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));links.Pop();
+    links.Push(new Dev.SemanticLink{ChildId:"parent",ChildOrdinal:1,ParentId:"child",ParentOrdinal:0});Assert(!session.PublishTreeContext(40,40,controls,meta,links,""));links.Pop();
     AssertEq(session.Frame(),revision);AssertEq(session.Fingerprint(),stamp);
     Assert(session.PublishTreeContext(40,40,controls,meta,links,""));AssertEq(session.Frame(),revision+1);session.Close();
 }
 @Test
 fn SemanticTreeLongChainUsesIteration(){
-    const session=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();const links:List<dev.SemanticLink> = List.New();const meta:List<dev.Semantic> = List.New();
-    var i:int32=0;while(i<512){controls.Push(new dev.Control{Id:"chain",X:0,Y:0,Width:1,Height:1});if(i>0){links.Push(new dev.SemanticLink{ChildId:"chain",ChildOrdinal:i-1,ParentId:"chain",ParentOrdinal:i});}i+=1;}
-    Assert(session.PublishTreeContext(1,1,controls,meta,links,""));links.Push(new dev.SemanticLink{ChildId:"chain",ChildOrdinal:511,ParentId:"chain",ParentOrdinal:0});Assert(!session.PublishTreeContext(1,1,controls,meta,links,""));session.Close();
+    const session=Dev.Open("local","","127.0.0.1:0");const controls:List<Dev.Control> = List.New();const links:List<Dev.SemanticLink> = List.New();const meta:List<Dev.Semantic> = List.New();
+    var i:int32=0;while(i<512){controls.Push(new Dev.Control{Id:"chain",X:0,Y:0,Width:1,Height:1});if(i>0){links.Push(new Dev.SemanticLink{ChildId:"chain",ChildOrdinal:i-1,ParentId:"chain",ParentOrdinal:i});}i+=1;}
+    Assert(session.PublishTreeContext(1,1,controls,meta,links,""));links.Push(new Dev.SemanticLink{ChildId:"chain",ChildOrdinal:511,ParentId:"chain",ParentOrdinal:0});Assert(!session.PublishTreeContext(1,1,controls,meta,links,""));session.Close();
 }

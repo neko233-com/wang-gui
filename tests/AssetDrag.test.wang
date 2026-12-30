@@ -1,58 +1,58 @@
-import "../src/gui.wang" as gui;
+import "../src/gui.wang" as Gui;
 @Version("1")
 const Atlas:string="f123456789abcdef0123456789abcdef";
 const Icon:string="00000000000000000000000000000001";
 const Other:string="abcd0123456789abcdef0123456789ab";
 fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
-fn Browser()->gui.AssetBrowserControl{return gui.asset_browser_control("Assets",Items(["Atlas.png","Icon.png","Other.png"]),Items([Atlas,Icon,Other]),11,20,16,4096,4096);}
-fn Router()->gui.AssetDragControl{return gui.asset_drag_control();}
+fn Browser()->Gui.AssetBrowserControl{return Gui.asset_browser_control("Assets",Items(["Atlas.png","Icon.png","Other.png"]),Items([Atlas,Icon,Other]),11,20,16,4096,4096);}
+fn Router()->Gui.AssetDragControl{return Gui.asset_drag_control();}
 @Test
 fn ExactStablePayloadAndOneShotAppProposal(){
-    const b=Browser();const d=Router();const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,1,0,true,false));Assert(gui.events_register(r,2,0,true,false));gui.events_finish(r);
-    const payload=Items([Atlas,Icon]);Assert(gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,"F1234567-89AB-CDEF-0123-456789ABCDEF",payload,10,10,6,true));AssertEq(d.Model.Phase,"armed");AssertEq(r.captured,1);
+    const b=Browser();const d=Router();const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,1,0,true,false));Assert(Gui.events_register(r,2,0,true,false));Gui.events_finish(r);
+    const payload=Items([Atlas,Icon]);Assert(Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,"F1234567-89AB-CDEF-0123-456789ABCDEF",payload,10,10,6,true));AssertEq(d.Model.Phase,"armed");AssertEq(r.captured,1);
     payload.Set(0,Other);AssertEq(d.Model.Guids.Get(0),Atlas);
-    Assert(gui.asset_drag_move(d,b,r,1,"project:demo",11,2,15,10,true));AssertEq(d.Model.Phase,"armed");Assert(!gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",true));
-    Assert(gui.asset_browser_filter(b,"atlas",11,20,21));Assert(gui.asset_drag_move(d,b,r,1,"project:demo",11,2,16,10,true));AssertEq(d.Model.Phase,"dragging");
-    Assert(!gui.asset_drag_hover(d,r,1,1,"folder:art","folder",7,"move",true));Assert(!gui.asset_drag_hover(d,r,1,2,"asset:"+Atlas,"folder",7,"move",true));Assert(!gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",false));
-    Assert(gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",true));Assert(gui.asset_drag_release(d,b,r,1,"project:demo",11,2,"folder:art","folder",7,"move",true,true));AssertEq(d.Model.Phase,"pending");AssertEq(r.captured,0);AssertEq(r.dropped,2);
-    AssertEq(gui.asset_drag_consume(d,b,99,"project:demo",11,"folder:art","folder",7,"move",true).Code,"no_pending_session");AssertEq(d.Model.Phase,"pending");
-    const p=gui.asset_drag_consume(d,b,1,"project:demo",11,"folder:art","folder",7,"move",true);Assert(p.Ok);AssertEq(p.Session,1);AssertEq(p.AnchorGuid,Atlas);AssertEq(p.Guids.Len(),2);AssertEq(p.Guids.Get(0),Atlas);AssertEq(p.Guids.Get(1),Icon);AssertEq(p.Keys.Get(0),"Assets/Atlas.png");AssertEq(p.TargetId,"folder:art");AssertEq(p.TargetRevision,7);AssertEq(p.Operation,"move");AssertEq(d.Model.Phase,"idle");
-    Assert(!gui.asset_drag_consume(d,b,1,"project:demo",11,"folder:art","folder",7,"move",true).Ok);AssertEq(gui.asset_browser_resolve(b,Atlas,11).Key,"Assets/Atlas.png");Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),10,10,6,true));
+    Assert(Gui.asset_drag_move(d,b,r,1,"project:demo",11,2,15,10,true));AssertEq(d.Model.Phase,"armed");Assert(!Gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",true));
+    Assert(Gui.asset_browser_filter(b,"atlas",11,20,21));Assert(Gui.asset_drag_move(d,b,r,1,"project:demo",11,2,16,10,true));AssertEq(d.Model.Phase,"dragging");
+    Assert(!Gui.asset_drag_hover(d,r,1,1,"folder:art","folder",7,"move",true));Assert(!Gui.asset_drag_hover(d,r,1,2,"asset:"+Atlas,"folder",7,"move",true));Assert(!Gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",false));
+    Assert(Gui.asset_drag_hover(d,r,1,2,"folder:art","folder",7,"move",true));Assert(Gui.asset_drag_release(d,b,r,1,"project:demo",11,2,"folder:art","folder",7,"move",true,true));AssertEq(d.Model.Phase,"pending");AssertEq(r.captured,0);AssertEq(r.dropped,2);
+    AssertEq(Gui.asset_drag_consume(d,b,99,"project:demo",11,"folder:art","folder",7,"move",true).Code,"no_pending_session");AssertEq(d.Model.Phase,"pending");
+    const p=Gui.asset_drag_consume(d,b,1,"project:demo",11,"folder:art","folder",7,"move",true);Assert(p.Ok);AssertEq(p.Session,1);AssertEq(p.AnchorGuid,Atlas);AssertEq(p.Guids.Len(),2);AssertEq(p.Guids.Get(0),Atlas);AssertEq(p.Guids.Get(1),Icon);AssertEq(p.Keys.Get(0),"Assets/Atlas.png");AssertEq(p.TargetId,"folder:art");AssertEq(p.TargetRevision,7);AssertEq(p.Operation,"move");AssertEq(d.Model.Phase,"idle");
+    Assert(!Gui.asset_drag_consume(d,b,1,"project:demo",11,"folder:art","folder",7,"move",true).Ok);AssertEq(Gui.asset_browser_resolve(b,Atlas,11).Key,"Assets/Atlas.png");Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),10,10,6,true));
 }
 @Test
 fn InvalidPayloadAndBoundsDoNotTakeRouterCapture(){
-    const b=Browser();const d=Router();const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,1,0,true,false));gui.events_finish(r);
-    Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas,"F1234567-89AB-CDEF-0123-456789ABCDEF"]),10,10,6,true));
-    Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Icon]),10,10,6,true));Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas,"123"]),10,10,6,true));
-    const huge:List<string> = List.New();for i in 0..129{huge.Push(Atlas);}Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,huge,10,10,6,true));
-    Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),9223372036854775807,10,6,true));Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),10,10,0,true));
+    const b=Browser();const d=Router();const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,1,0,true,false));Gui.events_finish(r);
+    Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas,"F1234567-89AB-CDEF-0123-456789ABCDEF"]),10,10,6,true));
+    Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Icon]),10,10,6,true));Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas,"123"]),10,10,6,true));
+    const huge:List<string> = List.New();for i in 0..129{huge.Push(Atlas);}Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,huge,10,10,6,true));
+    Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),9223372036854775807,10,6,true));Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),10,10,0,true));
     AssertEq(d.Model.Phase,"idle");AssertEq(d.Model.LastSession,0);AssertEq(r.captured,0);
 }
 @Test
 fn CapturedRouteFocusAndTargetRevisionCancel(){
-    const b=Browser();const d=Router();const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,1,0,true,false));Assert(gui.events_register(r,2,0,true,false));Assert(gui.events_register(r,3,0,true,true));gui.events_finish(r);
-    Assert(gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(!gui.asset_drag_move(d,b,r,1,"project:demo",11,2,10,0,false));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
-    Assert(gui.asset_drag_begin(d,b,r,2,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(gui.asset_drag_move(d,b,r,2,"project:demo",11,3,10,0,true));Assert(!gui.asset_drag_hover(d,r,2,3,"attachment:tail","attachment",1,"link",true));
-    Assert(gui.asset_drag_move(d,b,r,2,"project:demo",11,2,10,0,true));Assert(gui.asset_drag_hover(d,r,2,2,"attachment:tail","attachment",1,"link",true));Assert(!gui.asset_drag_release(d,b,r,2,"project:demo",11,2,"attachment:tail","attachment",2,"link",true,true));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
-    Assert(gui.asset_drag_begin(d,b,r,3,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(gui.asset_drag_move(d,b,r,3,"project:demo",11,2,10,0,true));Assert(gui.asset_drag_hover(d,r,3,2,"attachment:tail","attachment",1,"link",true));Assert(gui.asset_drag_release(d,b,r,3,"project:demo",11,2,"attachment:tail","attachment",1,"link",true,true));
-    AssertEq(gui.asset_drag_consume(d,b,3,"project:demo",11,"attachment:tail","attachment",2,"link",true).Code,"stale_or_denied_drop");AssertEq(d.Model.Phase,"idle");Assert(!gui.asset_drag_consume(d,b,3,"project:demo",11,"attachment:tail","attachment",1,"link",true).Ok);
-    Assert(gui.asset_drag_begin(d,b,r,4,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));gui.events_cancel(r);Assert(gui.events_press(r,2,0,0));Assert(!gui.asset_drag_move(d,b,r,4,"project:demo",11,2,10,0,true));AssertEq(r.captured,2);gui.events_cancel(r);
+    const b=Browser();const d=Router();const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,1,0,true,false));Assert(Gui.events_register(r,2,0,true,false));Assert(Gui.events_register(r,3,0,true,true));Gui.events_finish(r);
+    Assert(Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(!Gui.asset_drag_move(d,b,r,1,"project:demo",11,2,10,0,false));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
+    Assert(Gui.asset_drag_begin(d,b,r,2,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(Gui.asset_drag_move(d,b,r,2,"project:demo",11,3,10,0,true));Assert(!Gui.asset_drag_hover(d,r,2,3,"attachment:tail","attachment",1,"link",true));
+    Assert(Gui.asset_drag_move(d,b,r,2,"project:demo",11,2,10,0,true));Assert(Gui.asset_drag_hover(d,r,2,2,"attachment:tail","attachment",1,"link",true));Assert(!Gui.asset_drag_release(d,b,r,2,"project:demo",11,2,"attachment:tail","attachment",2,"link",true,true));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
+    Assert(Gui.asset_drag_begin(d,b,r,3,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(Gui.asset_drag_move(d,b,r,3,"project:demo",11,2,10,0,true));Assert(Gui.asset_drag_hover(d,r,3,2,"attachment:tail","attachment",1,"link",true));Assert(Gui.asset_drag_release(d,b,r,3,"project:demo",11,2,"attachment:tail","attachment",1,"link",true,true));
+    AssertEq(Gui.asset_drag_consume(d,b,3,"project:demo",11,"attachment:tail","attachment",2,"link",true).Code,"stale_or_denied_drop");AssertEq(d.Model.Phase,"idle");Assert(!Gui.asset_drag_consume(d,b,3,"project:demo",11,"attachment:tail","attachment",1,"link",true).Ok);
+    Assert(Gui.asset_drag_begin(d,b,r,4,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Gui.events_cancel(r);Assert(Gui.events_press(r,2,0,0));Assert(!Gui.asset_drag_move(d,b,r,4,"project:demo",11,2,10,0,true));AssertEq(r.captured,2);Gui.events_cancel(r);
 }
 @Test
 fn StaleSourceRevisionOrInconsistentSnapshotCannotCommit(){
-    const b=Browser();const d=Router();const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,1,0,true,false));Assert(gui.events_register(r,2,0,true,false));gui.events_finish(r);
-    Assert(gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(gui.asset_drag_move(d,b,r,1,"project:demo",11,2,10,0,true));Assert(gui.asset_drag_hover(d,r,1,2,"collection:hero","collection",1,"copy",true));Assert(gui.asset_drag_release(d,b,r,1,"project:demo",11,2,"collection:hero","collection",1,"copy",true,true));
-    const forged=gui.asset_browser_control("Assets",Items(["Moved.png"]),Items([Atlas]),11,20,16,4096,4096);AssertEq(gui.asset_drag_consume(d,forged,1,"project:demo",11,"collection:hero","collection",1,"copy",true).Code,"stale_or_denied_drop");
-    Assert(gui.asset_drag_begin(d,b,r,2,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(gui.asset_browser_replace(b,"Assets",Items(["Atlas.png"]),Items([Atlas]),11,20,12,21).Ok);Assert(!gui.asset_drag_move(d,b,r,2,"project:demo",12,2,10,0,true));AssertEq(r.captured,0);
-    Assert(gui.asset_drag_begin(d,b,r,3,"project:demo",12,1,Atlas,Items([Atlas]),0,0,5,true));Assert(!gui.asset_drag_cancel(d,r,2));AssertEq(r.captured,1);Assert(gui.asset_drag_cancel(d,r,3));AssertEq(r.captured,0);
+    const b=Browser();const d=Router();const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,1,0,true,false));Assert(Gui.events_register(r,2,0,true,false));Gui.events_finish(r);
+    Assert(Gui.asset_drag_begin(d,b,r,1,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(Gui.asset_drag_move(d,b,r,1,"project:demo",11,2,10,0,true));Assert(Gui.asset_drag_hover(d,r,1,2,"collection:hero","collection",1,"copy",true));Assert(Gui.asset_drag_release(d,b,r,1,"project:demo",11,2,"collection:hero","collection",1,"copy",true,true));
+    const forged=Gui.asset_browser_control("Assets",Items(["Moved.png"]),Items([Atlas]),11,20,16,4096,4096);AssertEq(Gui.asset_drag_consume(d,forged,1,"project:demo",11,"collection:hero","collection",1,"copy",true).Code,"stale_or_denied_drop");
+    Assert(Gui.asset_drag_begin(d,b,r,2,"project:demo",11,1,Atlas,Items([Atlas]),0,0,5,true));Assert(Gui.asset_browser_replace(b,"Assets",Items(["Atlas.png"]),Items([Atlas]),11,20,12,21).Ok);Assert(!Gui.asset_drag_move(d,b,r,2,"project:demo",12,2,10,0,true));AssertEq(r.captured,0);
+    Assert(Gui.asset_drag_begin(d,b,r,3,"project:demo",12,1,Atlas,Items([Atlas]),0,0,5,true));Assert(!Gui.asset_drag_cancel(d,r,2));AssertEq(r.captured,1);Assert(Gui.asset_drag_cancel(d,r,3));AssertEq(r.captured,0);
 }
 
 @Test
 fn BoundedKeyReceiptRefusesOversizedPayload(){
     const paths:List<string> = List.New();const ids:List<string> = List.New();var base="Assets";for i in 0..300{base+="/A";}
     for i in 0..128{paths.Push("File"+ToString(i)+".png");var id=ToString(i+1);while(id.Len()<32){id="0"+id;}ids.Push(id);}
-    const b=gui.asset_browser_control(base,paths,ids,1,1,128,131072,131072);Assert(b.Model.Ok);
-    const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,1,0,true,false));gui.events_finish(r);const d=gui.asset_drag_control();
-    Assert(!gui.asset_drag_begin(d,b,r,1,"project:demo",1,1,ids.Get(0),ids,0,0,5,true));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
-    Assert(gui.asset_drag_begin(d,b,r,1,"project:demo",1,1,ids.Get(0),Items([ids.Get(0)]),0,0,5,true));Assert(gui.asset_drag_cancel(d,r,1));
+    const b=Gui.asset_browser_control(base,paths,ids,1,1,128,131072,131072);Assert(b.Model.Ok);
+    const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,1,0,true,false));Gui.events_finish(r);const d=Gui.asset_drag_control();
+    Assert(!Gui.asset_drag_begin(d,b,r,1,"project:demo",1,1,ids.Get(0),ids,0,0,5,true));AssertEq(r.captured,0);AssertEq(d.Model.Phase,"idle");
+    Assert(Gui.asset_drag_begin(d,b,r,1,"project:demo",1,1,ids.Get(0),Items([ids.Get(0)]),0,0,5,true));Assert(Gui.asset_drag_cancel(d,r,1));
 }

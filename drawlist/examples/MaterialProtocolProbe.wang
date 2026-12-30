@@ -1,7 +1,7 @@
-import "../src/DrawList.wang" as paint;
+import "../src/DrawList.wang" as DrawList;
 @Version("1")
 fn main(){
-    var backdrop=paint.Create(64,32,0,128,2);for x in 0..64{var red:int64=51;if(x%8>=4){red=204;}const green=((x*2+1)*255+64)/128;const rgb=red*65536+(green as int64)*256+48;Assert(backdrop.Rectangle(x as int64,0,1,32,rgb,255));}
-    var frame=paint.CreateMaterialFrame(64,32,0,128,2);Assert(frame.AppendPaint(backdrop));Assert(frame.Glass(8,4,48,24,8,3,1024,512,0xa6bfff,38,0xffffff,140));Assert(frame.Hit("glass",8,4,48,24));const packet=frame.PacketV3();Assert(packet.Ok&&paint.InspectPacketV3(packet.Data).Ok);AssertEq(packet.Commands,65);AssertEq(packet.Hits,1);
+    var backdrop=DrawList.Create(64,32,0,128,2);for x in 0..64{var red:int64=51;if(x%8>=4){red=204;}const green=((x*2+1)*255+64)/128;const rgb=red*65536+(green as int64)*256+48;Assert(backdrop.Rectangle(x as int64,0,1,32,rgb,255));}
+    var frame=DrawList.CreateMaterialFrame(64,32,0,128,2);Assert(frame.AppendPaint(backdrop));Assert(frame.Glass(8,4,48,24,8,3,1024,512,0xa6bfff,38,0xffffff,140));Assert(frame.Hit("glass",8,4,48,24));const packet=frame.PacketV3();Assert(packet.Ok&&DrawList.InspectPacketV3(packet.Data).Ok);AssertEq(packet.Commands,65);AssertEq(packet.Hits,1);
     Io.Println("material packet "+packet.Sha256+" hits="+packet.HitSha256+" commands="+ToString(packet.Commands));
 }

@@ -2,7 +2,7 @@
 // Uses Metal.framework, QuartzCore CAMetalLayer, CoreText glyph rasterization and
 // runtime-compiled MSL shaders. Never falls back to OpenGL or a software rasterizer.
 // Custom OpenGL GLSL mesh_program shaders are not accepted on this backend.
-import os;
+import OperatingSystem;
 
 fn m_objc(name:string)->ptr{return Ptr.Resolve("/usr/lib/libobjc.A.dylib",name);}
 fn m_sys(name:string)->ptr{return Ptr.Resolve("/usr/lib/libSystem.B.dylib",name);}
@@ -230,7 +230,7 @@ pub class MetalHost {
         m_cg("CGContextDrawImage");
         m_metal("MTLCreateSystemDefaultDevice");
         m_quartz("CAFrameRateRangeMake");
-        if(os.platform()!="macos"){return false;}
+        if(OperatingSystem.platform()!="macos"){return false;}
         const device=Ptr.CallPtr(m_metal("MTLCreateSystemDefaultDevice"));
         if(Ptr.IsNull(device)){return false;}
         const psoColor=m_compile_pipeline(device,m_msl_color(),"vcol","fcol",false);
@@ -487,7 +487,7 @@ pub class MetalHost {
     pub fn close(){
         self.closed=true;
         if(!Ptr.IsNull(self.verts)){Ptr.Free(self.verts);self.verts=Ptr.Null();}
-        if(os.platform()!="macos"){return;}
+        if(OperatingSystem.platform()!="macos"){return;}
         const pool=m_pool_push();
         stop_trace(self);
         m_wait_frame(self);
@@ -753,14 +753,14 @@ pub fn null_host()->MetalHost{return m_empty_host(64,64);}
 // Create a Metal GPU host with an offscreen Shared render target only (no AppKit window).
 pub fn new_offscreen(w:int64,h:int64)->MetalHost{
     const win=m_empty_host(w,h);
-    if(os.platform()!="macos" || w<=0 || h<=0){return win;}
+    if(OperatingSystem.platform()!="macos" || w<=0 || h<=0){return win;}
     if(!win.m_gpu_init()){win.closed=true;}
     return win;
 }
 
 pub fn open(title:string,w:int64,h:int64)->MetalHost{
     var win=m_empty_host(w,h);
-    if(os.platform()!="macos" || w<=0 || h<=0){return win;}
+    if(OperatingSystem.platform()!="macos" || w<=0 || h<=0){return win;}
     m_appkit("NSApplicationMain");
     const pool=m_pool_push();
     const nsapp=Ptr.CallPtr(m_msg(),m_class("NSApplication"),m_sel("sharedApplication"));

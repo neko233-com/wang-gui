@@ -1,8 +1,8 @@
 // Actual GPU-only high-level asset grid. One billion logical entries, no asset
 // allocation; bounded admitted geometry/semantic hits and tiny BMP readback.
-import "../src/gui.wang" as gui;
-import os;
-import fs;
+import "../src/gui.wang" as Gui;
+import OperatingSystem;
+import FileSystem;
 @Version("1")
 fn Pixel(frame:bytes,x:int64,y:int64)->int64{
     const p=(54+((199-y)*320+x)*4) as int32;return (frame[p+2] as int64)*65536+(frame[p+1] as int64)*256+(frame[p] as int64);
@@ -10,27 +10,27 @@ fn Pixel(frame:bytes,x:int64,y:int64)->int64{
 fn Color(index:int64)->int64{if(index%2==0){return 0x345678;}return 0x987654;}
 fn Identity(index:int64)->string{return "asset-guid-fixture-"+ToString(index*17+233);}
 fn main(){
-    const args=os.args();AssertEq(args.Len(),1);const backend=args.Get(0);Assert(gui.offscreen_supported(320,200,backend));
-    const count:int64=1000000000;const base=gui.grid_layout(count,48,32,8,6,4,4,300,170,0,76,32);const at=gui.grid_anchor_offset(base,900000000,0);AssertEq(at,6840000004);
-    const g=gui.grid_layout(count,48,32,8,6,4,4,300,170,at,76,32);Assert(g.Ok&&!g.VisibleTruncated&&g.Truncated);AssertEq(g.Columns,5);AssertEq(g.First,900000000);AssertEq(g.End,900000025);AssertEq(g.Stop-g.Start,32);
-    const v=gui.offscreen(320,200,backend);gui.poll(v);Assert(gui.is_offscreen(v));gui.begin(v);gui.box(v,0,0,320,200,0x101112);gui.box(v,10,10,300,170,0x202224);
-    gui.clip(v,10,10,300,170);var visible:int64=0;var admitted:int64=0;
+    const args=OperatingSystem.args();AssertEq(args.Len(),1);const backend=args.Get(0);Assert(Gui.offscreen_supported(320,200,backend));
+    const count:int64=1000000000;const base=Gui.grid_layout(count,48,32,8,6,4,4,300,170,0,76,32);const at=Gui.grid_anchor_offset(base,900000000,0);AssertEq(at,6840000004);
+    const g=Gui.grid_layout(count,48,32,8,6,4,4,300,170,at,76,32);Assert(g.Ok&&!g.VisibleTruncated&&g.Truncated);AssertEq(g.Columns,5);AssertEq(g.First,900000000);AssertEq(g.End,900000025);AssertEq(g.Stop-g.Start,32);
+    const v=Gui.offscreen(320,200,backend);Gui.poll(v);Assert(Gui.is_offscreen(v));Gui.begin(v);Gui.box(v,0,0,320,200,0x101112);Gui.box(v,10,10,300,170,0x202224);
+    Gui.clip(v,10,10,300,170);var visible:int64=0;var admitted:int64=0;
     for i in g.Start..g.Stop{
-        const c=gui.grid_cell(g,i);Assert(c.Ok);admitted+=1;
+        const c=Gui.grid_cell(g,i);Assert(c.Ok);admitted+=1;
         const id=Identity(i);if(c.Visible){
-            gui.box(v,10+c.ClipX,10+c.ClipY,c.ClipWidth,c.ClipHeight,Color(i));
-            if(c.ClipHeight>=24){gui.label_sized(v,10+c.X,10+c.Y,48,18,"Asset",0xffffff,Color(i));}
-            Assert(gui.grid_register(v,g,i,id,10,10));AssertEq(gui.grid_hit_index(g,c.ClipX+c.ClipWidth/2,c.ClipY+c.ClipHeight/2),i);visible+=1;
-        }else{Assert(!gui.grid_register(v,g,i,id,10,10));}
+            Gui.box(v,10+c.ClipX,10+c.ClipY,c.ClipWidth,c.ClipHeight,Color(i));
+            if(c.ClipHeight>=24){Gui.label_sized(v,10+c.X,10+c.Y,48,18,"Asset",0xffffff,Color(i));}
+            Assert(Gui.grid_register(v,g,i,id,10,10));AssertEq(Gui.grid_hit_index(g,c.ClipX+c.ClipWidth/2,c.ClipY+c.ClipHeight/2),i);visible+=1;
+        }else{Assert(!Gui.grid_register(v,g,i,id,10,10));}
     }
-    gui.clip(v,0,0,0,0);AssertEq(visible,25);AssertEq(admitted,32);AssertEq(v.hits.Len(),25);
+    Gui.clip(v,0,0,0,0);AssertEq(visible,25);AssertEq(admitted,32);AssertEq(v.hits.Len(),25);
     for i in 0..v.hits.Len(){AssertEq(v.hits.Get(i).id,Identity(g.First+i));}
-    AssertEq(gui.grid_hit_index(g,53,8),-1);AssertEq(gui.grid_hit_index(g,8,34),-1);Assert(!gui.grid_register(v,g,g.Stop,"asset:outside",10,10));
-    gui.capture_next(v,"Grid.bmp");gui.present(v);const frame=fs.read_byte_buf("Grid.bmp");AssertEq(frame.Len(),54+320*200*4);
+    AssertEq(Gui.grid_hit_index(g,53,8),-1);AssertEq(Gui.grid_hit_index(g,8,34),-1);Assert(!Gui.grid_register(v,g,g.Stop,"asset:outside",10,10));
+    Gui.capture_next(v,"Grid.bmp");Gui.present(v);const frame=FileSystem.read_byte_buf("Grid.bmp");AssertEq(frame.Len(),54+320*200*4);
     AssertEq(Pixel(frame,15,35),Color(g.First));AssertEq(Pixel(frame,71,35),Color(g.First+1));AssertEq(Pixel(frame,63,20),0x202224);AssertEq(Pixel(frame,20,44),0x202224);AssertEq(Pixel(frame,5,5),0x101112);
     // Resize anchor preserves domain item despite changed responsive columns.
-    const resized=gui.grid_layout(count,48,32,8,6,4,4,232,170,0,0,32);AssertEq(resized.Columns,4);const anchor=gui.grid_anchor_offset(resized,g.First,0);AssertEq(anchor,8550000004);
-    const started=Time.NowUs();for i in 0..256{const moved=gui.grid_layout(count,48,32,8,6,4,4,300,170,(i as int64)*1000000,76,32);Assert(moved.Ok&&moved.Stop-moved.Start<=32);}
-    const elapsed=Time.NowUs()-started;gui.shutdown(v);
+    const resized=Gui.grid_layout(count,48,32,8,6,4,4,232,170,0,0,32);AssertEq(resized.Columns,4);const anchor=Gui.grid_anchor_offset(resized,g.First,0);AssertEq(anchor,8550000004);
+    const started=Time.NowUs();for i in 0..256{const moved=Gui.grid_layout(count,48,32,8,6,4,4,300,170,(i as int64)*1000000,76,32);Assert(moved.Ok&&moved.Stop-moved.Start<=32);}
+    const elapsed=Time.NowUs()-started;Gui.shutdown(v);
     Io.Println("virtual-grid-native-ok backend="+backend+" logical="+ToString(count)+" admitted="+ToString(admitted)+" hits="+ToString(visible)+" layout256us="+ToString(elapsed));
 }

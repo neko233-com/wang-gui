@@ -1,4 +1,4 @@
-import "../src/DrawList.wang" as paint;
-import "../../tests/CpuRaster.test.wang" as tests;
+import "../src/DrawList.wang" as DrawList;
+import "../../tests/CpuRaster.test.wang" as CpuRaster;
 @Version("1")
-fn main(){const packet=tests.Fixture();const result=paint.RenderCpuV1(packet.Data,8,8,208);Assert(result.Ok);tests.VerifyPixels(result.Data);Io.Println("CPU v1 "+Crypto.Sha256Hex(Crypto.HexEncode(result.Data))+" work="+ToString(result.WorkPixels)+" packet="+packet.Sha256);}
+fn main(){const packet=CpuRaster.Fixture();const result=DrawList.RenderCpuV1(packet.Data,8,8,208);Assert(result.Ok);CpuRaster.VerifyPixels(result.Data);Io.Println("CPU v1 "+Crypto.Sha256Hex(Crypto.HexEncode(result.Data))+" work="+ToString(result.WorkPixels)+" packet="+packet.Sha256);}

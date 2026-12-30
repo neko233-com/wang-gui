@@ -1,45 +1,45 @@
-import "../src/gui.wang" as gui;
-import "headless.wang" as fixture;
+import "../src/gui.wang" as Gui;
+import "headless.wang" as Headless;
 @Version("1")
 
 @Test
 fn passive_hover_is_per_view_and_preserves_existing_input(){
-    const popup=fixture.view();
-    const other=fixture.view();
-    gui.hover_samples(popup,true);
+    const popup=Headless.view();
+    const other=Headless.view();
+    Gui.hover_samples(popup,true);
     Assert(popup.sample_hover && !other.sample_hover);
     AssertEq(popup.key,513);AssertEq(popup.target,"save");
     Assert(!popup.dirty);AssertEq(popup.hits.Len(),0);AssertEq(popup.zones.Len(),0);
     AssertEq(popup.host.x,12);AssertEq(popup.host.y,20);
-    gui.hover_samples(popup,false);
+    Gui.hover_samples(popup,false);
     Assert(!popup.sample_hover && !other.sample_hover);
     AssertEq(popup.key,513);AssertEq(popup.target,"save");
 }
 
 @Test
 fn passive_hover_does_not_override_drag_or_resize(){
-    const v=fixture.view();
-    gui.hit(v,"resize",10,14,4,200);
-    gui.resize_zone(v,10,14,4,200,false);
-    gui.drag_samples(v,true);
-    gui.hover_samples(v,true);
+    const v=Headless.view();
+    Gui.hit(v,"resize",10,14,4,200);
+    Gui.resize_zone(v,10,14,4,200,false);
+    Gui.drag_samples(v,true);
+    Gui.hover_samples(v,true);
     Assert(v.host.drag_samples && v.sample_hover);
-    AssertEq(gui.resize_hint(v.zones,v.hits,12,20),1);
-    gui.hover_samples(v,false);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,20),1);
+    Gui.hover_samples(v,false);
     Assert(v.host.drag_samples && !v.sample_hover);
-    AssertEq(gui.resize_hint(v.zones,v.hits,12,20),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,20),1);
 }
 
 @Test
 fn origins_are_absolute_per_view_and_leave_client_input_alone(){
-    const v=fixture.view();
-    const other=fixture.view();
-    gui.origin(v,412,80);
-    gui.hit(v,"row",6,12,140,28);
-    gui.origin(v,-10,20);
-    gui.hit(v,"scrolled",3,5,60,18);
-    gui.origin(v,0,0);
-    gui.hit(v,"global",1,2,3,4);
+    const v=Headless.view();
+    const other=Headless.view();
+    Gui.origin(v,412,80);
+    Gui.hit(v,"row",6,12,140,28);
+    Gui.origin(v,-10,20);
+    Gui.hit(v,"scrolled",3,5,60,18);
+    Gui.origin(v,0,0);
+    Gui.hit(v,"global",1,2,3,4);
     const a=v.hits.Get(0);const b=v.hits.Get(1);
     Assert(a.x==418 && a.y==92 && a.w==140 && a.h==28);
     Assert(b.x== -7 && b.y==25 && b.w==60 && b.h==18);
@@ -50,17 +50,17 @@ fn origins_are_absolute_per_view_and_leave_client_input_alone(){
 
 @Test
 fn translated_separator_keeps_absolute_depth_and_bounds(){
-    const v=fixture.view();
-    gui.origin(v,200,30);
-    gui.hit(v,"split",12,3,4,100);
-    gui.resize_zone(v,12,3,4,100,false);
-    gui.origin(v,208,22);
-    gui.hit(v,"overlay",0,20,12,8);
-    gui.origin(v,0,0);
-    AssertEq(gui.resize_hint(v.zones,v.hits,12,3),0);
-    AssertEq(gui.resize_hint(v.zones,v.hits,212,33),1);
-    AssertEq(gui.resize_hint(v.zones,v.hits,213,42),0);
-    AssertEq(gui.resize_hint(v.zones,v.hits,215,50),1);
-    AssertEq(gui.resize_hint(v.zones,v.hits,216,50),0);
-    AssertEq(gui.resize_hint(v.zones,v.hits,212,133),0);
+    const v=Headless.view();
+    Gui.origin(v,200,30);
+    Gui.hit(v,"split",12,3,4,100);
+    Gui.resize_zone(v,12,3,4,100,false);
+    Gui.origin(v,208,22);
+    Gui.hit(v,"overlay",0,20,12,8);
+    Gui.origin(v,0,0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,12,3),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,212,33),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,213,42),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,215,50),1);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,216,50),0);
+    AssertEq(Gui.resize_hint(v.zones,v.hits,212,133),0);
 }

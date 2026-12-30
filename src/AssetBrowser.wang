@@ -1,6 +1,6 @@
 // Read-only lexical asset manifest page, using Wang Fs GUID ownership/index
 // contract. No directory traversal, file moves, UUID generation or sidecars.
-import fs;
+import FileSystem;
 @Version("1")
 
 pub class Asset { Ok:bool; Code:string; ManifestRevision:int64; ProjectionRevision:int64; ManifestOrdinal:int32; VisibleIndex:int32; Guid:string; Key:string; SemanticId:string; Selected:bool; }
@@ -9,14 +9,14 @@ class Projection { Visible:List<int32>; Positions:List<int32>; }
 pub class Browser {
     Ok:bool; Code:string; ErrorAt:int32; ErrorOther:int32;
     ManifestRevision:int64; ProjectionRevision:int64; MaxFiles:int32; MaxInputBytes:int32; MaxKeyBytes:int32;
-    Base:string; Query:string; SelectedGuid:string; Index:fs.VirtualAssetIndex; View:Projection;
+    Base:string; Query:string; SelectedGuid:string; Index:FileSystem.VirtualAssetIndex; View:Projection;
     fn Filter(query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{
         if(!self.Ok||manifest!=self.ManifestRevision||projection!=self.ProjectionRevision||nextProjection<=projection||!ValidQuery(query)){return false;}
         const q=query.ToLower();const view=Project(self.Index,q);self.Query=q;self.View=view;self.ProjectionRevision=nextProjection;return true;
     }
     fn Replace(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->Update{
         if(!self.Ok||manifest!=self.ManifestRevision||projection!=self.ProjectionRevision||nextManifest<=manifest||nextProjection<=projection){return Failure("stale_manifest_or_projection",-1,-1);}
-        const updated=fs.index_virtual_assets(base,members,guids,self.MaxFiles,self.MaxInputBytes,self.MaxKeyBytes);
+        const updated=FileSystem.index_virtual_assets(base,members,guids,self.MaxFiles,self.MaxInputBytes,self.MaxKeyBytes);
         if(!updated.ok){return Failure(updated.code,updated.at,updated.other);}
         const view=Project(updated,self.Query);var chosen=self.SelectedGuid;if(chosen!=""&&!updated.lookup_guid(chosen).ok){chosen="";}
         self.Index=updated;self.View=view;self.Base=base;self.SelectedGuid=chosen;self.ManifestRevision=nextManifest;self.ProjectionRevision=nextProjection;return Success();
@@ -32,7 +32,7 @@ fn Failure(code:string,at:int32,other:int32)->Update{return new Update{Ok:false,
 fn ValidQuery(q:string)->bool{
     const raw=q.AsBytes();if(raw.Len()>256){return false;}for i in 0..raw.Len(){if(raw[i]<32||raw[i]==127){return false;}}return true;
 }
-fn Project(index:fs.VirtualAssetIndex,query:string)->Projection{
+fn Project(index:FileSystem.VirtualAssetIndex,query:string)->Projection{
     const visible:List<int32> = List.New();const positions:List<int32> = List.New();
     if(index.ok){for i in 0..index.keys.Len(){
         const key=index.keys.Get(i);const guid=index.guids.Get(i);var position:int32=-1;
@@ -42,8 +42,8 @@ fn Project(index:fs.VirtualAssetIndex,query:string)->Projection{
 }
 pub fn create(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->Browser{
     // Fs factory performs the authoritative lexical/duplicate ID/path budget admission.
-    const empty:List<string> = List.New();var index=fs.index_virtual_assets(".",empty,empty,0,1,0);var code="invalid_revision";var ok=false;
-    if(manifest>=0&&projection>=0){index=fs.index_virtual_assets(base,members,guids,maxFiles,maxInputBytes,maxKeyBytes);code=index.code;ok=index.ok;}
+    const empty:List<string> = List.New();var index=FileSystem.index_virtual_assets(".",empty,empty,0,1,0);var code="invalid_revision";var ok=false;
+    if(manifest>=0&&projection>=0){index=FileSystem.index_virtual_assets(base,members,guids,maxFiles,maxInputBytes,maxKeyBytes);code=index.code;ok=index.ok;}
     return new Browser{Ok:ok,Code:code,ErrorAt:index.at,ErrorOther:index.other,ManifestRevision:manifest,ProjectionRevision:projection,MaxFiles:maxFiles,MaxInputBytes:maxInputBytes,MaxKeyBytes:maxKeyBytes,Base:base,Query:"",SelectedGuid:"",Index:index,View:Project(index,"")};
 }
 fn Missing(b:Browser,code:string)->Asset{return new Asset{Ok:false,Code:code,ManifestRevision:b.ManifestRevision,ProjectionRevision:b.ProjectionRevision,ManifestOrdinal:-1,VisibleIndex:-1,Guid:"",Key:"",SemanticId:"",Selected:false};}
@@ -87,15 +87,15 @@ fn ValidBindingId(id:string)->bool{
 pub fn plan_rename(b:Browser,raw:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->RenamePlan{
     const source=refactor_guard(b,raw,manifest,expectedKey);if(!source.Ok){return RejectedRename(source.Code);}
     if(bindings<0||attachmentIds.Len()!=attachmentGuids.Len()||attachmentIds.Len()>4096){return RejectedRename("invalid_binding_page");}
-    const member:List<string> = List.New();member.Push(newMember);const key=fs.index_virtual_files_ascii_case_consistent(b.Base,member,1,b.MaxInputBytes,b.MaxKeyBytes);
+    const member:List<string> = List.New();member.Push(newMember);const key=FileSystem.index_virtual_files_ascii_case_consistent(b.Base,member,1,b.MaxInputBytes,b.MaxKeyBytes);
     if(!key.ok){return RejectedRename(key.code);}const destination=key.keys.Get(0);if(destination==source.Key){return RejectedRename("same_path");}
     // Reject aliases/prefix conflicts even with the old source. Case-only
     // renames require a separate explicitly managed host transaction.
     const pair:List<string> = List.New();pair.Push(source.Key);pair.Push(destination);
-    const pairCheck=fs.index_virtual_files_ascii_case_consistent(".",pair,2,8388608,8388608);
+    const pairCheck=FileSystem.index_virtual_files_ascii_case_consistent(".",pair,2,8388608,8388608);
     if(!pairCheck.ok){return RejectedRename(pairCheck.code);}
     const proposed:List<string> = List.New();for i in 0..b.Index.keys.Len(){if(i==source.ManifestOrdinal){proposed.Push(destination);}else{proposed.Push(b.Index.keys.Get(i));}}
-    const checked=fs.index_virtual_files_ascii_case_consistent(".",proposed,b.MaxFiles,8388608,b.MaxKeyBytes);if(!checked.ok){return RejectedRename(checked.code);}
+    const checked=FileSystem.index_virtual_files_ascii_case_consistent(".",proposed,b.MaxFiles,8388608,b.MaxKeyBytes);if(!checked.ok){return RejectedRename(checked.code);}
     const seen:Map<string,bool> = Map.New();const affected:List<string> = List.New();
     for i in 0..attachmentIds.Len(){const id=attachmentIds.Get(i);if(!ValidBindingId(id)||seen.Has(id)){return RejectedRename("invalid_binding_id");}seen.Set(id,true);
         const binding=b.Index.lookup_guid(attachmentGuids.Get(i));if(!binding.ok){return RejectedRename("invalid_binding_guid");}if(binding.guid==source.Guid){affected.Push(id);}}

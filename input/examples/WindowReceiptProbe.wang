@@ -1,10 +1,10 @@
 // Read only four exact maintainer-owned WGIE packet names in the caller's
 // chosen scratch cwd. Lifecycle packet actual, IME/overflow callbacks unit
 // fixtures; never capture OS input or arbitrary paths here.
-import "../src/Input.wang" as input;
-import fs;
+import "../src/Input.wang" as Input;
+import FileSystem;
 @Version("1")
-fn Read(name:string)->bytes{const r=fs.read_byte_buf_limited(name,20528);Assert(r.ok);return r.data;}
-fn main(){var cursor=input.CreateCursor(77);const life=cursor.Accept(Read("Lifecycle.wgie"));Assert(life.Ok&&life.Events.Len()==3);const visible=life.Events[0];const initial=life.Events[1];const resized=life.Events[2];Assert(visible.Kind==13&&visible.A==1);Assert(initial.Kind==11&&resized.Kind==11&&resized.A>initial.A&&resized.B>initial.B);AssertEq(initial.C,40960);AssertEq(initial.D,24576);AssertEq(resized.C,45056);AssertEq(resized.D,25600);
+fn Read(name:string)->bytes{const r=FileSystem.read_byte_buf_limited(name,20528);Assert(r.ok);return r.data;}
+fn main(){var cursor=Input.CreateCursor(77);const life=cursor.Accept(Read("Lifecycle.wgie"));Assert(life.Ok&&life.Events.Len()==3);const visible=life.Events[0];const initial=life.Events[1];const resized=life.Events[2];Assert(visible.Kind==13&&visible.A==1);Assert(initial.Kind==11&&resized.Kind==11&&resized.A>initial.A&&resized.B>initial.B);AssertEq(initial.C,40960);AssertEq(initial.D,24576);AssertEq(resized.C,45056);AssertEq(resized.D,25600);
     const ime=cursor.Accept(Read("ImeFixture.wgie"));Assert(ime.Ok&&ime.Events.Len()==3);const mark=ime.Events[0];const commit=ime.Events[1];AssertEq(mark.Kind,8);AssertEq(mark.Text,"A中");AssertEq(mark.A,1);AssertEq(mark.B,3);AssertEq(commit.Kind,7);AssertEq(commit.Text,"中");AssertEq(ime.Events[2].Kind,9);
     const overflow=cursor.Accept(Read("Overflow.wgie"));Assert(overflow.Ok&&overflow.ResetRequired&&overflow.Events.Len()==0);AssertEq(overflow.LastSequence-ime.LastSequence,65);const resumeRaw=Read("ResumeSnapshot.wgie");AssertEq(cursor.Accept(resumeRaw).Code,"reset_pending");Assert(cursor.AcknowledgeReset(overflow.LastSequence));const resume=cursor.Accept(resumeRaw);Assert(resume.Ok&&resume.Events.Len()==3);AssertEq(resume.Events[0].Kind,11);AssertEq(resume.Events[0].A,resized.A);AssertEq(resume.Events[0].B,resized.B);AssertEq(resume.Events[1].Kind,13);AssertEq(resume.Events[1].A,1);AssertEq(resume.Events[2].Kind,10);AssertEq(resume.Events[2].A,0);AssertEq(cursor.LastSequence,74);Io.Println("actual lifecycle ordered "+ToString(initial.A)+"x"+ToString(initial.B)+" -> "+ToString(resized.A)+"x"+ToString(resized.B)+", synthetic IME UTF8 and overflow reset/ack PASS; nonkey snapshot sequence="+ToString(cursor.LastSequence));}

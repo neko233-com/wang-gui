@@ -1,44 +1,44 @@
 // Actual no-window native property inspector and external typed Dev actions.
 // Only synthetic app memory changes after consuming a proposal.
-import "../src/gui.wang" as gui;
-import "../dev/src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import "../dev/src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 const Property:string="property:transform/x";
 const SetAll:string="property:set-all";
 fn Ids(items:[string])->List<string>{const out:List<string> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}
 fn Values(items:[int64])->List<int64>{const out:List<int64> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}
-fn Paint(session:dev.Session,v:gui.Ui,d:gui.NumericPropertyControl,s:gui.NumericPropertySnapshot,draftValue:int64,applied:int64,capture:string)->bool{
-    const current=gui.numeric_property_summary(s);const preview=gui.numeric_property_preview(d,s);Assert(current.Ok&&preview.Ok);
-    gui.begin(v);gui.box(v,0,0,320,200,0x17191c);var previewBg:int64=0x2789c8;if(d.Model.Phase=="pending"){previewBg=0xc69225;}var uniformBg:int64=0x364455;if(applied>0&&!current.Mixed){uniformBg=0x2b9a61;}
-    Assert(gui.numeric_property_row(v,d,s,10,12,145,30,0xffffff,uniformBg,0x695583,previewBg));
-    gui.box(v,176,12,132,30,0x334455);gui.hit(v,SetAll,176,12,132,30);
+fn Paint(session:Dev.Session,v:Gui.Ui,d:Gui.NumericPropertyControl,s:Gui.NumericPropertySnapshot,draftValue:int64,applied:int64,capture:string)->bool{
+    const current=Gui.numeric_property_summary(s);const preview=Gui.numeric_property_preview(d,s);Assert(current.Ok&&preview.Ok);
+    Gui.begin(v);Gui.box(v,0,0,320,200,0x17191c);var previewBg:int64=0x2789c8;if(d.Model.Phase=="pending"){previewBg=0xc69225;}var uniformBg:int64=0x364455;if(applied>0&&!current.Mixed){uniformBg=0x2b9a61;}
+    Assert(Gui.numeric_property_row(v,d,s,10,12,145,30,0xffffff,uniformBg,0x695583,previewBg));
+    Gui.box(v,176,12,132,30,0x334455);Gui.hit(v,SetAll,176,12,132,30);
     // Actual app values are drawn independently of proposed values.
-    gui.box(v,20,72,110,12,0x26282c);gui.box(v,20,90,110,12,0x26282c);
-    gui.box(v,20,72,s.Model.Values.Get(0)/5,12,0x70be80);gui.box(v,20,90,s.Model.Values.Get(1)/5,12,0x70be80);
-    const actions=Ids(["property:scrub","property:stage","property:cancel","property:commit"]);for i in 0..actions.Len(){const x=8+(i as int64)*76;gui.box(v,x,140,70,24,0x334455);gui.hit(v,actions.Get(i),x,140,70,24);}
-    if(capture!=""){gui.capture_next(v,capture);}gui.present(v);
-    const controls:List<dev.Control> = List.New();const semantics:List<dev.Semantic> = List.New();const numerics:List<dev.SemanticNumeric> = List.New();
-    for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
-        if(hit.id==Property){activate=false;label="Mixed (2 selected)";if(!preview.Mixed){label=ToString(preview.Value);}if(d.Model.Phase=="idle"&&!current.Mixed){role="slider";numerics.Push(new dev.SemanticNumeric{Id:Property,Ordinal:0,Minimum:s.Model.Minimum,Maximum:s.Model.Maximum,Step:s.Model.Step,Value:current.Value});}}
-        if(hit.id==SetAll){role="slider";activate=false;label="Set all (absolute draft)";numerics.Push(new dev.SemanticNumeric{Id:SetAll,Ordinal:0,Minimum:s.Model.Minimum,Maximum:s.Model.Maximum,Step:s.Model.Step,Value:draftValue});}
-        semantics.Push(new dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});
+    Gui.box(v,20,72,110,12,0x26282c);Gui.box(v,20,90,110,12,0x26282c);
+    Gui.box(v,20,72,s.Model.Values.Get(0)/5,12,0x70be80);Gui.box(v,20,90,s.Model.Values.Get(1)/5,12,0x70be80);
+    const actions=Ids(["property:scrub","property:stage","property:cancel","property:commit"]);for i in 0..actions.Len(){const x=8+(i as int64)*76;Gui.box(v,x,140,70,24,0x334455);Gui.hit(v,actions.Get(i),x,140,70,24);}
+    if(capture!=""){Gui.capture_next(v,capture);}Gui.present(v);
+    const controls:List<Dev.Control> = List.New();const semantics:List<Dev.Semantic> = List.New();const numerics:List<Dev.SemanticNumeric> = List.New();
+    for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new Dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
+        if(hit.id==Property){activate=false;label="Mixed (2 selected)";if(!preview.Mixed){label=ToString(preview.Value);}if(d.Model.Phase=="idle"&&!current.Mixed){role="slider";numerics.Push(new Dev.SemanticNumeric{Id:Property,Ordinal:0,Minimum:s.Model.Minimum,Maximum:s.Model.Maximum,Step:s.Model.Step,Value:current.Value});}}
+        if(hit.id==SetAll){role="slider";activate=false;label="Set all (absolute draft)";numerics.Push(new Dev.SemanticNumeric{Id:SetAll,Ordinal:0,Minimum:s.Model.Minimum,Maximum:s.Model.Maximum,Step:s.Model.Step,Value:draftValue});}
+        semantics.Push(new Dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});
     }
     const context=Json.Object();Json.Set(context,"phase",Json.FromString(d.Model.Phase));Json.Set(context,"applied",Json.FromI64(applied));Json.Set(context,"revision",Json.FromI64(s.Model.Revision));Json.Set(context,"currentLow",Json.FromI64(current.Lowest));Json.Set(context,"currentHigh",Json.FromI64(current.Highest));Json.Set(context,"previewLow",Json.FromI64(preview.Lowest));Json.Set(context,"previewHigh",Json.FromI64(preview.Highest));Json.Set(context,"mixed",Json.FromBool(current.Mixed));
-    const links:List<dev.SemanticLink> = List.New();const caps:List<dev.SemanticCapability> = List.New();return session.PublishStableNumericContext(v.width,v.height,controls,semantics,links,caps,numerics,Json.Stringify(context));
+    const links:List<Dev.SemanticLink> = List.New();const caps:List<Dev.SemanticCapability> = List.New();return session.PublishStableNumericContext(v.width,v.height,controls,semantics,links,caps,numerics,Json.Stringify(context));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(gui.offscreen_supported(320,200,backend));const token=fs.read_text("token");const session=dev.Open(args.Get(1),token,args.Get(2));Assert(session.IsOpen()&&session.EnableVerifiedCapture());
-    var s=gui.numeric_property_snapshot("project:synthetic",Property,1,0,500,50,Ids(["bone:1","bone:2"]),Values([100,300]));const d=gui.numeric_property_control();var sequence:int64=0;var applied:int64=0;var draftValue:int64=200;const v=gui.offscreen(320,200,backend);gui.poll(v);Assert(gui.is_offscreen(v));Assert(Paint(session,v,d,s,draftValue,applied,""));Io.Println("ready "+session.Address());
+    const args=OperatingSystem.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(Gui.offscreen_supported(320,200,backend));const token=FileSystem.read_text("token");const session=Dev.Open(args.Get(1),token,args.Get(2));Assert(session.IsOpen()&&session.EnableVerifiedCapture());
+    var s=Gui.numeric_property_snapshot("project:synthetic",Property,1,0,500,50,Ids(["bone:1","bone:2"]),Values([100,300]));const d=Gui.numeric_property_control();var sequence:int64=0;var applied:int64=0;var draftValue:int64=200;const v=Gui.offscreen(320,200,backend);Gui.poll(v);Assert(Gui.is_offscreen(v));Assert(Paint(session,v,d,s,draftValue,applied,""));Io.Println("ready "+session.Address());
     const deadline=Time.NowUs()+30000000;var captures:int32=0;
     while(Time.NowUs()<deadline){const req=session.Poll();if(req.Ready){
-        if(req.Operation=="set-value"&&(req.Id==SetAll||req.Id==Property)){sequence+=1;Assert(gui.numeric_property_begin(d,s,sequence,"absolute",0,0,true));Assert(gui.numeric_property_set_value(d,s,sequence,req.NumericValue));draftValue=req.NumericValue;Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","preview-only"));}
-        else if(req.Operation=="action"&&req.Id=="property:scrub"){sequence+=1;Assert(gui.numeric_property_begin(d,s,sequence,"scrub",100,4,true));Assert(gui.numeric_property_scrub(d,s,sequence,112,true,true));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","relative-preview"));}
-        else if(req.Operation=="action"&&req.Id=="property:stage"){Assert(gui.numeric_property_stage(d,s,sequence,true,true,true));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","pending"));}
-        else if(req.Operation=="action"&&req.Id=="property:cancel"){Assert(gui.numeric_property_cancel(d,sequence));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","cancelled"));}
-        else if(req.Operation=="action"&&req.Id=="property:commit"){const result=gui.numeric_property_consume(d,s,sequence,true);if(result.Ok){AssertEq(result.Revision,s.Model.Revision);AssertEq(result.Ids.Get(0),"bone:1");AssertEq(result.Ids.Get(1),"bone:2");AssertEq(result.Before.Get(0),s.Model.Values.Get(0));AssertEq(result.Before.Get(1),s.Model.Values.Get(1));s=gui.numeric_property_snapshot(result.Context,result.PropertyId,result.Revision+1,0,500,50,result.Ids,result.After);Assert(s.Model.Ok);applied+=1;Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","app-memory-commit"));}else{Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(false,"no-pending-session","no replay"));}}
+        if(req.Operation=="set-value"&&(req.Id==SetAll||req.Id==Property)){sequence+=1;Assert(Gui.numeric_property_begin(d,s,sequence,"absolute",0,0,true));Assert(Gui.numeric_property_set_value(d,s,sequence,req.NumericValue));draftValue=req.NumericValue;Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","preview-only"));}
+        else if(req.Operation=="action"&&req.Id=="property:scrub"){sequence+=1;Assert(Gui.numeric_property_begin(d,s,sequence,"scrub",100,4,true));Assert(Gui.numeric_property_scrub(d,s,sequence,112,true,true));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","relative-preview"));}
+        else if(req.Operation=="action"&&req.Id=="property:stage"){Assert(Gui.numeric_property_stage(d,s,sequence,true,true,true));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","pending"));}
+        else if(req.Operation=="action"&&req.Id=="property:cancel"){Assert(Gui.numeric_property_cancel(d,sequence));Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","cancelled"));}
+        else if(req.Operation=="action"&&req.Id=="property:commit"){const result=Gui.numeric_property_consume(d,s,sequence,true);if(result.Ok){AssertEq(result.Revision,s.Model.Revision);AssertEq(result.Ids.Get(0),"bone:1");AssertEq(result.Ids.Get(1),"bone:2");AssertEq(result.Before.Get(0),s.Model.Values.Get(0));AssertEq(result.Before.Get(1),s.Model.Values.Get(1));s=Gui.numeric_property_snapshot(result.Context,result.PropertyId,result.Revision+1,0,500,50,result.Ids,result.After);Assert(s.Model.Ok);applied+=1;Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(true,"ok","app-memory-commit"));}else{Assert(Paint(session,v,d,s,draftValue,applied,""));Assert(session.Reply(false,"no-pending-session","no replay"));}}
         else if(req.Operation=="capture"){captures+=1;const name="Property"+ToString(captures)+".bmp";Assert(session.CaptureNameAvailable(name));Assert(Paint(session,v,d,s,draftValue,applied,name));Assert(session.CaptureCurrent());Assert(session.ReplyCapture(name,"property-frame"));}
-        else if(req.Operation=="close"){Assert(session.Reply(true,"ok","closed"));while(!session.Flush()){Time.SleepMs(1);}session.Close();gui.shutdown(v);return;}else{Assert(false);}
-    }Time.SleepMs(1);}session.Close();gui.shutdown(v);Assert(false);
+        else if(req.Operation=="close"){Assert(session.Reply(true,"ok","closed"));while(!session.Flush()){Time.SleepMs(1);}session.Close();Gui.shutdown(v);return;}else{Assert(false);}
+    }Time.SleepMs(1);}session.Close();Gui.shutdown(v);Assert(false);
 }

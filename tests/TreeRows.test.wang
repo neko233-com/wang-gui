@@ -1,99 +1,99 @@
-import "../src/gui.wang" as gui;
-import "headless.wang" as fixture;
+import "../src/gui.wang" as Gui;
+import "headless.wang" as Headless;
 @Version("1")
 
 @Test
 fn InterleavedParentsKeepSiblingOrderAndFilterAncestorPaths(){
-    const t=gui.tree_create();
-    Assert(gui.tree_add(t,"A","","Alpha","bone",false));
-    Assert(gui.tree_add(t,"B","","Beta","skin",true));
-    Assert(gui.tree_add(t,"A-child","A","Child","slot",false));
-    Assert(gui.tree_add(t,"B-child","B","Bee","slot",false));
-    Assert(gui.tree_add(t,"A-grand","A-child","Grandchild","image",false));
-    Assert(!gui.tree_add(t,"A","","duplicate","",false));
-    Assert(!gui.tree_add(t,"missing-child","missing-parent","bad","",false));
-    AssertEq(gui.tree_count(t),-1);Assert(!gui.tree_row(t,0).ok);
-    Assert(gui.tree_select(t,"A-grand"));Assert(gui.tree_prepare(t,""));
-    AssertEq(gui.tree_count(t),3);AssertEq(gui.tree_row(t,0).id,"A");AssertEq(gui.tree_row(t,1).id,"B");
-    AssertEq(gui.tree_row(t,2).id,"B-child");AssertEq(t.projectionVisits,3);AssertEq(t.filterScanned,0);
-    AssertEq(gui.tree_position(t,"A-grand"),-1);AssertEq(t.selected,"A-grand");
-    Assert(gui.tree_prepare(t,"gRaNd"));AssertEq(gui.tree_count(t),3);AssertEq(t.filterScanned,5);
-    const r0=gui.tree_row(t,0);const r1=gui.tree_row(t,1);const r2=gui.tree_row(t,2);
+    const t=Gui.tree_create();
+    Assert(Gui.tree_add(t,"A","","Alpha","bone",false));
+    Assert(Gui.tree_add(t,"B","","Beta","skin",true));
+    Assert(Gui.tree_add(t,"A-child","A","Child","slot",false));
+    Assert(Gui.tree_add(t,"B-child","B","Bee","slot",false));
+    Assert(Gui.tree_add(t,"A-grand","A-child","Grandchild","image",false));
+    Assert(!Gui.tree_add(t,"A","","duplicate","",false));
+    Assert(!Gui.tree_add(t,"missing-child","missing-parent","bad","",false));
+    AssertEq(Gui.tree_count(t),-1);Assert(!Gui.tree_row(t,0).ok);
+    Assert(Gui.tree_select(t,"A-grand"));Assert(Gui.tree_prepare(t,""));
+    AssertEq(Gui.tree_count(t),3);AssertEq(Gui.tree_row(t,0).id,"A");AssertEq(Gui.tree_row(t,1).id,"B");
+    AssertEq(Gui.tree_row(t,2).id,"B-child");AssertEq(t.projectionVisits,3);AssertEq(t.filterScanned,0);
+    AssertEq(Gui.tree_position(t,"A-grand"),-1);AssertEq(t.selected,"A-grand");
+    Assert(Gui.tree_prepare(t,"gRaNd"));AssertEq(Gui.tree_count(t),3);AssertEq(t.filterScanned,5);
+    const r0=Gui.tree_row(t,0);const r1=Gui.tree_row(t,1);const r2=Gui.tree_row(t,2);
     Assert(r0.id=="A" && r0.expanded && r0.forcedOpen && !r0.storedExpanded && !r0.matched);
     Assert(r1.id=="A-child" && r1.parent=="A" && r1.depth==1 && r1.forcedOpen && !r1.storedExpanded);
     Assert(r2.id=="A-grand" && r2.parent=="A-child" && r2.depth==2 && r2.selected && r2.matched);
-    const revision=t.revision;Assert(gui.tree_prepare(t,"gRaNd"));AssertEq(t.revision,revision);
-    Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),3);AssertEq(t.selected,"A-grand");
-    Assert(!gui.tree_row(t,0).expanded);Assert(gui.tree_reveal(t,"A-grand"));
-    Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),5);AssertEq(gui.tree_position(t,"A-grand"),2);
-    Assert(gui.tree_row(t,2).selected);Assert(gui.tree_row(t,0).storedExpanded);
+    const revision=t.revision;Assert(Gui.tree_prepare(t,"gRaNd"));AssertEq(t.revision,revision);
+    Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),3);AssertEq(t.selected,"A-grand");
+    Assert(!Gui.tree_row(t,0).expanded);Assert(Gui.tree_reveal(t,"A-grand"));
+    Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),5);AssertEq(Gui.tree_position(t,"A-grand"),2);
+    Assert(Gui.tree_row(t,2).selected);Assert(Gui.tree_row(t,0).storedExpanded);
 }
 
 @Test
 fn ResetRetainsStableSelectionAndExpansionButDropsRemovedIds(){
-    const t=gui.tree_create();Assert(gui.tree_add(t,"root","","Before","bone",true));
-    Assert(gui.tree_add(t,"old","root","Selected","slot",false));Assert(gui.tree_select(t,"old"));
-    Assert(gui.tree_prepare(t,""));gui.tree_reset(t,true);
-    Assert(gui.tree_add(t,"second","","Second","image",false));
-    Assert(gui.tree_add(t,"root","","After rename","bone",false));
-    Assert(gui.tree_add(t,"new","root","New","slot",false));
-    Assert(gui.tree_add(t,"old","root","Renamed","slot",true));
-    Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),4);AssertEq(t.selected,"old");
-    Assert(gui.tree_row(t,1).storedExpanded && gui.tree_row(t,1).label=="After rename");
-    Assert(gui.tree_row(t,3).selected && !gui.tree_row(t,3).storedExpanded && gui.tree_row(t,3).label=="Renamed");
-    gui.tree_reset(t,true);Assert(gui.tree_add(t,"root","","Still root","bone",false));
-    Assert(gui.tree_prepare(t,""));AssertEq(t.selected,"");Assert(gui.tree_row(t,0).storedExpanded);
-    gui.tree_reset(t,false);Assert(gui.tree_add(t,"root","","Fresh","bone",false));
-    Assert(gui.tree_prepare(t,""));Assert(!gui.tree_row(t,0).storedExpanded);
+    const t=Gui.tree_create();Assert(Gui.tree_add(t,"root","","Before","bone",true));
+    Assert(Gui.tree_add(t,"old","root","Selected","slot",false));Assert(Gui.tree_select(t,"old"));
+    Assert(Gui.tree_prepare(t,""));Gui.tree_reset(t,true);
+    Assert(Gui.tree_add(t,"second","","Second","image",false));
+    Assert(Gui.tree_add(t,"root","","After rename","bone",false));
+    Assert(Gui.tree_add(t,"new","root","New","slot",false));
+    Assert(Gui.tree_add(t,"old","root","Renamed","slot",true));
+    Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),4);AssertEq(t.selected,"old");
+    Assert(Gui.tree_row(t,1).storedExpanded && Gui.tree_row(t,1).label=="After rename");
+    Assert(Gui.tree_row(t,3).selected && !Gui.tree_row(t,3).storedExpanded && Gui.tree_row(t,3).label=="Renamed");
+    Gui.tree_reset(t,true);Assert(Gui.tree_add(t,"root","","Still root","bone",false));
+    Assert(Gui.tree_prepare(t,""));AssertEq(t.selected,"");Assert(Gui.tree_row(t,0).storedExpanded);
+    Gui.tree_reset(t,false);Assert(Gui.tree_add(t,"root","","Fresh","bone",false));
+    Assert(Gui.tree_prepare(t,""));Assert(!Gui.tree_row(t,0).storedExpanded);
 }
 
 @Test
 fn NavigationOperatesOnVisibleRowsAndRevealsSelectedOffset(){
-    const t=gui.tree_create();Assert(gui.tree_add(t,"root","","Root","bone",true));
-    Assert(gui.tree_add(t,"a","root","A","slot",false));Assert(gui.tree_add(t,"b","root","B","slot",false));
-    Assert(gui.tree_add(t,"next","","Next","skin",false));Assert(gui.tree_prepare(t,""));
-    Assert(gui.tree_move_selection(t,1));AssertEq(t.selected,"root");
-    Assert(gui.tree_move_selection(t,1));AssertEq(t.selected,"a");
-    Assert(gui.tree_move_selection(t,9223372036854775807));AssertEq(t.selected,"next");
-    Assert(gui.tree_move_selection(t,-9223372036854775807));AssertEq(t.selected,"root");
-    Assert(gui.tree_select(t,"b"));AssertEq(gui.tree_reveal_offset(t,"b",0,22,22),44);
-    Assert(gui.tree_expand(t,"root",false));Assert(!gui.tree_move_selection(t,1));
-    Assert(gui.tree_prepare(t,""));AssertEq(t.selected,"b");AssertEq(gui.tree_position(t,"b"),-1);
-    Assert(gui.tree_move_selection(t,1));AssertEq(t.selected,"next");
-    AssertEq(gui.tree_reveal_offset(t,"b",0,22,22),-1);
+    const t=Gui.tree_create();Assert(Gui.tree_add(t,"root","","Root","bone",true));
+    Assert(Gui.tree_add(t,"a","root","A","slot",false));Assert(Gui.tree_add(t,"b","root","B","slot",false));
+    Assert(Gui.tree_add(t,"next","","Next","skin",false));Assert(Gui.tree_prepare(t,""));
+    Assert(Gui.tree_move_selection(t,1));AssertEq(t.selected,"root");
+    Assert(Gui.tree_move_selection(t,1));AssertEq(t.selected,"a");
+    Assert(Gui.tree_move_selection(t,9223372036854775807));AssertEq(t.selected,"next");
+    Assert(Gui.tree_move_selection(t,-9223372036854775807));AssertEq(t.selected,"root");
+    Assert(Gui.tree_select(t,"b"));AssertEq(Gui.tree_reveal_offset(t,"b",0,22,22),44);
+    Assert(Gui.tree_expand(t,"root",false));Assert(!Gui.tree_move_selection(t,1));
+    Assert(Gui.tree_prepare(t,""));AssertEq(t.selected,"b");AssertEq(Gui.tree_position(t,"b"),-1);
+    Assert(Gui.tree_move_selection(t,1));AssertEq(t.selected,"next");
+    AssertEq(Gui.tree_reveal_offset(t,"b",0,22,22),-1);
 }
 
 @Test
 fn ThousandRowsRenderOnlyViewportAndCollapsedProjectionSkipsDescendants(){
-    const t=gui.tree_create();Assert(gui.tree_add(t,"root","","Root","bone",true));
+    const t=Gui.tree_create();Assert(Gui.tree_add(t,"root","","Root","bone",true));
     var i:int32=0;
-    while(i<1000){Assert(gui.tree_add(t,"id"+ToString(i),"root","Node "+ToString(i),"slot",false));i+=1;}
-    Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),1001);AssertEq(t.projectionVisits,1001);
-    const page=gui.tree_window(t,22011,66,22,4);
+    while(i<1000){Assert(Gui.tree_add(t,"id"+ToString(i),"root","Node "+ToString(i),"slot",false));i+=1;}
+    Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),1001);AssertEq(t.projectionVisits,1001);
+    const page=Gui.tree_window(t,22011,66,22,4);
     Assert(page.ok && !page.truncated);AssertEq(page.offset,21956);AssertEq(page.first,998);AssertEq(page.end,1001);
-    const mid=gui.tree_window(t,2211,66,22,3);
+    const mid=Gui.tree_window(t,2211,66,22,3);
     Assert(mid.ok && mid.truncated);AssertEq(mid.first,100);AssertEq(mid.end,103);
-    AssertEq(gui.tree_row(t,101).id,"id100");
-    const narrow=gui.tree_window(t,11,66,22,4);
+    AssertEq(Gui.tree_row(t,101).id,"id100");
+    const narrow=Gui.tree_window(t,11,66,22,4);
     Assert(narrow.ok && !narrow.truncated);AssertEq(narrow.first,0);AssertEq(narrow.end,4);
-    Assert(gui.tree_expand(t,"root",false));Assert(gui.tree_prepare(t,""));
-    AssertEq(gui.tree_count(t),1);AssertEq(t.projectionVisits,1);AssertEq(t.filterScanned,0);
-    Assert(gui.tree_prepare(t,"Node 999"));AssertEq(gui.tree_count(t),2);AssertEq(t.filterScanned,1001);
-    AssertEq(gui.tree_row(t,1).id,"id999");
-    var query="";i=0;while(i<257){query+="x";i+=1;}Assert(!gui.tree_prepare(t,query));
-    const v=fixture.view();Assert(!gui.tree_draw(v,t,0,0,0,47,66,22,16,"tree/",0xffffff,0,1,2).ok);
+    Assert(Gui.tree_expand(t,"root",false));Assert(Gui.tree_prepare(t,""));
+    AssertEq(Gui.tree_count(t),1);AssertEq(t.projectionVisits,1);AssertEq(t.filterScanned,0);
+    Assert(Gui.tree_prepare(t,"Node 999"));AssertEq(Gui.tree_count(t),2);AssertEq(t.filterScanned,1001);
+    AssertEq(Gui.tree_row(t,1).id,"id999");
+    var query="";i=0;while(i<257){query+="x";i+=1;}Assert(!Gui.tree_prepare(t,query));
+    const v=Headless.view();Assert(!Gui.tree_draw(v,t,0,0,0,47,66,22,16,"tree/",0xffffff,0,1,2).ok);
     AssertEq(v.hits.Len(),0);
 }
 
 @Test
 fn DepthAndViewportBudgetsAreExplicit(){
-    const t=gui.tree_create();Assert(gui.tree_add(t,"r","","root","",false));
+    const t=Gui.tree_create();Assert(Gui.tree_add(t,"r","","root","",false));
     var parent="r";var i:int32=1;
-    while(i<=512){const id="d"+ToString(i);Assert(gui.tree_add(t,id,parent,id,"",false));parent=id;i+=1;}
-    Assert(!gui.tree_add(t,"too-deep",parent,"bad","",false));Assert(gui.tree_prepare(t,""));
-    AssertEq(gui.tree_count(t),1);Assert(!gui.tree_window(t,0,1000001,22,12).ok);
-    Assert(!gui.tree_window(t,0,60,0,12).ok);Assert(!gui.tree_window(t,0,60,22,4097).ok);
-    Assert(!gui.tree_row(t,-1).ok && !gui.tree_row(t,1).ok);
-    Assert(gui.tree_reveal(t,parent));Assert(gui.tree_prepare(t,""));AssertEq(gui.tree_count(t),513);
-    AssertEq(gui.tree_row(t,256).depth,256);AssertEq(gui.tree_row(t,512).depth,512);
+    while(i<=512){const id="d"+ToString(i);Assert(Gui.tree_add(t,id,parent,id,"",false));parent=id;i+=1;}
+    Assert(!Gui.tree_add(t,"too-deep",parent,"bad","",false));Assert(Gui.tree_prepare(t,""));
+    AssertEq(Gui.tree_count(t),1);Assert(!Gui.tree_window(t,0,1000001,22,12).ok);
+    Assert(!Gui.tree_window(t,0,60,0,12).ok);Assert(!Gui.tree_window(t,0,60,22,4097).ok);
+    Assert(!Gui.tree_row(t,-1).ok && !Gui.tree_row(t,1).ok);
+    Assert(Gui.tree_reveal(t,parent));Assert(Gui.tree_prepare(t,""));AssertEq(Gui.tree_count(t),513);
+    AssertEq(Gui.tree_row(t,256).depth,256);AssertEq(Gui.tree_row(t,512).depth,512);
 }

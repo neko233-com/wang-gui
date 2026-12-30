@@ -1,53 +1,53 @@
-import "../src/gui.wang" as gui;
+import "../src/gui.wang" as Gui;
 @Version("1")
 fn Strings(items:[string])->List<string>{const out:List<string> = List.New();for i in 0..items.Len(){out.Push(items[i]);}return out;}
-fn Specs()->List<gui.CommandSpec>{const out:List<gui.CommandSpec> = List.New();
-    out.Push(gui.command_spec("global:save","Save Project","File","global","Control+S",true));
-    out.Push(gui.command_spec("editor:save","Save Selection","Edit","editor","S+Primary",false));
-    out.Push(gui.command_spec("editor:open","Open Scene","File","editor","Primary+O",true));
-    out.Push(gui.command_spec("global:open","Open","File","global","",true));
-    out.Push(gui.command_spec("editor:import","Import Open Resource","Assets","editor","Ctrl+Shift+I",true));
-    out.Push(gui.command_spec("modal:close","Close Dialog","Dialog","modal","Escape",true));return out;
+fn Specs()->List<Gui.CommandSpec>{const out:List<Gui.CommandSpec> = List.New();
+    out.Push(Gui.command_spec("global:save","Save Project","File","global","Control+S",true));
+    out.Push(Gui.command_spec("editor:save","Save Selection","Edit","editor","S+Primary",false));
+    out.Push(Gui.command_spec("editor:open","Open Scene","File","editor","Primary+O",true));
+    out.Push(Gui.command_spec("global:open","Open","File","global","",true));
+    out.Push(Gui.command_spec("editor:import","Import Open Resource","Assets","editor","Ctrl+Shift+I",true));
+    out.Push(Gui.command_spec("modal:close","Close Dialog","Dialog","modal","Escape",true));return out;
 }
-fn Catalog(scopes:ReadOnlyList<string>,rev:int64,ctxRev:int64)->gui.CommandCatalogSnapshot{return gui.command_catalog_snapshot("project:demo",rev,ctxRev,"windows",scopes,Specs());}
+fn Catalog(scopes:ReadOnlyList<string>,rev:int64,ctxRev:int64)->Gui.CommandCatalogSnapshot{return Gui.command_catalog_snapshot("project:demo",rev,ctxRev,"windows",scopes,Specs());}
 @Test
 fn CanonicalSingleChordAndPlatformPrimary(){
-    AssertEq(gui.command_normalize_chord(" shift + Primary + s ","macos").Text,"Shift+Meta+S");AssertEq(gui.command_normalize_chord("S+Primary+Shift","windows").Text,"Ctrl+Shift+S");
-    AssertEq(gui.command_normalize_chord("option+CONTROL+shift+F24","linux").Text,"Ctrl+Alt+Shift+F24");AssertEq(gui.command_normalize_chord("Cmd+Esc","macos").Text,"Meta+Escape");AssertEq(gui.command_normalize_chord("Ctrl+Plus","windows").Text,"Ctrl+Plus");AssertEq(gui.command_normalize_chord("PgDn","windows").Text,"PageDown");
-    AssertEq(gui.command_normalize_chord("Ctrl+Primary+S","windows").Code,"duplicate_modifier");AssertEq(gui.command_normalize_chord("Cmd+Meta+S","macos").Code,"duplicate_modifier");
-    Assert(!gui.command_normalize_chord("Ctrl++","windows").Ok);Assert(!gui.command_normalize_chord("Ctrl+K+S","windows").Ok);Assert(!gui.command_normalize_chord("Ctrl+Shift","windows").Ok);Assert(!gui.command_normalize_chord("Ctrl+F25","windows").Ok);Assert(!gui.command_normalize_chord("⌘+S","macos").Ok);Assert(!gui.command_normalize_chord("Primary+S","unknown").Ok);
+    AssertEq(Gui.command_normalize_chord(" shift + Primary + s ","macos").Text,"Shift+Meta+S");AssertEq(Gui.command_normalize_chord("S+Primary+Shift","windows").Text,"Ctrl+Shift+S");
+    AssertEq(Gui.command_normalize_chord("option+CONTROL+shift+F24","linux").Text,"Ctrl+Alt+Shift+F24");AssertEq(Gui.command_normalize_chord("Cmd+Esc","macos").Text,"Meta+Escape");AssertEq(Gui.command_normalize_chord("Ctrl+Plus","windows").Text,"Ctrl+Plus");AssertEq(Gui.command_normalize_chord("PgDn","windows").Text,"PageDown");
+    AssertEq(Gui.command_normalize_chord("Ctrl+Primary+S","windows").Code,"duplicate_modifier");AssertEq(Gui.command_normalize_chord("Cmd+Meta+S","macos").Code,"duplicate_modifier");
+    Assert(!Gui.command_normalize_chord("Ctrl++","windows").Ok);Assert(!Gui.command_normalize_chord("Ctrl+K+S","windows").Ok);Assert(!Gui.command_normalize_chord("Ctrl+Shift","windows").Ok);Assert(!Gui.command_normalize_chord("Ctrl+F25","windows").Ok);Assert(!Gui.command_normalize_chord("⌘+S","macos").Ok);Assert(!Gui.command_normalize_chord("Primary+S","unknown").Ok);
 }
 @Test
 fn ScopedConflictsAndDisabledLocalDoesNotFallback(){
     const c=Catalog(Strings(["editor","global"]),4,5);Assert(c.Model.Ok);
-    const disabled=gui.command_shortcut(c,"project:demo",4,5,"ctrl+s");Assert(!disabled.Ok);AssertEq(disabled.Code,"disabled");AssertEq(disabled.Item.Id,"editor:save");AssertEq(disabled.Item.Chord,"Ctrl+S");
-    const global=Catalog(Strings(["global","editor"]),4,6);AssertEq(gui.command_shortcut(global,"project:demo",4,6,"Primary+S").Item.Id,"global:save");
-    const modal=Catalog(Strings(["modal"]),4,7);AssertEq(gui.command_shortcut(modal,"project:demo",4,7,"Ctrl+S").Code,"not_found");AssertEq(gui.command_lookup(modal,"project:demo",4,7,"global:save").Code,"inactive_scope");AssertEq(gui.command_shortcut(modal,"project:demo",4,7,"Esc").Item.Id,"modal:close");
-    AssertEq(gui.command_shortcut(c,"project:demo",4,6,"Ctrl+S").Code,"stale_context_or_catalog");
-    const duplicate=Specs();duplicate.Push(gui.command_spec("other","Other","Edit","editor","Control+S",true));const conflict=gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["editor","global"]),duplicate);Assert(!conflict.Model.Ok);AssertEq(conflict.Model.Code,"shortcut_conflict");AssertEq(conflict.Model.At,6);AssertEq(conflict.Model.Other,1);
-    const ids=Specs();ids.Push(gui.command_spec("global:save","Other","Edit","global","",true));AssertEq(gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["global"]),ids).Model.Code,"duplicate_command");
+    const disabled=Gui.command_shortcut(c,"project:demo",4,5,"ctrl+s");Assert(!disabled.Ok);AssertEq(disabled.Code,"disabled");AssertEq(disabled.Item.Id,"editor:save");AssertEq(disabled.Item.Chord,"Ctrl+S");
+    const global=Catalog(Strings(["global","editor"]),4,6);AssertEq(Gui.command_shortcut(global,"project:demo",4,6,"Primary+S").Item.Id,"global:save");
+    const modal=Catalog(Strings(["modal"]),4,7);AssertEq(Gui.command_shortcut(modal,"project:demo",4,7,"Ctrl+S").Code,"not_found");AssertEq(Gui.command_lookup(modal,"project:demo",4,7,"global:save").Code,"inactive_scope");AssertEq(Gui.command_shortcut(modal,"project:demo",4,7,"Esc").Item.Id,"modal:close");
+    AssertEq(Gui.command_shortcut(c,"project:demo",4,6,"Ctrl+S").Code,"stale_context_or_catalog");
+    const duplicate=Specs();duplicate.Push(Gui.command_spec("other","Other","Edit","editor","Control+S",true));const conflict=Gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["editor","global"]),duplicate);Assert(!conflict.Model.Ok);AssertEq(conflict.Model.Code,"shortcut_conflict");AssertEq(conflict.Model.At,6);AssertEq(conflict.Model.Other,1);
+    const ids=Specs();ids.Push(Gui.command_spec("global:save","Other","Edit","global","",true));AssertEq(Gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["global"]),ids).Model.Code,"duplicate_command");
     AssertEq(Catalog(Strings(["global","global"]),4,5).Model.Code,"invalid_scope");
 }
 @Test
 fn SearchRanksAndPagesStableIdsWithoutInactiveOrDisabled(){
-    const c=Catalog(Strings(["editor","global"]),4,5);const first=gui.command_search(c,"project:demo",4,5,"open",0,2,true);Assert(first.Ok);AssertEq(first.Total,3);AssertEq(first.NextOffset,2);AssertEq(first.Rows.Get(0).Id,"global:open");AssertEq(first.Rows.Get(0).SemanticId,"command:global:open");AssertEq(first.Rows.Get(1).Id,"editor:open");
-    const tail=gui.command_search(c,"project:demo",4,5,"OPEN",2,2,true);AssertEq(tail.Rows.Get(0).Id,"editor:import");AssertEq(tail.NextOffset,-1);AssertEq(gui.command_search(c,"project:demo",4,5,"open assets",0,64,true).Rows.Get(0).Id,"editor:import");
-    AssertEq(gui.command_search(c,"project:demo",4,5,"save edit",0,64,false).Total,0);const disabled=gui.command_search(c,"project:demo",4,5,"save edit",0,64,true);AssertEq(disabled.Total,1);Assert(!disabled.Rows.Get(0).Enabled);
-    AssertEq(gui.command_search(c,"project:demo",4,5,"",0,64,true).Total,5);Assert(!gui.command_search(c,"project:demo",4,6,"open",0,64,true).Ok);Assert(!gui.command_search(c,"project:demo",4,5,"a b c d e f g h i",0,64,true).Ok);Assert(!gui.command_search(c,"project:demo",4,5,"open",-1,64,true).Ok);Assert(!gui.command_search(c,"project:demo",4,5,"open",0,65,true).Ok);AssertEq(gui.command_search(c,"project:demo",4,5,"open",9223372036854775807,64,true).Rows.Len(),0);
+    const c=Catalog(Strings(["editor","global"]),4,5);const first=Gui.command_search(c,"project:demo",4,5,"open",0,2,true);Assert(first.Ok);AssertEq(first.Total,3);AssertEq(first.NextOffset,2);AssertEq(first.Rows.Get(0).Id,"global:open");AssertEq(first.Rows.Get(0).SemanticId,"command:global:open");AssertEq(first.Rows.Get(1).Id,"editor:open");
+    const tail=Gui.command_search(c,"project:demo",4,5,"OPEN",2,2,true);AssertEq(tail.Rows.Get(0).Id,"editor:import");AssertEq(tail.NextOffset,-1);AssertEq(Gui.command_search(c,"project:demo",4,5,"open assets",0,64,true).Rows.Get(0).Id,"editor:import");
+    AssertEq(Gui.command_search(c,"project:demo",4,5,"save edit",0,64,false).Total,0);const disabled=Gui.command_search(c,"project:demo",4,5,"save edit",0,64,true);AssertEq(disabled.Total,1);Assert(!disabled.Rows.Get(0).Enabled);
+    AssertEq(Gui.command_search(c,"project:demo",4,5,"",0,64,true).Total,5);Assert(!Gui.command_search(c,"project:demo",4,6,"open",0,64,true).Ok);Assert(!Gui.command_search(c,"project:demo",4,5,"a b c d e f g h i",0,64,true).Ok);Assert(!Gui.command_search(c,"project:demo",4,5,"open",-1,64,true).Ok);Assert(!Gui.command_search(c,"project:demo",4,5,"open",0,65,true).Ok);AssertEq(Gui.command_search(c,"project:demo",4,5,"open",9223372036854775807,64,true).Rows.Len(),0);
 }
 @Test
 fn ExactOneShotReceiptAndStaleOrDeniedPolicy(){
-    const c=Catalog(Strings(["editor","global"]),4,5);const d=gui.command_control();Assert(!gui.command_prepare_shortcut(d,c,1,"project:demo",4,5,"Ctrl+S",true));Assert(!gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:save",true));Assert(!gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",false));Assert(gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",true));AssertEq(d.Model.Phase,"pending");Assert(!gui.command_consume(d,c,2,"project:demo",4,5,true).Ok);AssertEq(d.Model.Phase,"pending");
-    const receipt=gui.command_consume(d,c,1,"project:demo",4,5,true);Assert(receipt.Ok);AssertEq(receipt.CommandId,"editor:open");AssertEq(receipt.Scope,"editor");AssertEq(receipt.Trigger,"palette");AssertEq(receipt.ContextRevision,5);Assert(!gui.command_consume(d,c,1,"project:demo",4,5,true).Ok);Assert(!gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",true));
-    Assert(gui.command_prepare_shortcut(d,c,2,"project:demo",4,5,"Primary+O",true));const altered=Catalog(Strings(["global","editor"]),4,5);AssertEq(gui.command_consume(d,altered,2,"project:demo",4,5,true).Code,"stale_or_denied_command");Assert(!gui.command_consume(d,c,2,"project:demo",4,5,true).Ok);
-    Assert(gui.command_prepare_shortcut(d,c,3,"project:demo",4,5,"Control+O",true));const r=gui.command_consume(d,c,3,"project:demo",4,5,true);Assert(r.Ok);AssertEq(r.Trigger,"shortcut");AssertEq(r.Chord,"Ctrl+O");AssertEq(r.CommandId,"editor:open");
-    Assert(gui.command_prepare_palette(d,c,4,"project:demo",4,5,"editor:open",true));const changed=Specs();changed.Get(2).Label="Renamed Open";const forged=gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["editor","global"]),changed);AssertEq(gui.command_consume(d,forged,4,"project:demo",4,5,true).Code,"stale_or_denied_command");
-    Assert(gui.command_prepare_palette(d,c,5,"project:demo",4,5,"editor:open",true));Assert(!gui.command_cancel(d,4));Assert(gui.command_cancel(d,5));Assert(!gui.command_consume(d,c,5,"project:demo",4,5,true).Ok);
+    const c=Catalog(Strings(["editor","global"]),4,5);const d=Gui.command_control();Assert(!Gui.command_prepare_shortcut(d,c,1,"project:demo",4,5,"Ctrl+S",true));Assert(!Gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:save",true));Assert(!Gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",false));Assert(Gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",true));AssertEq(d.Model.Phase,"pending");Assert(!Gui.command_consume(d,c,2,"project:demo",4,5,true).Ok);AssertEq(d.Model.Phase,"pending");
+    const receipt=Gui.command_consume(d,c,1,"project:demo",4,5,true);Assert(receipt.Ok);AssertEq(receipt.CommandId,"editor:open");AssertEq(receipt.Scope,"editor");AssertEq(receipt.Trigger,"palette");AssertEq(receipt.ContextRevision,5);Assert(!Gui.command_consume(d,c,1,"project:demo",4,5,true).Ok);Assert(!Gui.command_prepare_palette(d,c,1,"project:demo",4,5,"editor:open",true));
+    Assert(Gui.command_prepare_shortcut(d,c,2,"project:demo",4,5,"Primary+O",true));const altered=Catalog(Strings(["global","editor"]),4,5);AssertEq(Gui.command_consume(d,altered,2,"project:demo",4,5,true).Code,"stale_or_denied_command");Assert(!Gui.command_consume(d,c,2,"project:demo",4,5,true).Ok);
+    Assert(Gui.command_prepare_shortcut(d,c,3,"project:demo",4,5,"Control+O",true));const r=Gui.command_consume(d,c,3,"project:demo",4,5,true);Assert(r.Ok);AssertEq(r.Trigger,"shortcut");AssertEq(r.Chord,"Ctrl+O");AssertEq(r.CommandId,"editor:open");
+    Assert(Gui.command_prepare_palette(d,c,4,"project:demo",4,5,"editor:open",true));const changed=Specs();changed.Get(2).Label="Renamed Open";const forged=Gui.command_catalog_snapshot("project:demo",4,5,"windows",Strings(["editor","global"]),changed);AssertEq(Gui.command_consume(d,forged,4,"project:demo",4,5,true).Code,"stale_or_denied_command");
+    Assert(Gui.command_prepare_palette(d,c,5,"project:demo",4,5,"editor:open",true));Assert(!Gui.command_cancel(d,4));Assert(Gui.command_cancel(d,5));Assert(!Gui.command_consume(d,c,5,"project:demo",4,5,true).Ok);
 }
 @Test
 fn BoundedCatalogAndCopiedInput(){
-    const specs=Specs();const scopes=Strings(["editor","global"]);const c=gui.command_catalog_snapshot("project:demo",4,5,"windows",scopes,specs);Assert(c.Model.Ok);specs.Get(2).Label="Changed";scopes.Set(0,"modal");AssertEq(gui.command_lookup(c,"project:demo",4,5,"editor:open").Item.Label,"Open Scene");
-    const tooMany:List<gui.CommandSpec> = List.New();const one=gui.command_spec("a","A","C","global","",true);for i in 0..4097{tooMany.Push(one);}Assert(!gui.command_catalog_snapshot("p",1,1,"linux",Strings(["global"]),tooMany).Model.Ok);
-    var label="";for i in 0..256{label+="L";}var category="";for i in 0..128{category+="C";}var scope="";for i in 0..64{scope+="S";}const budget:List<gui.CommandSpec> = List.New();for i in 0..2400{budget.Push(gui.command_spec("id"+ToString(i),label,category,scope,"",true));}
-    const rejected=gui.command_catalog_snapshot("p",1,1,"linux",Strings([scope]),budget);Assert(!rejected.Model.Ok);AssertEq(rejected.Model.Code,"text_budget");
+    const specs=Specs();const scopes=Strings(["editor","global"]);const c=Gui.command_catalog_snapshot("project:demo",4,5,"windows",scopes,specs);Assert(c.Model.Ok);specs.Get(2).Label="Changed";scopes.Set(0,"modal");AssertEq(Gui.command_lookup(c,"project:demo",4,5,"editor:open").Item.Label,"Open Scene");
+    const tooMany:List<Gui.CommandSpec> = List.New();const one=Gui.command_spec("a","A","C","global","",true);for i in 0..4097{tooMany.Push(one);}Assert(!Gui.command_catalog_snapshot("p",1,1,"linux",Strings(["global"]),tooMany).Model.Ok);
+    var label="";for i in 0..256{label+="L";}var category="";for i in 0..128{category+="C";}var scope="";for i in 0..64{scope+="S";}const budget:List<Gui.CommandSpec> = List.New();for i in 0..2400{budget.Push(Gui.command_spec("id"+ToString(i),label,category,scope,"",true));}
+    const rejected=Gui.command_catalog_snapshot("p",1,1,"linux",Strings([scope]),budget);Assert(!rejected.Model.Ok);AssertEq(rejected.Model.Code,"text_budget");
 }

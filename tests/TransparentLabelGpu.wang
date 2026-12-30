@@ -1,38 +1,38 @@
 // Original synthetic glyph mask proof. Unpainted reference stays identical
 // except glyph coverage; same raster reused across foreground colors.
-import "../src/gui.wang" as gui;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 fn Pixel(frame:bytes,w:int64,h:int64,x:int64,y:int64)->int64{
     const at=(54+((h-1-y)*w+x)*4) as int32;
     return (frame[at+2] as int64)*65536+(frame[at+1] as int64)*256+(frame[at] as int64);
 }
-fn Pattern(v:gui.Ui,x:int64){
-    gui.box(v,x,10,80,45,0x244669);gui.box(v,x+80,10,80,45,0x8f3955);gui.box(v,x+160,10,140,45,0x17607c);
-    gui.box(v,x,70,80,45,0xcbdfed);gui.box(v,x+80,70,80,45,0xe5ae98);gui.box(v,x+160,70,140,45,0xa9d3b3);
-    gui.box(v,x,140,150,70,0x1e517a);gui.box(v,x+150,140,150,70,0x94405a);
+fn Pattern(v:Gui.Ui,x:int64){
+    Gui.box(v,x,10,80,45,0x244669);Gui.box(v,x+80,10,80,45,0x8f3955);Gui.box(v,x+160,10,140,45,0x17607c);
+    Gui.box(v,x,70,80,45,0xcbdfed);Gui.box(v,x+80,70,80,45,0xe5ae98);Gui.box(v,x+160,70,140,45,0xa9d3b3);
+    Gui.box(v,x,140,150,70,0x1e517a);Gui.box(v,x+150,140,150,70,0x94405a);
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);const backend=args.Get(0);const file=args.Get(1);
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);const backend=args.Get(0);const file=args.Get(1);
     Assert(backend=="metal" || backend=="default");var requested=backend;if(backend=="default"){requested="";}
-    const v=gui.window_backend("Wang GUI glyph mask probe",640,240,false,requested);gui.poll(v);Assert(v.width>=640 && v.height>=240);
-    if(backend=="metal"){AssertEq(gui.backend(v),"metal");}
-    gui.begin(v);gui.box(v,0,0,v.width,v.height,0);Pattern(v,10);Pattern(v,330);
-    Assert(!gui.label_mask_sized(v,20,20,160,11,"Mask label",0xffffff));
-    Assert(!gui.label_mask_sized(v,20,20,160,22,"Mask label",-1));AssertEq(v.labels.Len(),0);
+    const v=Gui.window_backend("Wang GUI glyph mask probe",640,240,false,requested);Gui.poll(v);Assert(v.width>=640 && v.height>=240);
+    if(backend=="metal"){AssertEq(Gui.backend(v),"metal");}
+    Gui.begin(v);Gui.box(v,0,0,v.width,v.height,0);Pattern(v,10);Pattern(v,330);
+    Assert(!Gui.label_mask_sized(v,20,20,160,11,"Mask label",0xffffff));
+    Assert(!Gui.label_mask_sized(v,20,20,160,22,"Mask label",-1));AssertEq(v.labels.Len(),0);
     // Same source raster, independent foreground color.
-    Assert(gui.label_mask_sized(v,20,20,160,22,"Mask label",0xffffff));
-    Assert(gui.label_mask_sized(v,20,80,160,22,"Mask label",0));AssertEq(v.labels.Len(),1);
-    Assert(gui.alpha_box(v,10,120,32,12,0xffffff,128));
-    Assert(!gui.alpha_box(v,0,0,20,20,0xffffff,256));
-    AssertEq(gui.glass_snapshot_count(v),0);
-    Assert(gui.glass_material(v,20,145,220,56,0x202020,0.3,6,18,5));
-    Assert(gui.glass_material(v,340,145,220,56,0x202020,0.3,6,18,5));
-    Assert(gui.label_mask_sized(v,40,160,160,22,"Mask label",0xffffff));AssertEq(v.labels.Len(),1);
-    v.capture_path=file;gui.present(v);AssertEq(gui.glass_snapshot_count(v),1);
-    const w=v.width;const h=v.height;const tag=gui.backend(v);gui.shutdown(v);
-    const frame=fs.read_byte_buf(file);AssertEq(frame.Len() as int64,54+w*h*4);
+    Assert(Gui.label_mask_sized(v,20,20,160,22,"Mask label",0xffffff));
+    Assert(Gui.label_mask_sized(v,20,80,160,22,"Mask label",0));AssertEq(v.labels.Len(),1);
+    Assert(Gui.alpha_box(v,10,120,32,12,0xffffff,128));
+    Assert(!Gui.alpha_box(v,0,0,20,20,0xffffff,256));
+    AssertEq(Gui.glass_snapshot_count(v),0);
+    Assert(Gui.glass_material(v,20,145,220,56,0x202020,0.3,6,18,5));
+    Assert(Gui.glass_material(v,340,145,220,56,0x202020,0.3,6,18,5));
+    Assert(Gui.label_mask_sized(v,40,160,160,22,"Mask label",0xffffff));AssertEq(v.labels.Len(),1);
+    v.capture_path=file;Gui.present(v);AssertEq(Gui.glass_snapshot_count(v),1);
+    const w=v.width;const h=v.height;const tag=Gui.backend(v);Gui.shutdown(v);
+    const frame=FileSystem.read_byte_buf(file);AssertEq(frame.Len() as int64,54+w*h*4);
     var changedLight:int64=0;var changedDark:int64=0;var changedGlass:int64=0;
     var y:int64=0;
     while(y<22){var x:int64=0;while(x<160){

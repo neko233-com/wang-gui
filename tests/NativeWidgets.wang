@@ -1,7 +1,7 @@
 // Run on the requested backend's native host after the headless checks.
-import "../src/gui.wang" as gui;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 
 fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
@@ -10,32 +10,32 @@ fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
 }
 
 fn main(){
-    const args=os.args();
+    const args=OperatingSystem.args();
     Assert(args.Len()==2);
     const backend=args.Get(0);
     const file=args.Get(1);
     Assert(backend=="metal" || backend=="d3d12");
-    const v=gui.window_backend("BlackEngine GUI GPU probe",1920,1080,false,backend);
-    gui.poll(v);
-    AssertEq(gui.backend(v),backend);
+    const v=Gui.window_backend("BlackEngine GUI GPU probe",1920,1080,false,backend);
+    Gui.poll(v);
+    AssertEq(Gui.backend(v),backend);
     Assert(Ptr.IsNull(v.host.rc));
-    Assert(v.width>=420 && v.height>=100 && gui.typeface(v,"BlackEngine Sans"));
+    Assert(v.width>=420 && v.height>=100 && Gui.typeface(v,"BlackEngine Sans"));
 
-    gui.begin(v);
-    gui.box(v,0,0,v.width,v.height,0x202030);
-    gui.clip(v,20,20,40,40);
-    gui.box(v,0,0,80,80,0x246afe);
-    gui.clip(v,0,0,0,0);
-    gui.label(v,96,20,300,"场景 · Scene",0xffffff,0x202030);
-    gui.hit(v,"scene",96,20,300,24);
+    Gui.begin(v);
+    Gui.box(v,0,0,v.width,v.height,0x202030);
+    Gui.clip(v,20,20,40,40);
+    Gui.box(v,0,0,80,80,0x246afe);
+    Gui.clip(v,0,0,0,0);
+    Gui.label(v,96,20,300,"场景 · Scene",0xffffff,0x202030);
+    Gui.hit(v,"scene",96,20,300,24);
     AssertEq(v.hits.Len(),1);
     v.capture_path=file;
-    gui.present(v);
+    Gui.present(v);
     const width=v.width;
     const height=v.height;
-    gui.shutdown(v);
+    Gui.shutdown(v);
 
-    const pixels=fs.read_byte_buf(file);
+    const pixels=FileSystem.read_byte_buf(file);
     AssertEq(pixels.Len() as int64,54+width*height*4);
     AssertEq(Pixel(pixels,width,height,30,30),0x246afe);
     AssertEq(Pixel(pixels,width,height,10,10),0x202030);

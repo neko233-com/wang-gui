@@ -1,5 +1,5 @@
-import os;
-import "../src/dx12_host.wang" as dx;
+import OperatingSystem;
+import "../src/dx12_host.wang" as Dx12Host;
 @Version("1")
 
 fn Matrix(out:ptr,translateZ:float64){
@@ -14,28 +14,28 @@ fn Matrix(out:ptr,translateZ:float64){
 
 @Test("dx12 scenes reject unavailable hosts and invalid inputs")
 fn Dx12InvalidScene(){
-    const host=dx.new_offscreen(0,0);
-    const scene=dx.new_scene(host,64,64);
-    Assert(!dx.scene_valid(scene));
-    Assert(!dx.begin_scene(scene,0));
-    Assert(!dx.resize(host,32,32));
-    AssertEq(dx.scene_rgb(scene,0,0),-1);
-    const image=dx.label_with_font(host,"Label",64,0xffffff,0,Ptr.Null());
+    const host=Dx12Host.new_offscreen(0,0);
+    const scene=Dx12Host.new_scene(host,64,64);
+    Assert(!Dx12Host.scene_valid(scene));
+    Assert(!Dx12Host.begin_scene(scene,0));
+    Assert(!Dx12Host.resize(host,32,32));
+    AssertEq(Dx12Host.scene_rgb(scene,0,0),-1);
+    const image=Dx12Host.label_with_font(host,"Label",64,0xffffff,0,Ptr.Null());
     Assert(Ptr.IsNull(image.tex));
-    dx.dispose_image(image);
-    dx.close_scene(scene);
-    dx.close(host);
+    Dx12Host.dispose_image(image);
+    Dx12Host.close_scene(scene);
+    Dx12Host.close(host);
 }
 
 @Test("dx12 scene depth selection, clipping, readback and composition")
 fn Dx12DepthAndSelection(){
-    if(os.platform()!="windows"){return;}
-    const host=dx.new_offscreen(96,64);
-    Assert(dx.valid(host));
-    Assert(dx.resize(host,104,72));
-    Assert(!dx.resize(host,0,72));
-    const scene=dx.new_scene(host,64,64);
-    Assert(dx.scene_valid(scene));
+    if(OperatingSystem.platform()!="windows"){return;}
+    const host=Dx12Host.new_offscreen(96,64);
+    Assert(Dx12Host.valid(host));
+    Assert(Dx12Host.resize(host,104,72));
+    Assert(!Dx12Host.resize(host,0,72));
+    const scene=Dx12Host.new_scene(host,64,64);
+    Assert(Dx12Host.scene_valid(scene));
     const points=Ptr.Alloc(48);
     Ptr.StoreI32(points,-1090519040); // -0.5
     Ptr.StoreI32(Ptr.Add(points,4),-1090519040);
@@ -51,57 +51,57 @@ fn Dx12DepthAndSelection(){
     const matrix=Ptr.Alloc(128);
     const pixels=Ptr.Alloc(16);
 
-    Assert(dx.begin_overlay_scene(scene));
-    Assert(!dx.begin_overlay_scene(scene));
-    Assert(dx.scene_viewport(scene,8,0,48,64));
-    Assert(dx.scene_scissor(scene,24,24,16,16));
+    Assert(Dx12Host.begin_overlay_scene(scene));
+    Assert(!Dx12Host.begin_overlay_scene(scene));
+    Assert(Dx12Host.scene_viewport(scene,8,0,48,64));
+    Assert(Dx12Host.scene_scissor(scene,24,24,16,16));
     Matrix(matrix,-0.25);
-    Assert(!dx.scene_draw_stream(scene,matrix,0xff2000,points,3,16,indices,3,1));
-    Assert(dx.scene_draw_stream(scene,matrix,0xff2000,points,3,16,indices,3,2));
+    Assert(!Dx12Host.scene_draw_stream(scene,matrix,0xff2000,points,3,16,indices,3,1));
+    Assert(Dx12Host.scene_draw_stream(scene,matrix,0xff2000,points,3,16,indices,3,2));
     Matrix(matrix,0.25);
-    Assert(dx.scene_draw_stream(scene,matrix,0x0020ff,points,3,16,Ptr.Null(),3,0));
-    Assert(dx.end_scene(scene));
-    AssertEq(dx.scene_rgb(scene,32,32),0xff2000);
-    Assert(dx.scene_read(scene,20,32,1,1,pixels));
+    Assert(Dx12Host.scene_draw_stream(scene,matrix,0x0020ff,points,3,16,Ptr.Null(),3,0));
+    Assert(Dx12Host.end_scene(scene));
+    AssertEq(Dx12Host.scene_rgb(scene,32,32),0xff2000);
+    Assert(Dx12Host.scene_read(scene,20,32,1,1,pixels));
     AssertEq(Ptr.LoadI32(pixels),0);
-    Assert(!dx.scene_read(scene,63,63,2,2,pixels));
+    Assert(!Dx12Host.scene_read(scene,63,63,2,2,pixels));
 
-    Assert(dx.begin_scene(scene,0x102030));
+    Assert(Dx12Host.begin_scene(scene,0x102030));
     Matrix(matrix,0.25);
-    Assert(dx.scene_draw_stream(scene,matrix,0x0020ff,points,3,16,Ptr.Null(),3,0));
-    Assert(dx.end_scene(scene));
-    AssertEq(dx.scene_rgb(scene,32,32),0x0020ff); // depth cleared for the new pass
-    AssertEq(dx.scene_rgb(scene,2,2),0x102030);
+    Assert(Dx12Host.scene_draw_stream(scene,matrix,0x0020ff,points,3,16,Ptr.Null(),3,0));
+    Assert(Dx12Host.end_scene(scene));
+    AssertEq(Dx12Host.scene_rgb(scene,32,32),0x0020ff); // depth cleared for the new pass
+    AssertEq(Dx12Host.scene_rgb(scene,2,2),0x102030);
 
-    dx.begin(host,0x101010);
-    Assert(dx.draw_scene(host,scene,16,0,64,64));
-    dx.close_scene(scene);
-    dx.quad(host,0,0,4,4,0x00ff00);
-    dx.end(host);
-    const composed=dx.read_bgra(host);
+    Dx12Host.begin(host,0x101010);
+    Assert(Dx12Host.draw_scene(host,scene,16,0,64,64));
+    Dx12Host.close_scene(scene);
+    Dx12Host.quad(host,0,0,4,4,0x00ff00);
+    Dx12Host.end(host);
+    const composed=Dx12Host.read_bgra(host);
     Assert(!Ptr.IsNull(composed));
     const center=Ptr.Add(composed,(32*104+48)*4);
     AssertEq(Ptr.LoadU8(center),255);
     AssertEq(Ptr.LoadU8(Ptr.Add(center,1)),32);
     AssertEq(Ptr.LoadU8(Ptr.Add(center,2)),0);
     AssertEq(Ptr.LoadU8(Ptr.Add(composed,1)),255);
-    dx.free_pixels(composed);
+    Dx12Host.free_pixels(composed);
     Ptr.Free(pixels);Ptr.Free(matrix);Ptr.Free(indices);Ptr.Free(points);
-    dx.close(host);
+    Dx12Host.close(host);
 }
 
 @Test("dx12 labels borrow and release an externally owned GDI font selection")
 fn Dx12BorrowedFont(){
-    if(os.platform()!="windows"){return;}
-    const host=dx.new_offscreen(96,64);
-    Assert(dx.valid(host));
+    if(OperatingSystem.platform()!="windows"){return;}
+    const host=Dx12Host.new_offscreen(96,64);
+    Assert(Dx12Host.valid(host));
     const create=Ptr.Resolve("gdi32.dll","CreateFontW");
     const font=Ptr.CallPtr(create,-15,0,0,0,400,0,0,0,1,0,0,4,0,Ptr.Null());
     Assert(!Ptr.IsNull(font));
-    const label=dx.label_with_font(host,"Label",64,0xffffff,0x09191f,font);
+    const label=Dx12Host.label_with_font(host,"Label",64,0xffffff,0x09191f,font);
     Assert(!Ptr.IsNull(label.tex));
-    dx.dispose_image(label);
+    Dx12Host.dispose_image(label);
     AssertEq(Ptr.CallI32(Ptr.Resolve("gdi32.dll","GetObjectType"),font),6);
     Assert(Ptr.CallI32(Ptr.Resolve("gdi32.dll","DeleteObject"),font)!=0);
-    dx.close(host);
+    Dx12Host.close(host);
 }

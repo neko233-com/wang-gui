@@ -1,7 +1,7 @@
 // Native Windows-only session admission. No ACL mutation, account lookup or
 // fallback. The launcher creates owner-only protected directories; the app
 // independently verifies the same fixed directory and token on held handles.
-import os;
+import OperatingSystem;
 @Version("1")
 fn K(name:string)->ptr{return Ptr.Resolve("kernel32.dll",name);}
 fn A(name:string)->ptr{return Ptr.Resolve("advapi32.dll",name);}
@@ -73,7 +73,7 @@ fn Close(h:ptr){if(!Ptr.IsNull(h)){Ptr.CallI32(K("CloseHandle"),h);}}
 // Return exactly the independently verified 64-byte token, read through the
 // same no-reparse, single-link file handle. Empty means refusal; never log it.
 pub fn ReadToken(root:string)->string{
-    if(os.platform()!="windows"){return "";}
+    if(OperatingSystem.platform()!="windows"){return "";}
     const canonical=LocalPath(root);if(canonical==""){return "";}
     const identity=TokenUser();if(Ptr.IsNull(identity)){return "";}const sid=Ptr.LoadPtr(identity);var result="";
     if(!Ptr.IsNull(sid)&&Ptr.CallI32(A("IsValidSid"),sid)!=0){

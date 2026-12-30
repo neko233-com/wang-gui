@@ -1,7 +1,7 @@
 // Synthetic independent GPU readback; contains no application assets.
-import "../src/gui.wang" as gui;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 
 fn Pixel(frame:bytes,width:int64,height:int64,x:int64,y:int64)->int64{
@@ -17,35 +17,35 @@ fn VisiblePixels(frame:bytes,width:int64,height:int64,x:int64,y:int64,w:int64,h:
     return count;
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);
     const backend=args.Get(0);const file=args.Get(1);
     Assert(backend=="metal" || backend=="d3d12" || backend=="default");
     var requested=backend;if(backend=="default"){requested="";}
-    const v=gui.window_backend("Wang GUI compact controls probe",640,240,false,requested);
-    gui.poll(v);Assert(v.width>=440 && v.height>=160);
-    if(backend!="default"){AssertEq(gui.backend(v),backend);}
-    gui.begin(v);gui.box(v,0,0,v.width,v.height,0x101010);
-    gui.label(v,10,10,160,"Normal label",0xffffff,0x202020);
-    Assert(gui.label_sized(v,10,36,160,22,"Compact label",0xffffff,0x202020));
-    Assert(gui.label_sized(v,10,62,80,12,"Small",0xffffff,0x202020));
+    const v=Gui.window_backend("Wang GUI compact controls probe",640,240,false,requested);
+    Gui.poll(v);Assert(v.width>=440 && v.height>=160);
+    if(backend!="default"){AssertEq(Gui.backend(v),backend);}
+    Gui.begin(v);Gui.box(v,0,0,v.width,v.height,0x101010);
+    Gui.label(v,10,10,160,"Normal label",0xffffff,0x202020);
+    Assert(Gui.label_sized(v,10,36,160,22,"Compact label",0xffffff,0x202020));
+    Assert(Gui.label_sized(v,10,62,80,12,"Small",0xffffff,0x202020));
     const cacheCount=v.labels.Len();
-    Assert(gui.label_sized(v,180,36,160,22,"Compact label",0xffffff,0x202020));
+    Assert(Gui.label_sized(v,180,36,160,22,"Compact label",0xffffff,0x202020));
     AssertEq(cacheCount,v.labels.Len());
-    Assert(gui.button_sized(v,"row",10,82,140,22,"Compact button",0xffffff,0x304050));
-    gui.origin(v,180,82);gui.clip(v,0,0,36,22);
-    Assert(gui.button_sized(v,"clipped",0,0,64,22,"",0xffffff,0x304050));
+    Assert(Gui.button_sized(v,"row",10,82,140,22,"Compact button",0xffffff,0x304050));
+    Gui.origin(v,180,82);Gui.clip(v,0,0,36,22);
+    Assert(Gui.button_sized(v,"clipped",0,0,64,22,"",0xffffff,0x304050));
     AssertEq(v.hits.Len(),2);
     const hit=v.hits.Get(1);Assert(hit.x==180 && hit.y==82 && hit.w==36 && hit.h==22);
-    gui.clip(v,0,0,0,0);gui.origin(v,0,0);
+    Gui.clip(v,0,0,0,0);Gui.origin(v,0,0);
     const kinds=["bone","slot","skin","image","constraint","eye","eye-off","diamond","play","pause","caret-right","caret-down","lock","unlock","plus","minus","check","stop","caret-left","caret-up"];
     var i:int32=0;
     while(i<kinds.Len()){
         const x=10+(i as int64)*20;
-        Assert(gui.draw_icon(v,x,124,16,kinds.Get(i),0xffffff));i+=1;
+        Assert(Gui.draw_icon(v,x,124,16,kinds.Get(i),0xffffff));i+=1;
     }
-    v.capture_path=file;gui.present(v);
-    const width=v.width;const height=v.height;const tag=gui.backend(v);gui.shutdown(v);
-    const frame=fs.read_byte_buf(file);
+    v.capture_path=file;Gui.present(v);
+    const width=v.width;const height=v.height;const tag=Gui.backend(v);Gui.shutdown(v);
+    const frame=FileSystem.read_byte_buf(file);
     AssertEq(frame.Len() as int64,54+width*height*4);
     AssertEq(Pixel(frame,width,height,12,80),0x101010);
     AssertEq(Pixel(frame,width,height,12,83),0x304050);

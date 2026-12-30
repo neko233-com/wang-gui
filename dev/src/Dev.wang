@@ -1,10 +1,10 @@
 // Opt-in native Dev-only loopback protocol; no import from normal GUI package.
 // Caller owns the actual GUI event loop, rendering, session root and token file.
-import jsonwire;
-import "./WindowsPrivateSession.wang" as windowsprivate;
+import JsonWire;
+import "./WindowsPrivateSession.wang" as WindowsPrivateSession;
 @Version("1")
 // Independent no-mutation Windows private-session admission; empty refuses.
-pub fn ReadWindowsPrivateToken(root:string)->string{return windowsprivate.ReadToken(root);}
+pub fn ReadWindowsPrivateToken(root:string)->string{return WindowsPrivateSession.ReadToken(root);}
 pub class Control { Id:string; X:int64; Y:int64; Width:int64; Height:int64; }
 pub class Semantic { Id:string; Ordinal:int32; Role:string; Label:string; States:List<string>; CanActivate:bool; }
 pub class SemanticLink { ChildId:string; ChildOrdinal:int32; ParentId:string; ParentOrdinal:int32; }
@@ -69,7 +69,7 @@ fn ValidText(value:string,limit:int32)->bool{
     const data=Bytes.FromString(value);if(limit<1||data.Len()>limit){return false;}var i:int32=0;
     while(i<data.Len()){if(data[i]<32||data[i]==127){return false;}i+=1;}return true;
 }
-fn ParseSelectors(scan:jsonwire.Scan,start:int32)->SelectorParse{
+fn ParseSelectors(scan:JsonWire.Scan,start:int32)->SelectorParse{
     const values:List<Selector> = List.New();if(scan.tokens.Get(start).kind!="array_start"){return new SelectorParse{Ok:false,Next:0,Values:values};}
     var pos=start+1;const end=scan.tokens.Len()-1;var valid=true;
     while(pos<end && scan.tokens.Get(pos).kind!="array_end"){
@@ -77,13 +77,13 @@ fn ParseSelectors(scan:jsonwire.Scan,start:int32)->SelectorParse{
         const row=new Selector{Operation:"",Id:"",Role:"",Ordinal:-1,Offset:0,Limit:16,HasId:false,HasRole:false,HasOrdinal:false};
         while(pos<end&&scan.tokens.Get(pos).kind!="object_end"){
             const key=scan.tokens.Get(pos);if(key.kind!="key"||pos+2>=end||scan.tokens.Get(pos+1).kind!="colon"){valid=false;break;}
-            const name=jsonwire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){valid=false;break;}
+            const name=JsonWire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){valid=false;break;}
             const k=name.data.AsString();const value=scan.tokens.Get(pos+2);
             if(k=="op"||k=="id"||k=="role"){
-                if(value.kind!="string"){valid=false;break;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){valid=false;break;}
+                if(value.kind!="string"){valid=false;break;}const d=JsonWire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){valid=false;break;}
                 const text=d.data.AsString();if(k=="op"){row.Operation=text;}else if(k=="id"){row.Id=text;row.HasId=true;}else{row.Role=text;row.HasRole=true;}
             }else if(k=="ordinal"||k=="offset"||k=="limit"){
-                if(value.kind!="number"){valid=false;break;}const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){valid=false;break;}
+                if(value.kind!="number"){valid=false;break;}const n=JsonWire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){valid=false;break;}
                 if(k=="ordinal"){if(n.value<0||n.value>4095){valid=false;break;}row.Ordinal=n.value as int32;row.HasOrdinal=true;}
                 else if(k=="offset"){if(n.value<0||n.value>4096){valid=false;break;}row.Offset=n.value as int32;}
                 else{if(n.value<1||n.value>32){valid=false;break;}row.Limit=n.value as int32;}
@@ -98,31 +98,31 @@ fn ParseSelectors(scan:jsonwire.Scan,start:int32)->SelectorParse{
     return new SelectorParse{Ok:valid&&values.Len()>0&&pos<end&&scan.tokens.Get(pos).kind=="array_end",Next:pos+1,Values:values};
 }
 fn Parse(data:bytes,length:int32)->Input{
-    const input=NewInput();const scan=jsonwire.scan_unique_keys_window(data,0,length,4096,3,512,12);
+    const input=NewInput();const scan=JsonWire.scan_unique_keys_window(data,0,length,4096,3,512,12);
     if(!scan.ok||scan.tokens.Len()<5||scan.tokens.Get(0).kind!="object_start"){return input;}
     var i:int32=1;
     while(i<scan.tokens.Len()-1){
         const key=scan.tokens.Get(i);if(key.kind!="key"||i+2>=scan.tokens.Len()-1||scan.tokens.Get(i+1).kind!="colon"){return input;}
-        const name=jsonwire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){return input;}
+        const name=JsonWire.decode_string_window(scan.data,key.start,key.end-key.start,256,64);if(!name.ok){return input;}
         const k=name.data.AsString();const value=scan.tokens.Get(i+2);
         if(k=="selectors"){
             const parsed=ParseSelectors(scan,i+2);if(!parsed.Ok){return input;}input.Selectors=parsed.Values;input.HasSelectors=true;
             i=parsed.Next;if(i<scan.tokens.Len()-1){if(scan.tokens.Get(i).kind!="comma"){return input;}i+=1;}continue;
         }
         if(k=="instance"||k=="token"||k=="op"||k=="fingerprint"||k=="id"||k=="role"||k=="action"){
-            if(value.kind!="string"){return input;}const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
+            if(value.kind!="string"){return input;}const d=JsonWire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}const s=d.data.AsString();
             if(k=="instance"){input.Instance=s;}else if(k=="token"){input.Token=s;}else if(k=="op"){input.Operation=s;}else if(k=="fingerprint"){input.Fingerprint=s;input.HasFingerprint=true;}else if(k=="role"){input.Role=s;input.HasRole=true;}else if(k=="action"){input.Action=s;input.HasAction=true;}else{input.Id=s;input.HasId=true;}
         }else if(k=="verified"){
             if(value.kind!="true"&&value.kind!="false"){return input;}input.HasVerified=true;input.Verified=value.kind=="true";
         }else if(k=="value"){
             input.HasValue=true;
             if(value.kind=="string"){
-                const d=jsonwire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}input.Value=d.data.AsString();
+                const d=JsonWire.decode_string_window(scan.data,value.start,value.end-value.start,4096,256);if(!d.ok){return input;}input.Value=d.data.AsString();
             }else if(value.kind=="number"){
-                const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}input.NumericValue=n.value;input.IsNumber=true;
+                const n=JsonWire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}input.NumericValue=n.value;input.IsNumber=true;
             }else{return input;}
         }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"||k=="offset"||k=="limit"){
-            if(value.kind!="number"){return input;}const n=jsonwire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
+            if(value.kind!="number"){return input;}const n=JsonWire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
             if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else if(k=="y"){input.Y=n.value;input.HasY=true;}else if(k=="offset"){if(n.value<0||n.value>4096){return input;}input.Offset=n.value as int32;input.HasOffset=true;}else{if(n.value<1||n.value>128){return input;}input.Limit=n.value as int32;input.HasLimit=true;}
         }else{return input;}
         i+=3;if(i<scan.tokens.Len()-1){if(scan.tokens.Get(i).kind!="comma"){return input;}i+=1;}

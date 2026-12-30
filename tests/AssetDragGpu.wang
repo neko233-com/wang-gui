@@ -1,42 +1,42 @@
 // Synthetic normalized Event router inputs and real offscreen GUI/Dev output.
 // No OS pointer injection, user files or implicit asset move.
-import "../src/gui.wang" as gui;
-import "../dev/src/Dev.wang" as dev;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import "../dev/src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 const Atlas:string="f123456789abcdef0123456789abcdef";
 const Icon:string="00000000000000000000000000000001";
 const Target:string="attachment:wing";
 const Source:string="project:synthetic";
 fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
-fn Paint(s:dev.Session,v:gui.Ui,b:gui.AssetBrowserControl,d:gui.AssetDragControl,applied:int64,capture:string)->bool{
-    const manifest=b.Model.ManifestRevision;const projection=b.Model.ProjectionRevision;const count=gui.asset_browser_count(b,manifest,projection);const g=gui.grid_layout(count,56,36,8,6,4,4,150,60,0,0,8);
-    gui.begin(v);gui.box(v,0,0,320,200,0x17191c);gui.box(v,8,8,152,62,0x25282c);
-    for i in g.Start..g.Stop{const row=gui.asset_browser_row(b,i,manifest,projection);const c=gui.grid_cell(g,i);if(row.Ok&&c.Visible){var color:int64=0x46515b;if(row.Guid==Atlas){color=0x285f99;}gui.box(v,8+c.ClipX,8+c.ClipY,c.ClipWidth,c.ClipHeight,color);Assert(gui.asset_browser_grid_register(v,b,g,i,manifest,projection,8,8));}}
+fn Paint(s:Dev.Session,v:Gui.Ui,b:Gui.AssetBrowserControl,d:Gui.AssetDragControl,applied:int64,capture:string)->bool{
+    const manifest=b.Model.ManifestRevision;const projection=b.Model.ProjectionRevision;const count=Gui.asset_browser_count(b,manifest,projection);const g=Gui.grid_layout(count,56,36,8,6,4,4,150,60,0,0,8);
+    Gui.begin(v);Gui.box(v,0,0,320,200,0x17191c);Gui.box(v,8,8,152,62,0x25282c);
+    for i in g.Start..g.Stop{const row=Gui.asset_browser_row(b,i,manifest,projection);const c=Gui.grid_cell(g,i);if(row.Ok&&c.Visible){var color:int64=0x46515b;if(row.Guid==Atlas){color=0x285f99;}Gui.box(v,8+c.ClipX,8+c.ClipY,c.ClipWidth,c.ClipHeight,color);Assert(Gui.asset_browser_grid_register(v,b,g,i,manifest,projection,8,8));}}
     var targetColor:int64=0x46515b;if(d.Model.Phase=="dragging"&&d.Model.TargetId==Target){targetColor=0x2789c8;}if(d.Model.Phase=="pending"){targetColor=0xc69225;}if(applied>0){targetColor=0x2b9a61;}
-    gui.box(v,190,15,110,54,targetColor);gui.hit(v,Target,190,15,110,54);
-    const actions=Items(["drag:start","drag:move","drag:release","drag:consume"]);for i in 0..actions.Len(){const x=(i as int64)*76+8;gui.box(v,x,110,70,24,0x334455);gui.hit(v,actions.Get(i),x,110,70,24);}
-    if(capture!=""){gui.capture_next(v,capture);}gui.present(v);
-    const controls:List<dev.Control> = List.New();const metadata:List<dev.Semantic> = List.New();for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
-        if(hit.id.StartsWith("asset:")){role="listitem";activate=false;const item=gui.asset_browser_resolve(b,hit.id.Substr(6,hit.id.Len()-6),manifest);Assert(item.Ok);label=item.Key;}
+    Gui.box(v,190,15,110,54,targetColor);Gui.hit(v,Target,190,15,110,54);
+    const actions=Items(["drag:start","drag:move","drag:release","drag:consume"]);for i in 0..actions.Len(){const x=(i as int64)*76+8;Gui.box(v,x,110,70,24,0x334455);Gui.hit(v,actions.Get(i),x,110,70,24);}
+    if(capture!=""){Gui.capture_next(v,capture);}Gui.present(v);
+    const controls:List<Dev.Control> = List.New();const metadata:List<Dev.Semantic> = List.New();for i in 0..v.hits.Len(){const hit=v.hits.Get(i);controls.Push(new Dev.Control{Id:hit.id,X:hit.x,Y:hit.y,Width:hit.w,Height:hit.h});const states:List<string> = List.New();states.Push("enabled");var role="button";var label=hit.id;var activate=true;
+        if(hit.id.StartsWith("asset:")){role="listitem";activate=false;const item=Gui.asset_browser_resolve(b,hit.id.Substr(6,hit.id.Len()-6),manifest);Assert(item.Ok);label=item.Key;}
         if(hit.id==Target){role="canvas";activate=false;label="Wing attachment";if(d.Model.TargetId==Target||applied>0){states.Push("selected");}}
-        metadata.Push(new dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});}
-    const context=Json.Object();Json.Set(context,"phase",Json.FromString(d.Model.Phase));Json.Set(context,"applied",Json.FromI64(applied));Json.Set(context,"manifest",Json.FromI64(manifest));Json.Set(context,"projection",Json.FromI64(projection));Json.Set(context,"sourceKey",Json.FromString(gui.asset_browser_resolve(b,Atlas,manifest).Key));
+        metadata.Push(new Dev.Semantic{Id:hit.id,Ordinal:0,Role:role,Label:label,States:states,CanActivate:activate});}
+    const context=Json.Object();Json.Set(context,"phase",Json.FromString(d.Model.Phase));Json.Set(context,"applied",Json.FromI64(applied));Json.Set(context,"manifest",Json.FromI64(manifest));Json.Set(context,"projection",Json.FromI64(projection));Json.Set(context,"sourceKey",Json.FromString(Gui.asset_browser_resolve(b,Atlas,manifest).Key));
     return s.PublishStableSemanticContext(v.width,v.height,controls,metadata,Json.Stringify(context));
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(gui.offscreen_supported(320,200,backend));const token=fs.read_text("token");const s=dev.Open(args.Get(1),token,args.Get(2));Assert(s.IsOpen()&&s.EnableVerifiedCapture());
-    const b=gui.asset_browser_control("Assets",Items(["Icon.png","Atlas.png"]),Items([Icon,Atlas]),1,1,8,1024,1024);const d=gui.asset_drag_control();const r=gui.events_create();gui.events_begin(r);Assert(gui.events_register(r,101,0,true,false));Assert(gui.events_register(r,202,0,true,false));gui.events_finish(r);
-    const v=gui.offscreen(320,200,backend);gui.poll(v);Assert(gui.is_offscreen(v));var applied:int64=0;Assert(Paint(s,v,b,d,applied,""));Io.Println("ready "+s.Address());
+    const args=OperatingSystem.args();AssertEq(args.Len(),3);const backend=args.Get(0);Assert(Gui.offscreen_supported(320,200,backend));const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(1),token,args.Get(2));Assert(s.IsOpen()&&s.EnableVerifiedCapture());
+    const b=Gui.asset_browser_control("Assets",Items(["Icon.png","Atlas.png"]),Items([Icon,Atlas]),1,1,8,1024,1024);const d=Gui.asset_drag_control();const r=Gui.events_create();Gui.events_begin(r);Assert(Gui.events_register(r,101,0,true,false));Assert(Gui.events_register(r,202,0,true,false));Gui.events_finish(r);
+    const v=Gui.offscreen(320,200,backend);Gui.poll(v);Assert(Gui.is_offscreen(v));var applied:int64=0;Assert(Paint(s,v,b,d,applied,""));Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;var captures:int32=0;
     while(Time.NowUs()<deadline){const req=s.Poll();if(req.Ready){
-        if(req.Operation=="action"&&req.Id=="drag:start"){Assert(gui.asset_drag_begin(d,b,r,1,Source,1,101,Atlas,Items([Atlas,Icon]),80,24,6,true));Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","armed"));}
-        else if(req.Operation=="action"&&req.Id=="drag:move"){Assert(gui.asset_drag_move(d,b,r,1,Source,1,101,82,24,true));AssertEq(d.Model.Phase,"armed");Assert(gui.asset_browser_filter(b,"atlas",1,1,2));Assert(gui.asset_drag_move(d,b,r,1,Source,1,202,205,34,true));Assert(gui.asset_drag_hover(d,r,1,202,Target,"attachment",5,"link",true));Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","admitted"));}
-        else if(req.Operation=="action"&&req.Id=="drag:release"){Assert(gui.asset_drag_release(d,b,r,1,Source,1,202,Target,"attachment",5,"link",true,true));AssertEq(applied,0);Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","pending"));}
-        else if(req.Operation=="action"&&req.Id=="drag:consume"){const p=gui.asset_drag_consume(d,b,1,Source,1,Target,"attachment",5,"link",true);if(p.Ok){AssertEq(p.Guids.Len(),2);AssertEq(p.Guids.Get(0),Atlas);AssertEq(p.Guids.Get(1),Icon);AssertEq(p.Keys.Get(0),"Assets/Atlas.png");AssertEq(p.Operation,"link");applied+=1;Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","app-in-memory-link"));}else{AssertEq(p.Code,"no_pending_session");Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(false,"no-pending-session","no replay"));}}
+        if(req.Operation=="action"&&req.Id=="drag:start"){Assert(Gui.asset_drag_begin(d,b,r,1,Source,1,101,Atlas,Items([Atlas,Icon]),80,24,6,true));Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","armed"));}
+        else if(req.Operation=="action"&&req.Id=="drag:move"){Assert(Gui.asset_drag_move(d,b,r,1,Source,1,101,82,24,true));AssertEq(d.Model.Phase,"armed");Assert(Gui.asset_browser_filter(b,"atlas",1,1,2));Assert(Gui.asset_drag_move(d,b,r,1,Source,1,202,205,34,true));Assert(Gui.asset_drag_hover(d,r,1,202,Target,"attachment",5,"link",true));Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","admitted"));}
+        else if(req.Operation=="action"&&req.Id=="drag:release"){Assert(Gui.asset_drag_release(d,b,r,1,Source,1,202,Target,"attachment",5,"link",true,true));AssertEq(applied,0);Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","pending"));}
+        else if(req.Operation=="action"&&req.Id=="drag:consume"){const p=Gui.asset_drag_consume(d,b,1,Source,1,Target,"attachment",5,"link",true);if(p.Ok){AssertEq(p.Guids.Len(),2);AssertEq(p.Guids.Get(0),Atlas);AssertEq(p.Guids.Get(1),Icon);AssertEq(p.Keys.Get(0),"Assets/Atlas.png");AssertEq(p.Operation,"link");applied+=1;Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(true,"ok","app-in-memory-link"));}else{AssertEq(p.Code,"no_pending_session");Assert(Paint(s,v,b,d,applied,""));Assert(s.Reply(false,"no-pending-session","no replay"));}}
         else if(req.Operation=="capture"){captures+=1;const name="Drag"+ToString(captures)+".bmp";Assert(s.CaptureNameAvailable(name));Assert(Paint(s,v,b,d,applied,name));Assert(s.CaptureCurrent());Assert(s.ReplyCapture(name,"drag-frame"));}
-        else if(req.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();gui.shutdown(v);return;}
+        else if(req.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();Gui.shutdown(v);return;}
         else{Assert(false);}
-    }Time.SleepMs(1);}s.Close();gui.shutdown(v);Assert(false);
+    }Time.SleepMs(1);}s.Close();Gui.shutdown(v);Assert(false);
 }

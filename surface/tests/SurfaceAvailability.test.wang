@@ -1,9 +1,9 @@
-import "../src/Surface.wang" as surface;
+import "../src/Surface.wang" as Surface;
 @Version("1")
 @Test
 fn ExplicitAvailabilityAndClosedSession(){
-    var s=surface.OpenOffscreen(24,16,1);
-    if(s.Ok){Assert(s.Handle>0);Assert(!Result.IsOk(surface.Readback(s,1536)));Assert(Result.UnwrapOr(surface.Close(s),false));Assert(!s.Ok);}
+    var s=Surface.OpenOffscreen(24,16,1);
+    if(s.Ok){Assert(s.Handle>0);Assert(!Result.IsOk(Surface.Readback(s,1536)));Assert(Result.UnwrapOr(Surface.Close(s),false));Assert(!s.Ok);}
     else {AssertEq(s.Code,"Unsupported");}
-    AssertEq(s.Handle,0);AssertEq(Result.ErrorOr(surface.Submit(s,Bytes.New(0)),""),"InvalidHandle");AssertEq(Result.ErrorOr(surface.Readback(s,1536),""),"InvalidHandle");AssertEq(Result.ErrorOr(surface.Close(s),""),"InvalidHandle");
+    AssertEq(s.Handle,0);AssertEq(Result.ErrorOr(Surface.Submit(s,Bytes.New(0)),""),"InvalidHandle");AssertEq(Result.ErrorOr(Surface.Readback(s,1536),""),"InvalidHandle");AssertEq(Result.ErrorOr(Surface.Close(s),""),"InvalidHandle");
 }

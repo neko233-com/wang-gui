@@ -1,11 +1,11 @@
-import "../src/Dev.wang" as dev;
+import "../src/Dev.wang" as Dev;
 @Version("1")
 @Test
 fn NumericCapabilityRequiresExactReachableSafeIntegerRange(){
-    const session=dev.Open("local","","127.0.0.1:0");const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"slider",X:0,Y:0,Width:20,Height:20});
-    const states:List<string> = List.New();states.Push("enabled");const metadata:List<dev.Semantic> = List.New();const slider=new dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Frame",States:states,CanActivate:false};metadata.Push(slider);
-    const links:List<dev.SemanticLink> = List.New();const caps:List<dev.SemanticCapability> = List.New();const numerics:List<dev.SemanticNumeric> = List.New();
-    const n=new dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-9007199254740990,Maximum:9007199254740990,Step:9007199254740990,Value:0};numerics.Push(n);
+    const session=Dev.Open("local","","127.0.0.1:0");const controls:List<Dev.Control> = List.New();controls.Push(new Dev.Control{Id:"slider",X:0,Y:0,Width:20,Height:20});
+    const states:List<string> = List.New();states.Push("enabled");const metadata:List<Dev.Semantic> = List.New();const slider=new Dev.Semantic{Id:"slider",Ordinal:0,Role:"slider",Label:"Frame",States:states,CanActivate:false};metadata.Push(slider);
+    const links:List<Dev.SemanticLink> = List.New();const caps:List<Dev.SemanticCapability> = List.New();const numerics:List<Dev.SemanticNumeric> = List.New();
+    const n=new Dev.SemanticNumeric{Id:"slider",Ordinal:0,Minimum:-9007199254740990,Maximum:9007199254740990,Step:9007199254740990,Value:0};numerics.Push(n);
     Assert(session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));const revision=session.Frame();const stamp=session.Fingerprint();
     n.Minimum=-9007199254740991;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Minimum=-9007199254740990;
     n.Value=1;Assert(!session.PublishNumericContext(20,20,controls,metadata,links,caps,numerics,""));n.Value=0;

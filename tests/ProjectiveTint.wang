@@ -1,8 +1,8 @@
 // Run from the package root after an AOT build to build/tint.
-import "../src/gui.wang" as gui;
-import png;
-import fs;
-import os;
+import "../src/gui.wang" as Gui;
+import Png;
+import FileSystem;
+import OperatingSystem;
 
 @Version("1")
 
@@ -30,14 +30,14 @@ fn SaveCapture(frame: bytes, w: int32, h: int32) {
         }
         y += 1;
     }
-    const out = png.encode_rgba8(rgba, 0, w, h, w*4, 16777216);
+    const out = Png.encode_rgba8(rgba, 0, w, h, w*4, 16777216);
     Assert(out.ok);
-    fs.write_byte_buf("build/tint/colors.png", out.data);
+    FileSystem.write_byte_buf("build/tint/colors.png", out.data);
 }
 
-fn SceneSwatch(v:gui.Ui){
-    const target=gui.scene_target(v,96,96);
-    Assert(gui.scene_target_valid(target));
+fn SceneSwatch(v:Gui.Ui){
+    const target=Gui.scene_target(v,96,96);
+    Assert(Gui.scene_target_valid(target));
     const positions=Ptr.Alloc(36);
     Ptr.StoreI32(positions,-1090519040);
     Ptr.StoreI32(Ptr.Add(positions,4),-1090519040);
@@ -56,12 +56,12 @@ fn SceneSwatch(v:gui.Ui){
         Ptr.StoreF64(Ptr.Add(matrix,i*8),value);
         i+=1;
     }
-    Assert(gui.begin_scene_target(target,0,true));
-    Assert(gui.scene_target_mesh(target,matrix,0x77aadd,positions,3,12,Ptr.Null(),3,0));
-    Assert(gui.end_scene_target(target));
-    AssertEq(gui.scene_target_rgb(target,48,30),0x77aadd);
-    Assert(gui.draw_scene_target(v,target,400,0,96,96));
-    gui.close_scene_target(target);
+    Assert(Gui.begin_scene_target(target,0,true));
+    Assert(Gui.scene_target_mesh(target,matrix,0x77aadd,positions,3,12,Ptr.Null(),3,0));
+    Assert(Gui.end_scene_target(target));
+    AssertEq(Gui.scene_target_rgb(target,48,30),0x77aadd);
+    Assert(Gui.draw_scene_target(v,target,400,0,96,96));
+    Gui.close_scene_target(target);
     Ptr.Free(matrix);
     Ptr.Free(positions);
 }
@@ -70,47 +70,47 @@ fn main() {
     const pixels = Bytes.New(4);
     var i: int32 = 0;
     while (i < 4) { pixels[i] = 255; i += 1; }
-    const white = png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
+    const white = Png.encode_rgba8(pixels, 0, 1, 1, 4, 1024);
     Assert(white.ok);
-    fs.write_byte_buf("build/tint/white.png", white.data);
-    const useMetal = os.args().Len()==1 && os.args().Get(0)=="metal";
+    FileSystem.write_byte_buf("build/tint/white.png", white.data);
+    const useMetal = OperatingSystem.args().Len()==1 && OperatingSystem.args().Get(0)=="metal";
     var requestedW:int64=400;
     var requestedH:int64=180;
     var api="";
     if(useMetal){requestedW=1920;requestedH=1080;api="metal";}
-    const v = gui.window_backend("Projective tint",requestedW,requestedH,false,api);
-    gui.poll(v);
+    const v = Gui.window_backend("Projective tint",requestedW,requestedH,false,api);
+    Gui.poll(v);
     if(useMetal){
-        AssertEq(gui.backend(v),"metal");
+        AssertEq(Gui.backend(v),"metal");
         Assert(Ptr.IsNull(v.host.rc));
-        Assert(gui.typeface(v,"BlackEngine Sans"));
+        Assert(Gui.typeface(v,"BlackEngine Sans"));
     }
-    const t = gui.texture_for(v, "build/tint/white.png");
+    const t = Gui.texture_for(v, "build/tint/white.png");
     Assert(t.width == 1 && t.height == 1);
-    gui.begin(v);
-    gui.box(v, 0, 0, 400, 180, 0);
-    gui.regions_begin(v, t, true);
-    Assert(gui.projective_region(v,t,0,0,1,1,0.0,0.0,1.0,100.0,0.0,1.0,
+    Gui.begin(v);
+    Gui.box(v, 0, 0, 400, 180, 0);
+    Gui.regions_begin(v, t, true);
+    Assert(Gui.projective_region(v,t,0,0,1,1,0.0,0.0,1.0,100.0,0.0,1.0,
         100.0,100.0,1.0,0.0,100.0,1.0,0xffffff,255));
-    Assert(gui.projective_triangle(v,t,0,0,1,1,100.0,0.0,1.0,0.0,0.0,
+    Assert(Gui.projective_triangle(v,t,0,0,1,1,100.0,0.0,1.0,0.0,0.0,
         200.0,0.0,2.0,1.0,0.0,100.0,100.0,2.0,0.0,1.0,0x247ac9,255));
-    Assert(gui.projective_region(v,t,0,0,1,1,200.0,0.0,1.0,300.0,0.0,1.0,
+    Assert(Gui.projective_region(v,t,0,0,1,1,200.0,0.0,1.0,300.0,0.0,1.0,
         300.0,100.0,1.0,200.0,100.0,1.0,0x00ffff,128));
-    gui.region(v,t,0,0,1,1,300,0,100,100);
-    gui.regions_end(v);
+    Gui.region(v,t,0,0,1,1,300,0,100,100);
+    Gui.regions_end(v);
     if(useMetal){
-        gui.label(v,12,108,220,"场景 · Scene",0xffffff,0);
+        Gui.label(v,12,108,220,"场景 · Scene",0xffffff,0);
         SceneSwatch(v);
     }
     v.capture_path = "build/tint/colors.bmp";
-    gui.present(v);
+    Gui.present(v);
     if(useMetal){Assert(v.host.surface.drawableSubmitted);}
     const w = v.width;
     const h = v.height;
     const renderer = v.host.renderer;
-    gui.release_texture_for(v,t);
-    gui.shutdown(v);
-    const frame = fs.read_byte_buf("build/tint/colors.bmp");
+    Gui.release_texture_for(v,t);
+    Gui.shutdown(v);
+    const frame = FileSystem.read_byte_buf("build/tint/colors.bmp");
     Assert(w >= 400 && h >= 100 && frame.Len() == 54 + w*h*4);
     SaveCapture(frame,w as int32,h as int32);
     const quad = Read(frame,w,h,30);

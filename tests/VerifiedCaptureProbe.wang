@@ -1,18 +1,18 @@
 // Real Metal GPU offscreen capture: no visible windows or physical input.
-import "../src/metal_host.wang" as metal;
-import "../dev/src/Dev.wang" as dev;
-import os;
-import fs;
+import "../src/metal_host.wang" as MetalHost;
+import "../dev/src/Dev.wang" as Dev;
+import OperatingSystem;
+import FileSystem;
 @Version("1")
-fn Draw(w:metal.MetalHost,color:int64){metal.begin(w,color);metal.quad(w,8,8,16,16,0xeeeeee);metal.end(w);}
-fn Publish(s:dev.Session,color:int64,mode:string,stable:bool)->bool{
-    const controls:List<dev.Control> = List.New();controls.Push(new dev.Control{Id:"change",X:0,Y:0,Width:25,Height:25});controls.Push(new dev.Control{Id:"invalidate",X:30,Y:0,Width:25,Height:25});controls.Push(new dev.Control{Id:"legacy",X:60,Y:0,Width:25,Height:25});controls.Push(new dev.Control{Id:"unsafe",X:90,Y:0,Width:25,Height:25});controls.Push(new dev.Control{Id:"reuse",X:0,Y:30,Width:25,Height:25});controls.Push(new dev.Control{Id:"badfile",X:30,Y:30,Width:25,Height:25});controls.Push(new dev.Control{Id:"badheader",X:60,Y:30,Width:25,Height:25});
+fn Draw(w:MetalHost.MetalHost,color:int64){MetalHost.begin(w,color);MetalHost.quad(w,8,8,16,16,0xeeeeee);MetalHost.end(w);}
+fn Publish(s:Dev.Session,color:int64,mode:string,stable:bool)->bool{
+    const controls:List<Dev.Control> = List.New();controls.Push(new Dev.Control{Id:"change",X:0,Y:0,Width:25,Height:25});controls.Push(new Dev.Control{Id:"invalidate",X:30,Y:0,Width:25,Height:25});controls.Push(new Dev.Control{Id:"legacy",X:60,Y:0,Width:25,Height:25});controls.Push(new Dev.Control{Id:"unsafe",X:90,Y:0,Width:25,Height:25});controls.Push(new Dev.Control{Id:"reuse",X:0,Y:30,Width:25,Height:25});controls.Push(new Dev.Control{Id:"badfile",X:30,Y:30,Width:25,Height:25});controls.Push(new Dev.Control{Id:"badheader",X:60,Y:30,Width:25,Height:25});
     const context="color="+ToString(color)+",mode="+mode;
     if(stable){return s.PublishStableContext(128,96,controls,context);}return s.PublishContext(128,96,controls,context);
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),2);AssertEq(os.platform(),"macos");const token=fs.read_text("token");const s=dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());Assert(s.EnableVerifiedCapture());
-    const w=metal.new_offscreen(128,96);Assert(metal.valid(w));var color:int64=0x123456;if(args.Get(0)=="B"){color=0x654321;}var mode="normal";var captures:int32=0;Draw(w,color);Assert(Publish(s,color,mode,false));Io.Println("ready "+s.Address());
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);AssertEq(OperatingSystem.platform(),"macos");const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());Assert(s.EnableVerifiedCapture());
+    const w=MetalHost.new_offscreen(128,96);Assert(MetalHost.valid(w));var color:int64=0x123456;if(args.Get(0)=="B"){color=0x654321;}var mode="normal";var captures:int32=0;Draw(w,color);Assert(Publish(s,color,mode,false));Io.Println("ready "+s.Address());
     const deadline=Time.NowUs()+30000000;
     while(Time.NowUs()<deadline){
         const request=s.Poll();
@@ -29,17 +29,17 @@ fn main(){
                 }else if(mode=="legacy"){Assert(s.Reply(true,"captured","fake"));}
                 else if(mode=="unsafe"){Assert(!s.CaptureNameAvailable("NUL.bmp"));Assert(!s.CaptureNameAvailable("../escape.bmp"));Assert(s.ReplyCapture("../escape.bmp",""));}
                 else if(mode=="reuse"){Assert(!s.CaptureNameAvailable("capture1.bmp"));Assert(s.ReplyCapture("capture1.bmp",""));}
-                else if(mode=="badfile"){fs.write_text("Bad.bmp","short");Assert(s.ReplyCapture("Bad.bmp",""));}
-                else if(mode=="badheader"){fs.write_byte_buf("BadHeader.bmp",Bytes.New(54+128*96*4));Assert(s.ReplyCapture("BadHeader.bmp",""));}
+                else if(mode=="badfile"){FileSystem.write_text("Bad.bmp","short");Assert(s.ReplyCapture("Bad.bmp",""));}
+                else if(mode=="badheader"){FileSystem.write_byte_buf("BadHeader.bmp",Bytes.New(54+128*96*4));Assert(s.ReplyCapture("BadHeader.bmp",""));}
                 else{
                     // Re-render and confirm exact semantic publication before
                     // reading the actual native GPU pixel buffer.
                     Draw(w,color);Assert(Publish(s,color,mode,true));Assert(s.CaptureCurrent());captures+=1;const name="Capture"+ToString(captures)+".bmp";
-                    Assert(s.CaptureNameAvailable(name));Assert(metal.capture(w,name));Assert(s.CaptureCurrent());Assert(s.ReplyCapture(name,""));
+                    Assert(s.CaptureNameAvailable(name));Assert(MetalHost.capture(w,name));Assert(s.CaptureCurrent());Assert(s.ReplyCapture(name,""));
                 }
-            }else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}metal.close(w);s.Close();return;}
+            }else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}MetalHost.close(w);s.Close();return;}
         }
         Time.SleepMs(1);
     }
-    metal.close(w);s.Close();Assert(false);
+    MetalHost.close(w);s.Close();Assert(false);
 }

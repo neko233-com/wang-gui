@@ -59,7 +59,7 @@ if ($LASTEXITCODE -ne 0) { throw 'ProjectiveTint readback failed' }
 
 ## Native Metal host (`src/metal_host.wang`, macOS)
 
-Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bridge, no OpenGL or software fallback).
+Pure Wang Metal backend (`import OperatingSystem;` + `Ptr.Resolve` only; no C/Rust/extern bridge, no OpenGL or software fallback).
 - A `gui.window_backend(..., "metal")` frame can call `gui.backdrop` after drawing the background and before drawing foreground controls. It takes one reusable GPU snapshot before the first pane in the frame and applies a clipped weighted blur and tint. Unsupported backends return `false`.
 - Create `gui.frosted_glass()` once for a UI container and call its `paint` method before drawing the controls. `configure(radius, tint, opacity)` accepts a radius from 1 to 24 pixels, RGB24 tint, and opacity from 0 to 256. Setting `enabled=false` skips the effect.
 - An Apple M4 offscreen microbenchmark with a 1280×720 target and a 680×240 pane measured 656–687 μs per submission without glass and 843–864 μs with glass. The input had 40 colored rectangles and used two measured batches of 96 frames per mode after warmup.
@@ -75,7 +75,7 @@ Pure Wang Metal backend (`import os;` + `Ptr.Resolve` only; no C/Rust/extern bri
 - Note: automated OS-level window screenshot via `screencapture` on the build host is blocked by Screen Recording (TCC) permission for the shell session; pixel verification uses Metal GPU readback (`getBytes:bytesPerRow:...`) and drawable presentation.
 ## Native DX12 host (`src/dx12_host.wang`, Windows x64)
 
-Pure Wang Direct3D 12 backend (`import os;` + `Ptr` FFI + GDI text rasterization only; zero C/Rust/`extern` bridge, no OpenGL or software rendering fallback).
+Pure Wang Direct3D 12 backend (`import OperatingSystem;` + `Ptr` FFI + GDI text rasterization only; zero C/Rust/`extern` bridge, no OpenGL or software rendering fallback).
 - API: `Dx12Host` / `Dx12Image` (`open`, `new_offscreen`, `begin`/`end`/`present`, `quad`, `rgba`, `triangle`, `line`, `clip`, `label`, `png`, `blit`, `region`, `capture` BMP, `read_bgra`/`free_pixels`, `poll` with resize, `close`, `dispose_image`). `supports_glsl()` returns `false`. The host compiles its own shaders using `D3DCompile`.
 - Render path: root-signature 32-bit constants (`b0`, 16 DWORDs) + pixel-shader SRV descriptor table (`t0`) in a shader-visible `CBV_SRV_UAV` heap; separate solid / triangle / textured `D3D12_PIPELINE_STATE` objects (`D3D12_FILL_MODE_SOLID`, `CULL_MODE_NONE`, alpha blend); renders to an offscreen `B8G8R8A8_UNORM` texture and blits to the swap-chain back buffers (`FLIP_DISCARD`) with fence sync, or directly offscreen.
 - Lifetime safety: textures referenced by in-flight draw batches are `IUnknown::AddRef`-pinned into `refsToRelease` and released only after `end()` has waited on the submission fence (and at `begin`/`close`), so disposing or reusing images right after drawing never causes GPU use-after-free or TDR (`DEVICE_HUNG`).

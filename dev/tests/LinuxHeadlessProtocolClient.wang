@@ -1,7 +1,7 @@
 // External native Wang client for isolated Linux two-process protocol proof.
 // Token files live in caller-owned fixtures, never argv or output.
-import fs;
-import os;
+import FileSystem;
+import OperatingSystem;
 @Version("1")
 class Client { Instance:string; Address:string; Token:string; }
 fn Request(c:Client,fields:json)->json{
@@ -29,10 +29,10 @@ fn Action(c:Client,frame:json,id:string,kind:string,value:json,hasValue:bool)->j
     const op=Ref("action",frame);StringField(op,"id",id);if(kind!=""){StringField(op,"action",kind);}if(hasValue){Json.Set(op,"value",value);}return Request(c,op);
 }
 fn ReadClient(root:string,id:string,address:string)->Client{
-    Assert(address.StartsWith("127.0.0.1:")&&address.Len()<=21);const token=fs.read_text(root+"/token");AssertEq(token.Len(),64);return new Client{Instance:id,Address:address,Token:token};
+    Assert(address.StartsWith("127.0.0.1:")&&address.Len()<=21);const token=FileSystem.read_text(root+"/token");AssertEq(token.Len(),64);return new Client{Instance:id,Address:address,Token:token};
 }
 fn main(){
-    const args=os.args();AssertEq(args.Len(),4);const a=ReadClient(args.Get(0),"A",args.Get(1));const b=ReadClient(args.Get(2),"B",args.Get(3));Assert(a.Address!=b.Address&&a.Token!=b.Token);
+    const args=OperatingSystem.args();AssertEq(args.Len(),4);const a=ReadClient(args.Get(0),"A",args.Get(1));const b=ReadClient(args.Get(2),"B",args.Get(3));Assert(a.Address!=b.Address&&a.Token!=b.Token);
     const initial=Inspect(a);const other=Inspect(b);AssertEq(Json.AsString(Json.Get(initial,"context")),"count=0");AssertEq(Json.AsString(Json.Get(other,"context")),"count=0");
     const wrong=new Client{Instance:"B",Address:b.Address,Token:a.Token};AssertEq(Code(Request(wrong,Op("inspect"))),"unauthorized");
     const query=Op("query");StringField(query,"role","tab");Json.Set(query,"limit",Json.FromI64(1));const page=Request(a,query);Assert(Ok(page));AssertEq(Json.AsI64(Json.Get(page,"total")),2);AssertEq(Json.AsI64(Json.Get(page,"nextOffset")),1);

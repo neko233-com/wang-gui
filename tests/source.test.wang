@@ -80,25 +80,25 @@ fn wang_source(path: string, text: string) -> bool {
     while (i < lines.Len()) {
         const line = lines.Get(i).Trim();
         if (line.StartsWith("import ")) {
-            if ((path == "windows.wang" || native_gpu_host(path)) && line == "import os;") {
+            if ((path == "windows.wang" || native_gpu_host(path)) && line == "import OperatingSystem;") {
                 i += 1;
                 continue;
             }
             if (path == "windows.wang" &&
-                (line == "import \"metal_host.wang\" as metal;" || line == "import \"dx12_host.wang\" as dx;")) {
+                (line == "import \"metal_host.wang\" as MetalHost;" || line == "import \"dx12_host.wang\" as Dx12Host;")) {
                 i += 1;
                 continue;
             }
-            if (path == "native.wang" && (line == "import os;" || line == "import \"dx12_host.wang\" as dx;" || line == "import \"metal_host.wang\" as mt;")) {
+            if (path == "native.wang" && (line == "import OperatingSystem;" || line == "import \"dx12_host.wang\" as Dx12Host;" || line == "import \"metal_host.wang\" as MetalHost;")) {
                 i += 1;
                 continue;
             }
             // Exactly one same-repository checked pure drawlist subpackage.
-            if(path=="gui.wang"&&line=="import \"../drawlist/src/DrawList.wang\" as paint;"){i+=1;continue;}
-            if(path=="gui.wang"&&line=="import \"../picker/src/FilePicker.wang\" as picking;"){i+=1;continue;}
-            if(path=="gui.wang"&&line=="import \"../font/src/Font.wang\" as ownfont;"){i+=1;continue;}
+            if(path=="gui.wang"&&line=="import \"../drawlist/src/DrawList.wang\" as Drawing;"){i+=1;continue;}
+            if(path=="gui.wang"&&line=="import \"../picker/src/FilePicker.wang\" as FilePicker;"){i+=1;continue;}
+            if(path=="gui.wang"&&line=="import \"../font/src/Font.wang\" as Font;"){i+=1;continue;}
             // AssetBrowser uses the standard library's read-only GUID index.
-            if (path == "AssetBrowser.wang" && line == "import fs;") {
+            if (path == "AssetBrowser.wang" && line == "import FileSystem;") {
                 i += 1;
                 continue;
             }
@@ -147,22 +147,22 @@ fn library_is_wang_only() {
 
 @Test
 fn accepts_local_controls_without_bypassing_the_host() {
-    Assert(wang_source("gui.wang", "import \"VirtualGrid.wang\" as grid;"));
-    Assert(wang_source("gui.wang", "import \"AssetSelection.wang\" as selectRows;"));
-    Assert(wang_source("gui.wang", "import \"AssetBrowser.wang\" as browser;"));
-    Assert(wang_source("AssetBrowser.wang", "import fs;"));
-    Assert(wang_source("AssetDrag.wang", "import \"AssetBrowser.wang\" as assets;"));
-    Assert(wang_source("AssetDrag.wang", "import \"events.wang\" as ev;"));
-    Assert(!wang_source("events.wang", "import \"native.wang\" as gpu;"));
-    Assert(!wang_source("events.wang", "import \"windows.wang\" as gpu;"));
+    Assert(wang_source("gui.wang", "import \"VirtualGrid.wang\" as VirtualGrid;"));
+    Assert(wang_source("gui.wang", "import \"AssetSelection.wang\" as SelectRows;"));
+    Assert(wang_source("gui.wang", "import \"AssetBrowser.wang\" as Browser;"));
+    Assert(wang_source("AssetBrowser.wang", "import FileSystem;"));
+    Assert(wang_source("AssetDrag.wang", "import \"AssetBrowser.wang\" as AssetBrowser;"));
+    Assert(wang_source("AssetDrag.wang", "import \"events.wang\" as Events;"));
+    Assert(!wang_source("events.wang", "import \"native.wang\" as Windows;"));
+    Assert(!wang_source("events.wang", "import \"windows.wang\" as Windows;"));
     Assert(!wang_source("events.wang", "import \"events.wang\" as self;"));
-    Assert(!wang_source("events.wang", "import fs;"));
-    Assert(!wang_source("gui.wang", "import fs;"));
-    Assert(!wang_source("gui.wang", "import \"dx12_host.wang\" as bypass;"));
-    Assert(!wang_source("gui.wang", "import \"metal_host.wang\" as gpu;"));
-    Assert(!wang_source("gui.wang", "import \"../outside.wang\" as external;"));
-    Assert(!wang_source("gui.wang", "import \"missing.wang\" as external;"));
-    Assert(!wang_source("gui.wang", "import \"dock.wang\" as dk; import webview;"));
+    Assert(!wang_source("events.wang", "import FileSystem;"));
+    Assert(!wang_source("gui.wang", "import FileSystem;"));
+    Assert(!wang_source("gui.wang", "import \"dx12_host.wang\" as Bypass;"));
+    Assert(!wang_source("gui.wang", "import \"metal_host.wang\" as Windows;"));
+    Assert(!wang_source("gui.wang", "import \"../outside.wang\" as External;"));
+    Assert(!wang_source("gui.wang", "import \"missing.wang\" as External;"));
+    Assert(!wang_source("gui.wang", "import \"dock.wang\" as Dock; import webview;"));
     Assert(!wang_source("gui.wang", "import \"dock.wang\" as ../dk;"));
 }
 
@@ -176,14 +176,14 @@ fn reject_accidental_bridges() {
     Assert(!wang_source("gui.wang", "Ptr.Resolve(\"user32.dll\", name)"));
     Assert(!wang_source("windows.wang", "Ptr.Resolve(\"bridge.dll\", name)"));
     Assert(!wang_source("windows.wang", "Ptr.Resolve(lib, name)"));
-    Assert(wang_source("windows.wang", "import \"metal_host.wang\" as metal;"));
-    Assert(wang_source("windows.wang", "import \"dx12_host.wang\" as dx;"));
-    Assert(!wang_source("windows.wang", "import \"bridge.wang\" as metal;"));
+    Assert(wang_source("windows.wang", "import \"metal_host.wang\" as MetalHost;"));
+    Assert(wang_source("windows.wang", "import \"dx12_host.wang\" as Dx12Host;"));
+    Assert(!wang_source("windows.wang", "import \"bridge.wang\" as MetalHost;"));
     Assert(wang_source("windows.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
-    Assert(wang_source("metal_host.wang", "import os;"));
-    Assert(wang_source("native.wang", "import \"dx12_host.wang\" as dx;"));
+    Assert(wang_source("metal_host.wang", "import OperatingSystem;"));
+    Assert(wang_source("native.wang", "import \"dx12_host.wang\" as Dx12Host;"));
     Assert(!wang_source("native.wang", "Ptr.Resolve(\"user32.dll\", name)"));
-    Assert(!wang_source("native.wang", "import os;\nimport \"windows.wang\" as gpu;"));
+    Assert(!wang_source("native.wang", "import OperatingSystem;\nimport \"windows.wang\" as Windows;"));
     Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"/System/Library/Frameworks/Metal.framework/Metal\", name)"));
     Assert(wang_source("metal_host.wang", "Ptr.Resolve(\"opengl32.dll\", name)"));
     Assert(wang_source("dx12_host.wang", "Ptr.Resolve(\"d3d12.dll\", name)"));
@@ -196,11 +196,11 @@ fn pure_drawlist_is_host_independent(){
     const source=contents("drawlist/src/DrawList.wang");const lines=source.Split("\n");
     for i in 0..lines.Len(){
         const line=lines[i].Trim();
-        if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import utf8;");}
+        if(line.StartsWith("import ")){Assert(line=="import Binary;"||line=="import Utf8;");}
         Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
     }
-    Assert(wang_source("gui.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
-    Assert(!wang_source("TreeRows.wang","import \"../drawlist/src/DrawList.wang\" as paint;"));
+    Assert(wang_source("gui.wang","import \"../drawlist/src/DrawList.wang\" as Drawing;"));
+    Assert(!wang_source("TreeRows.wang","import \"../drawlist/src/DrawList.wang\" as Drawing;"));
 }
 
 @Test
@@ -209,11 +209,11 @@ fn pure_picker_is_host_independent(){
     const source=contents("picker/src/FilePicker.wang");const lines=source.Split("\n");
     for i in 0..lines.Len(){
         const line=lines[i].Trim();
-        if(line.StartsWith("import ")){Assert(line=="import utf8;");}
+        if(line.StartsWith("import ")){Assert(line=="import Utf8;");}
         Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
     }
-    Assert(wang_source("gui.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
-    Assert(!wang_source("TreeRows.wang","import \"../picker/src/FilePicker.wang\" as picking;"));
+    Assert(wang_source("gui.wang","import \"../picker/src/FilePicker.wang\" as FilePicker;"));
+    Assert(!wang_source("TreeRows.wang","import \"../picker/src/FilePicker.wang\" as FilePicker;"));
 }
 
 @Test
@@ -226,15 +226,15 @@ fn own_font_has_no_platform_font_or_raw_host_calls(){
             Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
         }
     }
-    Assert(wang_source("gui.wang","import \"../font/src/Font.wang\" as ownfont;"));
-    Assert(!wang_source("TreeRows.wang","import \"../font/src/Font.wang\" as ownfont;"));
+    Assert(wang_source("gui.wang","import \"../font/src/Font.wang\" as Font;"));
+    Assert(!wang_source("TreeRows.wang","import \"../font/src/Font.wang\" as Font;"));
 }
 
 @Test
 fn typed_surface_uses_only_checked_provider_calls(){
     Assert(package_only(contents("surface/wang.toml")));Assert(package_only(contents("surface/v1/wang.toml")));
     const source=contents("surface/src/Surface.wang");const lines=source.Split("\n");var calls:int32=0;
-    for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import \"../v1/src/SurfaceV1.wang\" as v1;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0);
+    for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import \"../v1/src/SurfaceV1.wang\" as SurfaceV1;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0);
         if(line.IndexOf("Sys.")>=0){AssertEq(line.Split("Sys.").Len(),2);Assert(line.IndexOf("Sys.GuiTextureUpload(")>=0||line.IndexOf("Sys.GuiTextureClose(")>=0);calls+=1;}}
     AssertEq(calls,2);const v1=contents("surface/v1/src/SurfaceV1.wang").Split("\n");calls=0;
     for i in 0..v1.Len(){const line=v1[i].Trim();Assert(!line.StartsWith("import ")&&!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0);if(line.IndexOf("Sys.")>=0){AssertEq(line.Split("Sys.").Len(),2);Assert(line.IndexOf("Sys.GuiSurfaceOpen(")>=0||line.IndexOf("Sys.GuiSubmitFrame(")>=0||line.IndexOf("Sys.GuiReadback(")>=0||line.IndexOf("Sys.GuiSurfaceClose(")>=0);calls+=1;}}AssertEq(calls,4);
@@ -243,10 +243,10 @@ fn typed_surface_uses_only_checked_provider_calls(){
 @Test
 fn pure_input_is_host_independent(){
     Assert(package_only(contents("input/wang.toml")));const source=contents("input/src/Input.wang");const lines=source.Split("\n");
-    for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import binary;"||line=="import utf8;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);}
+    for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import Binary;"||line=="import Utf8;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);}
 }
 
 @Test
 fn pure_presentation_is_host_independent(){
-    Assert(package_only(contents("presentation/wang.toml")));const lines=contents("presentation/src/Presentation.wang").Split("\n");for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import binary;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);}
+    Assert(package_only(contents("presentation/wang.toml")));const lines=contents("presentation/src/Presentation.wang").Split("\n");for i in 0..lines.Len(){const line=lines[i].Trim();if(line.StartsWith("import ")){Assert(line=="import Binary;");}Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);}
 }
