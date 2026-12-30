@@ -1635,6 +1635,86 @@ def test_shard_report(value):
     return result
 
 
+
+MAX_CAPTURE_DIFF_INPUT=24<<20
+MAX_CAPTURE_DIFF_PIXELS=2097152
+
+
+def read_capture_diff_input(stream):
+    return read_semantic_input(stream,MAX_CAPTURE_DIFF_INPUT,"capture diff",{"before","after"},"capture diff requires before and after")
+
+
+def capture_diff_side(side):
+    import base64,binascii,struct
+    if not isinstance(side,dict) or side.keys()!={"expected","verified","bmpBase64"}:
+        fail("invalid capture diff side")
+    expected=side["expected"];verified=side["verified"]
+    if (not isinstance(expected,dict) or expected.keys()!={"instance","generation","frame","fingerprint","sha256"} or
+        not isinstance(expected["instance"],str) or not NAME.fullmatch(expected["instance"]) or
+        not isinstance(expected["sha256"],str) or not SHA.fullmatch(expected["sha256"])):
+        fail("invalid capture diff expected authority")
+    validate_stamp(expected,required=True)
+    if (not isinstance(verified,dict) or verified.keys()!={"instance","generation","frame","fingerprint","captureVerified","captureReceipt"} or
+        verified["captureVerified"] is not True or verified["instance"]!=expected["instance"] or verified["generation"]!=expected["generation"] or
+        not exact_integer(verified["frame"],expected["frame"],expected["frame"]) or verified["fingerprint"]!=expected["fingerprint"]):
+        fail("capture diff verified stamp mismatch")
+    receipt=verified["captureReceipt"]
+    keys={"schema","name","width","height","byteLength","frame","fingerprint","sha256"}
+    if (not isinstance(receipt,dict) or receipt.keys()!=keys or receipt["schema"]!="wang-gui-capture/v1" or
+        not exact_integer(receipt["frame"],expected["frame"],expected["frame"]) or receipt["fingerprint"]!=expected["fingerprint"] or
+        receipt["sha256"]!=expected["sha256"] or not isinstance(receipt["name"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.bmp",receipt["name"]) or
+        not exact_integer(receipt["width"],1,2048) or not exact_integer(receipt["height"],1,1536) or receipt["width"]*receipt["height"]>MAX_CAPTURE_DIFF_PIXELS):
+        fail("invalid capture diff receipt")
+    base=receipt["name"][:-4].upper()
+    if base in {"CON","PRN","AUX","NUL"} or re.fullmatch(r"(?:COM|LPT)[1-9]",base):
+        fail("invalid capture diff device name")
+    width=receipt["width"];height=receipt["height"];size=54+width*height*4
+    if not exact_integer(receipt["byteLength"],size,size):
+        fail("capture diff byte length mismatch")
+    encoded=side["bmpBase64"]
+    if not isinstance(encoded,str) or len(encoded)!=4*((size+2)//3) or not encoded.isascii():
+        fail("invalid capture diff base64 length")
+    try:
+        data=base64.b64decode(encoded,validate=True)
+    except (ValueError,binascii.Error):
+        fail("invalid capture diff base64")
+    # Canonical pad bits and exact encoding, not just a permissive decoder.
+    if len(data)!=size or base64.b64encode(data).decode("ascii")!=encoded:
+        fail("noncanonical capture diff base64")
+    if digest(data)!=expected["sha256"]:
+        fail("capture diff SHA-256 mismatch")
+    if (data[:2]!=b"BM" or struct.unpack_from("<I",data,2)[0]!=size or struct.unpack_from("<I",data,10)[0]!=54 or
+        struct.unpack_from("<I",data,14)[0]!=40 or struct.unpack_from("<iiHHII",data,18)!=(width,height,1,32,0,size-54)):
+        fail("capture diff BMP dimensions/format mismatch")
+    return width,height,data
+
+
+def capture_diff(value):
+    if not isinstance(value,dict) or value.keys()!={"before","after"}:
+        fail("invalid capture diff input")
+    width,height,before=capture_diff_side(value["before"])
+    w,h,after=capture_diff_side(value["after"])
+    if (width,height)!=(w,h):
+        fail("capture diff geometry mismatch")
+    header_equal=before[:54]==after[:54];byte_identical=before==after
+    count=0;maximum=0;min_x=width;min_y=height;max_x=-1;max_y=-1
+    if not byte_identical:
+        # BI_RGB32 with positive height: wire rows bottom-up, report top-left
+        # half-open pixel coordinates. Include all four stored BGRA bytes.
+        for row in range(height):
+            y=height-1-row
+            for x in range(width):
+                at=54+(row*width+x)*4
+                if before[at:at+4]==after[at:at+4]:
+                    continue
+                count+=1
+                min_x=min(min_x,x);min_y=min(min_y,y);max_x=max(max_x,x);max_y=max(max_y,y)
+                maximum=max(maximum,abs(before[at]-after[at]),abs(before[at+1]-after[at+1]),abs(before[at+2]-after[at+2]),abs(before[at+3]-after[at+3]))
+    equal=count==0
+    bbox=None if equal else {"x0":min_x,"y0":min_y,"x1":max_x+1,"y1":max_y+1}
+    return {"ok":equal,"code":"ok" if equal else "capture-pixel-mismatch","width":width,"height":height,"pixelCount":width*height,"changedPixels":count,"bbox":bbox,"maxChannelDelta":maximum,"headerEqual":header_equal,"byteIdentical":byte_identical}
+
+
 def verify_capture_response(active, request, result):
     if result.get("ok") is not True:
         return result
@@ -2099,6 +2179,7 @@ def main():
     commands.add_parser("semantic-assert",help="offline assert one complete compact snapshot against bounded declarative rules from stdin only")
     commands.add_parser("test-suite-report",help="offline aggregate bounded compact sequence and assertion receipts from stdin only")
     commands.add_parser("test-shard-report",help="offline aggregate bounded compact suite reports from stdin only")
+    commands.add_parser("capture-diff",help="offline exact compare two supplied verified BMP byte receipts from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -2157,6 +2238,8 @@ def main():
             result=test_suite_report(read_suite_input(sys.stdin.buffer))
         elif args.command=="test-shard-report":
             result=test_shard_report(read_shard_input(sys.stdin.buffer))
+        elif args.command=="capture-diff":
+            result=capture_diff(read_capture_diff_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
