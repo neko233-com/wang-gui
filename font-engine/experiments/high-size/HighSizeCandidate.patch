@@ -1,0 +1,283 @@
+diff --git a/font-engine/src/FontEngine.wang b/font-engine/src/FontEngine.wang
+--- a/font-engine/src/FontEngine.wang
++++ b/font-engine/src/FontEngine.wang
+@@ -1,6 +1,7 @@
+ // Optional compiler-owned stock0 font engine, independent from pure pinned Noto.
+ // No native pointer or user tools; only checked held bytes and typed Sys calls.
+ import "MaskIndex.wang" as MaskIndex;
++import "RegionWire.wang" as RegionWire;
+ @Version("1")
+ pub class FontInfo { Ok:bool;Code:string;Digest:string;FaceIndex:int32;FaceCount:int32;GlyphCount:int32;Units:int32;Ascender:int32;Descender:int32;Height:int32;Format:int32; }
+ pub class ShapedGlyph { Glyph:int32;Cluster:int32;Flags:int64;XAdvanceQ6:int32;YAdvanceQ6:int32;XOffsetQ6:int32;YOffsetQ6:int32;Missing:bool; }
+@@ -15,11 +16,13 @@
+ // Destination scale in physical quarter-pixels. Logical size is Q6,
+ // DPI and zoom are percentages. Round once, ties upward; never scale a mask.
+ // The current typed provider admits physical 8..64 px, including exact endpoints.
+-pub fn DestinationPpemQuarter(logicalQ6:int32,dpiPercent:int32,zoomPercent:int32)->int32{
++pub fn DestinationPpemQuarter(logicalQ6:int32,dpiPercent:int32,zoomPercent:int32)->int32{return DestinationPpemAtLimit(logicalQ6,dpiPercent,zoomPercent,256);}
++pub fn DestinationPpemQuarterAtSize(logicalQ6:int32,dpiPercent:int32,zoomPercent:int32)->int32{return DestinationPpemAtLimit(logicalQ6,dpiPercent,zoomPercent,2048);}
++fn DestinationPpemAtLimit(logicalQ6:int32,dpiPercent:int32,zoomPercent:int32,maxQuarter:int32)->int32{
+     if(logicalQ6<512||logicalQ6>4096||dpiPercent<100||dpiPercent>400||zoomPercent<25||zoomPercent>800){return 0;}
+     const n=(logicalQ6 as int64)*(dpiPercent as int64)*(zoomPercent as int64);
+     const den:int64=160000;
+-    if(n<32*den||n>256*den){return 0;}
++    if(n<32*den||n>(maxQuarter as int64)*den){return 0;}
+     return ((n+den/2)/den) as int32;
+ }
+ // Design-unit metrics rounded outward in physical Q6. These are baseline
+@@ -83,6 +86,18 @@
+     pub fn Raster(glyph:int32,ppemQuarter:int32,phaseX:int32,phaseY:int32,hint:int32)->GlyphMask{
+         if(!self.Ready()){return BadMask(self.Failure);}const r=Sys.FontFaceRaster(self.Handle,glyph,ppemQuarter,phaseX,phaseY,hint);if(!Result.IsOk(r)){return BadMask(Result.ErrorOr(r,"FontRasterFailed"));}
+         return DecodeMask(Result.UnwrapOr(r,Bytes.New(0)),self.InfoValue,glyph,ppemQuarter,phaseX,phaseY,hint);
++    }
++    // Candidate-only separate destination-size admission; original small APIs unchanged.
++    pub fn ShapeAtSize(text:string,ppemQuarter:int32,direction:int32,script:int32,language:string,features:bytes,hint:int32)->ShapedRun{
++        if(!self.Ready()){return BadShape(self.Failure);}const r=Sys.FontFaceShapeAtSize(self.Handle,ppemQuarter,direction,script,language,features,text,hint);if(!Result.IsOk(r)){return BadShape(Result.ErrorOr(r,"FontShapeFailed"));}
++        return DecodeShape(Result.UnwrapOr(r,Bytes.New(0)),self.InfoValue,text,ppemQuarter,direction,hint);
++    }
++    pub fn RasterRegion(request:RegionWire.RegionRequest)->RegionWire.RasterRegion{
++        if(!self.Ready()){return RegionWire.RejectedRegion(self.Failure);}
++        if(request.Digest!=self.InfoValue.Digest||request.FaceIndex!=self.InfoValue.FaceIndex||request.Glyph<1||request.Glyph>=self.InfoValue.GlyphCount){return RegionWire.RejectedRegion("RegionFaceMismatch");}
++        const r=Sys.FontFaceRasterRegion(self.Handle,request.Glyph,request.PpemQuarter,request.PhaseX,request.PhaseY,request.Hint,request.Left,request.Top,request.Width,request.Height);
++        if(!Result.IsOk(r)){return RegionWire.RejectedRegion(Result.ErrorOr(r,"FontRasterFailed"));}
++        return RegionWire.DecodeRegion(Result.UnwrapOr(r,Bytes.New(0)),request);
+     }
+     pub fn CloseOwned()->CloseStatus{
+         if(!self.Ready()){return new CloseStatus{Ok:false,Code:"InvalidFontHandle"};}const r=Sys.FontFaceClose(self.Handle);if(!Result.UnwrapOr(r,false)){return new CloseStatus{Ok:false,Code:Result.ErrorOr(r,"FontCloseFailed")};}self.Handle=0;self.Failure="Closed";return new CloseStatus{Ok:true,Code:""};
+diff --git a/font-engine/src/RegionWire.wang b/font-engine/src/RegionWire.wang
+--- a/font-engine/src/RegionWire.wang
++++ b/font-engine/src/RegionWire.wang
+@@ -39,3 +39,6 @@
+ pub fn SameRegionMetrics(a:RasterRegion,b:RasterRegion)->bool{
+     return a.Ok&&b.Ok&&a.Digest==b.Digest&&a.FaceIndex==b.FaceIndex&&a.Glyph==b.Glyph&&a.PpemQuarter==b.PpemQuarter&&a.PhaseX==b.PhaseX&&a.PhaseY==b.PhaseY&&a.Hint==b.Hint&&a.ControlLeft==b.ControlLeft&&a.ControlTop==b.ControlTop&&a.ControlRight==b.ControlRight&&a.ControlBottom==b.ControlBottom&&a.AdvanceXQ6==b.AdvanceXQ6&&a.AdvanceYQ6==b.AdvanceYQ6;
+ }
++
++// Candidate-only provider error forwarding, no fabricated successful tile.
++pub fn RejectedRegion(code:string)->RasterRegion{return Bad(code);}
+diff --git a/font-engine/src/LabelRegions.wang b/font-engine/src/LabelRegions.wang
+new file mode 100644
+--- /dev/null
++++ b/font-engine/src/LabelRegions.wang
+@@ -0,0 +1,87 @@
++// Candidate-only physical-size region layout: shape exact nonempty LTR
++// Han/Latin runs, one glyph metadata row, independent clipped raster tile rows.
++import "FontEngine.wang" as FontEngine;
++import "LabelSegments.wang" as Segments;
++import "RegionWire.wang" as RegionWire;
++import "GlyphRegions.wang" as GlyphRegions;
++pub class LabelRequest{
++    readonly Text:string;readonly HanLanguage:string;readonly LatinLanguage:string;
++    readonly LogicalQ6:int32;readonly DpiPercent:int32;readonly ZoomPercent:int32;
++    readonly PenXQ6:int64;readonly BaselineYQ6:int64;readonly Width:int32;readonly Height:int32;
++    readonly TileBudget:int32;readonly AlphaBudget:int64;readonly DrawPixelBudget:int64;
++}
++pub class RegionGlyph{
++    readonly Glyph:int32;readonly Cluster:int32;readonly Face:int32;
++    readonly PixelX:int64;readonly PixelY:int64;readonly PhaseX:int32;readonly PhaseY:int32;
++    readonly XAdvanceQ6:int32;readonly YAdvanceQ6:int32;readonly TileFirst:int32;readonly TileCount:int32;
++}
++pub class RegionDraw{readonly Mask:int32;readonly ScreenX:int64;readonly ScreenY:int64;}
++pub class RegionLabel{
++    readonly Ok:bool;readonly Code:string;readonly PpemQuarter:int32;readonly EndPenXQ6:int64;readonly EndPenYQ6:int64;
++    readonly Width:int32;readonly Height:int32;readonly Glyphs:[RegionGlyph];readonly Masks:[RegionWire.RasterRegion];readonly Draws:[RegionDraw];readonly AlphaBytes:int64;readonly DrawPixels:int64;
++}
++fn Bad(code:string)->RegionLabel{return new RegionLabel{Ok:false,Code:code,PpemQuarter:0,EndPenXQ6:0,EndPenYQ6:0,Width:0,Height:0,Glyphs:[],Masks:[],Draws:[],AlphaBytes:0,DrawPixels:0};}
++fn Q6(v:int64)->bool{return v>= -268435456&&v<=268435456;}
++fn Request(info:FontEngine.FontInfo,glyph:int32,ppem:int32,px:int32,py:int32,left:int32,top:int32,w:int32,h:int32)->RegionWire.RegionRequest{
++    return new RegionWire.RegionRequest{Digest:info.Digest,FaceIndex:info.FaceIndex,Glyph:glyph,PpemQuarter:ppem,PhaseX:px,PhaseY:py,Hint:0,Left:left,Top:top,Width:w,Height:h};
++}
++fn Raster(primary:FontEngine.Face,fallback:FontEngine.Face,choice:int32,r:RegionWire.RegionRequest)->RegionWire.RasterRegion{
++    if(choice==0){return primary.RasterRegion(r);}return fallback.RasterRegion(r);
++}
++pub fn Key(r:RegionWire.RegionRequest)->string{
++    // Complete candidate tuple for default unvaried Normal face. No
++    // cross-session cache; held face owner verified by Face.RasterRegion.
++    return "region:"+Crypto.Sha256("wgregion/1:"+r.Digest+":"+ToString(r.FaceIndex)+":"+ToString(r.Glyph)+":"+ToString(r.PpemQuarter)+":"+ToString(r.PhaseX)+":"+ToString(r.PhaseY)+":"+ToString(r.Hint)+":"+ToString(r.Left)+":"+ToString(r.Top)+":"+ToString(r.Width)+":"+ToString(r.Height));
++}
++fn Exact(m:RegionWire.RasterRegion,r:RegionWire.RegionRequest)->bool{
++    return m.Ok&&m.Digest==r.Digest&&m.FaceIndex==r.FaceIndex&&m.Glyph==r.Glyph&&m.PpemQuarter==r.PpemQuarter&&m.PhaseX==r.PhaseX&&m.PhaseY==r.PhaseY&&m.Hint==r.Hint&&m.Left==r.Left&&m.Top==r.Top&&m.Width==r.Width&&m.Height==r.Height;
++}
++pub fn MaskKey(m:RegionWire.RasterRegion)->string{
++    return Key(new RegionWire.RegionRequest{Digest:m.Digest,FaceIndex:m.FaceIndex,Glyph:m.Glyph,PpemQuarter:m.PpemQuarter,PhaseX:m.PhaseX,PhaseY:m.PhaseY,Hint:m.Hint,Left:m.Left,Top:m.Top,Width:m.Width,Height:m.Height});
++}
++pub fn Prepare(primary:FontEngine.Face,fallback:FontEngine.Face,r:LabelRequest)->RegionLabel{
++    const ppem=FontEngine.DestinationPpemQuarterAtSize(r.LogicalQ6,r.DpiPercent,r.ZoomPercent);
++    if(ppem<32||ppem>2048||!Q6(r.PenXQ6)||!Q6(r.BaselineYQ6)||r.Width<1||r.Height<1||r.Width>16384||r.Height>16384||r.TileBudget<1||r.TileBudget>256||r.AlphaBudget<1||r.AlphaBudget>2097152||r.DrawPixelBudget<1||r.DrawPixelBudget>4194304){return Bad("RegionLayoutBudgetOrScale");}
++    if(!primary.Ready()||!fallback.Ready()){return Bad("FontNotReady");}
++    const s=Segments.SegmentLabel(r.Text,r.HanLanguage,r.LatinLanguage);if(!s.Ok){return Bad(s.Code);}
++    const pi=primary.Info();const fi=fallback.Info();if(!pi.Ok||!fi.Ok){return Bad("FontNotReady");}
++    const view=new GlyphRegions.Bounds{X:0,Y:0,Width:r.Width,Height:r.Height};
++    var x=r.PenXQ6;var y=r.BaselineYQ6;var alpha:int64=0;var drawPixels:int64=0;
++    var glyphs:[RegionGlyph]=[];var masks:[RegionWire.RasterRegion]=[];var draws:[RegionDraw]=[];var metrics:[RegionWire.RasterRegion]=[];
++    const metricsIndex:Map<string,int32> = Map.New();const tileIndex:Map<string,int32> = Map.New();
++    for i in 0..s.Runs.Len(){
++        const run=s.Runs[i];var choice:int32=0;var info=primary.Info();
++        var shaped=primary.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);
++        if(!shaped.Ok){return Bad(shaped.Code);}
++        if(shaped.Missing!=0){choice=1;info=fallback.Info();shaped=fallback.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);}
++        if(!shaped.Ok||shaped.Missing!=0||shaped.PpemQuarter!=ppem||shaped.Digest!=info.Digest||shaped.FaceIndex!=info.FaceIndex||shaped.Direction!=1||shaped.Hint!=0||shaped.InputBytes!=run.End-run.Start||shaped.Glyphs.Len()>1024-glyphs.Len()){return Bad("RegionShapeIdentityOrMissing");}
++        for j in 0..shaped.Glyphs.Len(){
++            const g=shaped.Glyphs[j];if(g.Glyph<1||g.Glyph>=info.GlyphCount||g.Cluster<0||g.Cluster>=run.End-run.Start){return Bad("RegionGlyph");}
++            const px=FontEngine.PositionFromQ6(x+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(y-g.YOffsetQ6 as int64);if(!px.Ok||!py.Ok){return Bad("RegionPosition");}
++            // A single-pixel probe discovers true provider control/advance.
++            // Cache only candidate-local exact glyph/phase/face/size entries.
++            const probe=Request(info,g.Glyph,ppem,px.Phase,py.Phase,0,0,1,1);const mk=Key(probe);var mi=metricsIndex.GetOr(mk,-1);
++            if(mi<0){const m=Raster(primary,fallback,choice,probe);if(!m.Ok){return Bad(m.Code);}mi=metrics.Len();metrics.Push(m);metricsIndex.Set(mk,mi);}
++            const m=metrics[mi];if(!Exact(m,probe)){return Bad("RegionMetricKey");}const w=m.ControlRight-m.ControlLeft;const h=m.ControlBottom-m.ControlTop;const first=draws.Len();
++            if(w>0&&h>0){
++                const ink=new GlyphRegions.Bounds{X:px.Pixel+m.ControlLeft as int64,Y:py.Pixel+m.ControlTop as int64,Width:w,Height:h};
++                const remaining=Math.Imin(64,r.TileBudget-draws.Len()) as int32;
++                const plan=GlyphRegions.Plan(ink,view,remaining,Math.Imin(1048576,r.DrawPixelBudget-drawPixels));if(!plan.Ok){return Bad("RegionPlanLimit");}
++                drawPixels+=plan.VisiblePixels;
++                for k in 0..plan.Count{
++                    const tile=GlyphRegions.RegionAt(plan,k);if(!tile.Ok){return Bad("RegionPlan");}
++                    const tr=Request(info,g.Glyph,ppem,px.Phase,py.Phase,m.ControlLeft+tile.LocalX,m.ControlTop+tile.LocalY,tile.Width,tile.Height);
++                    const key=Key(tr);var index=tileIndex.GetOr(key,-1);
++                    if(index<0){const n=(tile.Width as int64)*(tile.Height as int64);if(n>r.AlphaBudget-alpha){return Bad("RegionAlphaBudget");}
++                        const mask=Raster(primary,fallback,choice,tr);if(!mask.Ok||!RegionWire.SameRegionMetrics(m,mask)){return Bad("RegionRasterMetrics");}index=masks.Len();masks.Push(mask);alpha+=n;tileIndex.Set(key,index);
++                    }
++                    if(!Exact(masks[index],tr)||!RegionWire.SameRegionMetrics(m,masks[index])){return Bad("RegionTileKey");}
++                    draws.Push(new RegionDraw{Mask:index,ScreenX:tile.X,ScreenY:tile.Y});
++                }
++            }
++            glyphs.Push(new RegionGlyph{Glyph:g.Glyph,Cluster:run.Start+g.Cluster,Face:choice,PixelX:px.Pixel,PixelY:py.Pixel,PhaseX:px.Phase,PhaseY:py.Phase,XAdvanceQ6:g.XAdvanceQ6,YAdvanceQ6:g.YAdvanceQ6,TileFirst:first,TileCount:draws.Len()-first});
++            x+=g.XAdvanceQ6 as int64;y-=g.YAdvanceQ6 as int64;if(!Q6(x)||!Q6(y)){return Bad("RegionPenRange");}
++        }
++    }
++    return new RegionLabel{Ok:true,Code:"",PpemQuarter:ppem,EndPenXQ6:x,EndPenYQ6:y,Width:r.Width,Height:r.Height,Glyphs:glyphs,Masks:masks,Draws:draws,AlphaBytes:alpha,DrawPixels:drawPixels};
++}
+diff --git a/font-engine/src/RegionAtlas.wang b/font-engine/src/RegionAtlas.wang
+new file mode 100644
+--- /dev/null
++++ b/font-engine/src/RegionAtlas.wang
+@@ -0,0 +1,63 @@
++// Candidate-only: same deterministic Atlas and WGDL/v2 texture renderer.
++// Region tiles are not old whole-glyph keys; exact crop is part of identity.
++import "LabelRegions.wang" as LabelRegions;
++import "../../atlas/src/Atlas.wang" as Atlas;
++import "../../drawlist/src/DrawList.wang" as DrawList;
++pub class TileDraw{readonly PageIndex:int32;readonly AtlasX:int32;readonly AtlasY:int32;readonly Width:int32;readonly Height:int32;readonly X:int64;readonly Y:int64;}
++pub class RegionAtlas{
++    readonly Ok:bool;readonly Code:string;readonly Width:int32;readonly Height:int32;
++    readonly Fingerprint:string;readonly Pages:[Atlas.PageData];readonly Draws:[TileDraw];
++}
++fn Bad(code:string)->RegionAtlas{return new RegionAtlas{Ok:false,Code:code,Width:0,Height:0,Fingerprint:"",Pages:[],Draws:[]};}
++fn BadPacket(code:string)->DrawList.DrawPacket{return new DrawList.DrawPacket{Ok:false,Error:code,Data:Bytes.New(0),Sha256:"",HitSha256:"",Commands:0,Hits:0};}
++pub fn Prepare(l:LabelRegions.RegionLabel)->RegionAtlas{
++    if(!l.Ok||l.Width<1||l.Height<1||l.Width>16384||l.Height>16384||l.PpemQuarter<32||l.PpemQuarter>2048||l.Masks.Len()>256||l.Draws.Len()>256||l.AlphaBytes<0||l.AlphaBytes>2097152||l.DrawPixels<0||l.DrawPixels>4194304){return Bad("InvalidRegionLabel");}
++    var specs:[Atlas.TileSpec]=[];var payloads:[Atlas.Payload]=[];const ids:Map<string,int32> = Map.New();
++    var alpha:int64=0;
++    for i in 0..l.Masks.Len(){
++        const m=l.Masks[i];if(!m.Ok||m.PpemQuarter!=l.PpemQuarter||m.Width<1||m.Width>128||m.Height<1||m.Height>128||m.Hint!=0){return Bad("InvalidRegionMask");}
++        const key=LabelRegions.MaskKey(m);if(ids.Has(key)){return Bad("DuplicateRegionMask");}
++        const tile=Atlas.MakeGlyphTile(key,m.Width,m.Height,m.CopyAlpha());if(!tile.Ok){return Bad(tile.Code);}
++        alpha+=(m.Width as int64)*(m.Height as int64);if(alpha>l.AlphaBytes){return Bad("RegionAlphaBudget");}
++        ids.Set(key,i);specs.Push(new Atlas.TileSpec{Id:key,Width:m.Width,Height:m.Height});payloads.Push(tile);
++    }
++    if(alpha!=l.AlphaBytes){return Bad("RegionAlphaCount");}
++    const plan=Atlas.BuildAtlas(specs,512,512,1,4);if(!plan.Ok){return Bad(plan.Code);}
++    var pages:[Atlas.PageData]=[];const placements:Map<string,int32> = Map.New();
++    for j in 0..plan.Placements.Len(){placements.Set(plan.Placements[j].Id,j);}
++    for page in 0..plan.Pages.Len(){
++        var selected:[Atlas.Payload]=[];
++        for j in 0..plan.Placements.Len(){const loc=plan.Placements[j];if(loc.PageIndex==page){
++            const index=ids.GetOr(loc.Id,-1);if(index<0){return Bad("MissingRegionPayload");}
++            const t=payloads[index];selected.Push(Atlas.MakeRgbaTile(t.Id,t.Width,t.Height,t.Data));
++        }}
++        const data=Atlas.MaterializePage(plan,page,selected);if(!data.Ok){return Bad(data.Code);}pages.Push(data);
++    }
++    var draws:[TileDraw]=[];var pixels:int64=0;
++    for i in 0..l.Draws.Len(){
++        const d=l.Draws[i];if(d.Mask<0||d.Mask>=l.Masks.Len()){return Bad("InvalidRegionDraw");}const m=l.Masks[d.Mask];
++        const k=LabelRegions.MaskKey(m);const index=placements.GetOr(k,-1);if(index<0){return Bad("MissingRegionPlacement");}
++        const loc=plan.Placements[index];
++        if(loc.Width!=m.Width||loc.Height!=m.Height||d.ScreenX<0||d.ScreenY<0||d.ScreenX>l.Width as int64-m.Width as int64||d.ScreenY>l.Height as int64-m.Height as int64){return Bad("RegionDrawBounds");}
++        pixels+=(m.Width as int64)*(m.Height as int64);if(pixels>l.DrawPixels){return Bad("RegionDrawBudget");}
++        draws.Push(new TileDraw{PageIndex:loc.PageIndex,AtlasX:loc.X,AtlasY:loc.Y,Width:loc.Width,Height:loc.Height,X:d.ScreenX,Y:d.ScreenY});
++    }
++    if(pixels!=l.DrawPixels){return Bad("RegionDrawCount");}
++    return new RegionAtlas{Ok:true,Code:"",Width:l.Width,Height:l.Height,Fingerprint:plan.Fingerprint,Pages:pages,Draws:draws};
++}
++fn Q16(n:int32,total:int32)->int64{return ((n as int64)*65536+total/2)/total;}
++// Resource handles are supplied only by caller's exact checked texture
++// surface; generic packet writer and provider enforce texture/frame authority.
++// Private candidate frame; all tiles encode nearest 1:1 destination geometry.
++pub fn BuildFrame(a:RegionAtlas,bindings:[DrawList.GlyphPageBinding],clearRGB:int64,rgb:int64,opacity:int64)->DrawList.DrawPacket{
++    if(!a.Ok||a.Draws.Len()>256||a.Pages.Len()>4||bindings.Len()!=a.Pages.Len()||clearRGB<0||clearRGB>16777215||rgb<0||rgb>16777215||opacity<0||opacity>255){return BadPacket("InvalidRegionAtlas");}
++    for i in 0..bindings.Len(){const b=bindings[i];const p=a.Pages[i];if(!p.Ok||p.Width<1||p.Width>512||p.Height<1||p.Height>512||p.Data.Len()!=p.Width*p.Height*4||b.PageIndex!=i||b.Handle<=0||b.Width!=p.Width||b.Height!=p.Height||b.ContentSha256!=Crypto.Sha256Hex(Crypto.HexEncode(p.Data))){return BadPacket("RegionPageMismatch");}
++        for j in 0..i{if(bindings[j].Handle==b.Handle){return BadPacket("DuplicateRegionPage");}}
++    }
++    var frame=DrawList.CreateTextureFrame(a.Width,a.Height,clearRGB,512,0);
++    for i in 0..a.Draws.Len(){const d=a.Draws[i];if(d.PageIndex<0||d.PageIndex>=bindings.Len()||d.Width<1||d.Width>128||d.Height<1||d.Height>128||d.AtlasX<0||d.AtlasY<0||d.X<0||d.Y<0||d.X>a.Width as int64-d.Width as int64||d.Y>a.Height as int64-d.Height as int64){return BadPacket("RegionDrawBounds");}
++        const b=bindings[d.PageIndex];if(d.AtlasX>b.Width-d.Width||d.AtlasY>b.Height-d.Height){return BadPacket("RegionOutsidePage");}
++        if(!frame.TextureRectangle(b.Handle,0,d.X,d.Y,d.Width,d.Height,Q16(d.AtlasX,b.Width),Q16(d.AtlasY,b.Height),Q16(d.AtlasX+d.Width,b.Width),Q16(d.AtlasY+d.Height,b.Height),rgb,opacity)){return BadPacket("RegionTextureFrame");}
++    }
++    return frame.PacketV2();
++}
+diff --git a/font-engine/examples/HighSizeRegionRow.wang b/font-engine/examples/HighSizeRegionRow.wang
+new file mode 100644
+--- /dev/null
++++ b/font-engine/examples/HighSizeRegionRow.wang
+@@ -0,0 +1,62 @@
++// Candidate-only native independent reference. No physical desktop/GPU claim.
++import "../src/FontEngine.wang" as FontEngine;
++import "../src/LabelRegions.wang" as LabelRegions;
++import "../src/LabelSegments.wang" as Segments;
++import "../src/RegionWire.wang" as RegionWire;
++import "../src/RegionAtlas.wang" as RegionAtlas;
++import "../../drawlist/src/DrawList.wang" as DrawList;
++fn Equal(a:bytes,b:bytes){AssertEq(a.Len(),b.Len());for i in 0..a.Len(){AssertEq(a[i],b[i]);}}
++fn Blend(s:int32,d:int32,a:int32)->int32{return (s*a+d*(255-a)+127)/255;}
++fn Request(info:FontEngine.FontInfo,glyph:int32,ppem:int32,px:int32,py:int32,left:int32,top:int32,w:int32,h:int32)->RegionWire.RegionRequest{
++    return new RegionWire.RegionRequest{Digest:info.Digest,FaceIndex:info.FaceIndex,Glyph:glyph,PpemQuarter:ppem,PhaseX:px,PhaseY:py,Hint:0,Left:left,Top:top,Width:w,Height:h};
++}
++fn Reference(primary:FontEngine.Face,fallback:FontEngine.Face,r:LabelRegions.LabelRequest,actual:LabelRegions.RegionLabel)->bytes{
++    const out=Bytes.New(r.Width*r.Height*4);for i in 0..(r.Width*r.Height){const at=i*4;out[at]=32;out[at+1]=33;out[at+2]=38;out[at+3]=255;}
++    const segments=Segments.SegmentLabel(r.Text,r.HanLanguage,r.LatinLanguage);Assert(segments.Ok);const ppem=actual.PpemQuarter;
++    var x=r.PenXQ6;var y=r.BaselineYQ6;var gi:int32=0;var hasInk=false;
++    for i in 0..segments.Runs.Len(){
++        const run=segments.Runs[i];var choice:int32=0;var info=primary.Info();var shaped=primary.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);Assert(shaped.Ok);
++        if(shaped.Missing>0){choice=1;info=fallback.Info();shaped=fallback.ShapeAtSize(run.Text,ppem,1,FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),0);}Assert(shaped.Ok&&shaped.Missing==0);
++        for j in 0..shaped.Glyphs.Len(){
++            const g=shaped.Glyphs[j];const px=FontEngine.PositionFromQ6(x+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(y-g.YOffsetQ6 as int64);Assert(px.Ok&&py.Ok);Assert(gi<actual.Glyphs.Len());
++            const a=actual.Glyphs[gi];AssertEq(a.Glyph,g.Glyph);AssertEq(a.Cluster,run.Start+g.Cluster);AssertEq(a.Face,choice);AssertEq(a.PixelX,px.Pixel);AssertEq(a.PixelY,py.Pixel);AssertEq(a.PhaseX,px.Phase);AssertEq(a.PhaseY,py.Phase);AssertEq(a.XAdvanceQ6,g.XAdvanceQ6);AssertEq(a.YAdvanceQ6,g.YAdvanceQ6);gi+=1;
++            const probe=Request(info,g.Glyph,ppem,px.Phase,py.Phase,0,0,1,1);var m=primary.RasterRegion(probe);if(choice==1){m=fallback.RasterRegion(probe);}Assert(m.Ok);
++            const l=Math.Imax(0,px.Pixel+m.ControlLeft as int64);const t=Math.Imax(0,py.Pixel+m.ControlTop as int64);const rr=Math.Imin(r.Width as int64,px.Pixel+m.ControlRight as int64);const bb=Math.Imin(r.Height as int64,py.Pixel+m.ControlBottom as int64);
++            // Independent clip partitions at 61×59 (not the production 128
++            // grid), direct provider alpha and integer code-value blend.
++            var sy=t;while(sy<bb){const th=Math.Imin(59,bb-sy) as int32;var sx=l;
++                while(sx<rr){const tw=Math.Imin(61,rr-sx) as int32;const req=Request(info,g.Glyph,ppem,px.Phase,py.Phase,(sx-px.Pixel) as int32,(sy-py.Pixel) as int32,tw,th);
++                    var tile=primary.RasterRegion(req);if(choice==1){tile=fallback.RasterRegion(req);}Assert(tile.Ok&&RegionWire.SameRegionMetrics(m,tile));
++                    for yy in 0..th{for xx in 0..tw{const a0=tile.AlphaAt(xx,yy);Assert(a0>=0);if(a0>0){hasInk=true;const at=(((sy+yy as int64)*(r.Width as int64)+sx+xx as int64)*4) as int32;out[at]=Blend(242,out[at] as int32,a0);out[at+1]=Blend(244,out[at+1] as int32,a0);out[at+2]=Blend(247,out[at+2] as int32,a0);}}}
++                    sx+=tw as int64;
++                }sy+=th as int64;
++            }
++            x+=g.XAdvanceQ6 as int64;y-=g.YAdvanceQ6 as int64;
++        }
++    }
++    Assert(hasInk);AssertEq(gi,actual.Glyphs.Len());AssertEq(x,actual.EndPenXQ6);AssertEq(y,actual.EndPenYQ6);return out;
++}
++fn AtlasPixels(l:LabelRegions.RegionLabel,owner:int64)->bytes{
++    const atlas=RegionAtlas.Prepare(l);Assert(atlas.Ok);var cpu=DrawList.CreateCpuTextureSurface(l.Width,l.Height,1048576,owner);Assert(cpu.Ok);
++    var bindings:[DrawList.GlyphPageBinding]=[];
++    for i in 0..atlas.Pages.Len(){const p=atlas.Pages[i];const u=cpu.UploadTexture(p.Width,p.Height,p.Data);Assert(u.Ok);bindings.Push(new DrawList.GlyphPageBinding{PageIndex:i,Width:p.Width,Height:p.Height,ContentSha256:Crypto.Sha256Hex(Crypto.HexEncode(p.Data)),Handle:u.Handle});}
++    const packet=RegionAtlas.BuildFrame(atlas,bindings,0x202126,0xf2f4f7,255);Assert(packet.Ok);AssertEq(packet.Commands,l.Draws.Len()*2);AssertEq(cpu.SubmitV2(packet.Data),"");
++    const read=cpu.Readback((l.Width as int64)*(l.Height as int64)*4);Assert(read.Ok);Assert(cpu.Close());return read.Data;
++}
++fn Row(primary:FontEngine.Face,fallback:FontEngine.Face,directP:FontEngine.Face,directF:FontEngine.Face,text:string,logical:int32,dpi:int32,zoom:int32,expect:int32,owner:int64){
++    const r=new LabelRegions.LabelRequest{Text:text,HanLanguage:"zh-cn",LatinLanguage:"en",LogicalQ6:logical,DpiPercent:dpi,ZoomPercent:zoom,PenXQ6:784,BaselineYQ6:4608,Width:640,Height:96,TileBudget:256,AlphaBudget:2097152,DrawPixelBudget:4194304};
++    const l=LabelRegions.Prepare(primary,fallback,r);Assert(l.Ok);AssertEq(l.PpemQuarter,expect);
++    const reference=Reference(directP,directF,r,l);Equal(reference,AtlasPixels(l,owner));
++    const hash=Crypto.Sha256Hex(Crypto.HexEncode(reference));if(expect==250){AssertEq(hash,"6495f43958fd2acbe6f9b0eeb14443f73014c2367180f935c0e328265de34654");}
++    Io.Println("candidate_ppem_quarter="+ToString(expect)+" tiles="+ToString(l.Draws.Len())+" unique="+ToString(l.Masks.Len())+" alpha_bytes="+ToString(l.AlphaBytes)+" rgba="+hash);
++}
++fn main(){
++    const sans="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";const serif="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
++    const p=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sans,0);const f=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serif,0);
++    const dp=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sans,0);const df=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serif,0);Assert(p.Ready()&&f.Ready()&&dp.Ready()&&df.Ready());
++    const text="骨骼 · 变换 · 齿轮  AV  Il1  é  00:12.5";
++    Row(p,f,dp,df,text,768,200,260,250,1001);Row(p,f,dp,df,text,768,200,270,259,1002);Row(p,f,dp,df,text,768,200,400,384,1003);
++    Row(p,f,dp,df,"骨 AV",4096,100,800,2048,1004);
++    AssertEq(FontEngine.DestinationPpemQuarter(768,200,270),0);AssertEq(FontEngine.DestinationPpemQuarterAtSize(4096,200,500),0);
++    Assert(Result.UnwrapOr(FontEngine.Close(p),false)&&Result.UnwrapOr(FontEngine.Close(f),false)&&Result.UnwrapOr(FontEngine.Close(dp),false)&&Result.UnwrapOr(FontEngine.Close(df),false));
++}
