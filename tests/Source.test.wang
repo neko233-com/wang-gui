@@ -251,26 +251,57 @@ fn typed_surface_uses_only_checked_provider_calls(){
     for i in 0..v1.Len(){const line=v1[i].Trim();Assert(!line.StartsWith("import ")&&!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0);if(line.IndexOf("Sys.")>=0){AssertEq(line.Split("Sys.").Len(),2);Assert(line.IndexOf("Sys.GuiSurfaceOpen(")>=0||line.IndexOf("Sys.GuiSubmitFrame(")>=0||line.IndexOf("Sys.GuiReadback(")>=0||line.IndexOf("Sys.GuiSurfaceClose(")>=0);calls+=1;}}AssertEq(calls,4);
 }
 
+// Exact reviewed pure-input module graph. No generic local-import bypass:
+// every file and every edge is explicit, unique and count checked.
+fn pure_input_import_count(filename:string)->int32{
+    if(filename=="Input.wang"){return 6;}
+    if(filename=="TextSelection.wang"){return 4;}
+    if(filename=="Grapheme.wang"||filename=="WordBoundary.wang"){return 2;}
+    if(filename=="GraphemeData.wang"||filename=="WordData.wang"||filename=="ScrollMotion.wang"){return 0;}
+    return -1;
+}
+fn pure_input_import_allowed(filename:string,line:string)->bool{
+    if(filename=="Input.wang"){
+        return line=="import Binary;"||line=="import Utf8;"||line=="import \"Grapheme.wang\" as Grapheme;"||line=="import \"WordBoundary.wang\" as WordBoundary;"||line=="import \"TextSelection.wang\" as TextSelection;"||line=="import \"ScrollMotion.wang\" as ScrollMotion;";
+    }
+    if(filename=="TextSelection.wang"){
+        return line=="import Utf8;"||line=="import Binary;"||line=="import \"Grapheme.wang\" as Grapheme;"||line=="import \"WordBoundary.wang\" as WordBoundary;";
+    }
+    if(filename=="Grapheme.wang"){return line=="import Utf8;"||line=="import \"GraphemeData.wang\" as GraphemeData;";}
+    if(filename=="WordBoundary.wang"){return line=="import Utf8;"||line=="import \"WordData.wang\" as WordData;";}
+    return false;
+}
+fn pure_input_source(filename:string,source:string)->bool{
+    const expected=pure_input_import_count(filename);if(expected<0){return false;}
+    const imports:Map<string,bool> = Map.New();const lines=source.Split("\n");
+    for i in 0..lines.Len(){const line=lines[i].Trim();
+        if(line.StartsWith("import ")){if(!pure_input_import_allowed(filename,line)||imports.Has(line)){return false;}imports.Set(line,true);}
+        if(line.StartsWith("extern ")||line.StartsWith("pub extern ")||line.IndexOf("Ptr.")>=0||line.IndexOf("Sys.")>=0){return false;}
+    }
+    return imports.Len()==expected;
+}
 @Test
 fn pure_input_is_host_independent(){
     Assert(package_only(contents("input/wang.toml")));
-    for filename in ["Input.wang","Grapheme.wang","GraphemeData.wang","TextSelection.wang","ScrollMotion.wang"]{
-        const lines=contents("input/src/"+filename).Split("\n");var imports:int32=0;
-        for i in 0..lines.Len(){const line=lines[i].Trim();
-            if(line.StartsWith("import ")){
-                imports+=1;
-                if(filename=="Input.wang"){Assert(line=="import Binary;"||line=="import Utf8;"||line=="import \"Grapheme.wang\" as Grapheme;"||line=="import \"TextSelection.wang\" as TextSelection;"||line=="import \"ScrollMotion.wang\" as ScrollMotion;");}
-                else if(filename=="Grapheme.wang"){Assert(line=="import Utf8;"||line=="import \"GraphemeData.wang\" as GraphemeData;");}
-                else if(filename=="TextSelection.wang"){Assert(line=="import Utf8;"||line=="import Binary;"||line=="import \"Grapheme.wang\" as Grapheme;");}
-                else{Assert(false);}
-            }
-            Assert(!line.StartsWith("extern ")&&!line.StartsWith("pub extern ")&&line.IndexOf("Ptr.")<0&&line.IndexOf("Sys.")<0);
-        }
-        if(filename=="Input.wang"){AssertEq(imports,5);}
-        else if(filename=="Grapheme.wang"){AssertEq(imports,2);}
-        else if(filename=="TextSelection.wang"){AssertEq(imports,3);}
-        else{AssertEq(imports,0);}
-    }
+    const result=Sys.FsWalk("input/src");Assert(Json.AsBool(Json.Get(result,"ok")));const files=Json.Get(result,"value");AssertEq(Json.Len(files),7);
+    const seen:Map<string,bool> = Map.New();
+    for i in 0..7{const filename=Json.AsString(Json.Get(files,"["+ToString(i)+"]"));Assert(!seen.Has(filename));seen.Set(filename,true);Assert(pure_input_source(filename,contents("input/src/"+filename)));}
+    AssertEq(seen.Len(),7);
+}
+@Test
+fn pure_input_refuses_unapproved_imports_duplicate_edges_and_native_calls(){
+    const valid="import Utf8;\nimport \"WordData.wang\" as WordData;";
+    Assert(pure_input_source("WordBoundary.wang",valid));Assert(pure_input_source("WordData.wang",""));
+    Assert(!pure_input_source("WordBoundary.wang","import Utf8;\nimport Utf8;"));
+    Assert(!pure_input_source("WordBoundary.wang","import Utf8;"));
+    Assert(!pure_input_source("WordBoundary.wang",valid+"\nimport FileSystem;"));
+    Assert(!pure_input_source("WordBoundary.wang","import Utf8;\nimport \"../WordData.wang\" as WordData;"));
+    Assert(!pure_input_source("WordBoundary.wang","import Utf8;\nimport \"WordData.wang\" as data;"));
+    Assert(!pure_input_source("WordData.wang","import Utf8;"));Assert(!pure_input_source("Unreviewed.wang",""));
+    Assert(!pure_input_source("WordBoundary.wang",valid+"\nPtr.Resolve(lib,name);"));
+    Assert(!pure_input_source("WordBoundary.wang",valid+"\nSys.NativeCall();"));
+    Assert(!pure_input_source("WordBoundary.wang",valid+"\nextern fn host();"));
+    Assert(!pure_input_source("WordBoundary.wang",valid+"\npub extern fn host();"));
 }
 
 @Test
