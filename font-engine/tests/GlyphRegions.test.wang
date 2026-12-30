@@ -1,0 +1,29 @@
+import "../src/GlyphRegions.wang" as GlyphRegions;
+fn B(x:int64,y:int64,w:int32,h:int32)->GlyphRegions.Bounds{return new GlyphRegions.Bounds{X:x,Y:y,Width:w,Height:h};}
+@Test fn ExactSignedClipAndSeams(){
+    const p=GlyphRegions.Plan(B(-29,-11,257,129),B(-20,-5,247,123),64,1048576);Assert(p.Ok);AssertEq(p.Count,4);AssertEq(p.VisiblePixels,247*123);
+    const a=GlyphRegions.RegionAt(p,0);const b=GlyphRegions.RegionAt(p,1);Assert(a.Ok&&b.Ok);AssertEq(a.X,-20);AssertEq(a.Y,-5);AssertEq(a.Width,119);AssertEq(a.Height,122);
+    // Height crosses the first tile boundary by one pixel; x also crosses.
+    // The full signed coverage fixture below checks all exact seams and area.
+}
+@Test fn FourSeamsAndStableKeys(){
+    const p=GlyphRegions.Plan(B(-29,-11,257,129),B(-20,-5,247,123),64,1048576);Assert(p.Ok);AssertEq(p.Count,4);
+    var area:int64=0;
+    for i in 0..p.Count{const a=GlyphRegions.RegionAt(p,i);Assert(a.Ok);area+=(a.Width as int64)*(a.Height as int64);Assert(a.Width<=128&&a.Height<=128);
+      for j in 0..i{const b=GlyphRegions.RegionAt(p,j);const overlap=a.X<b.X+b.Width as int64&&b.X<a.X+a.Width as int64&&a.Y<b.Y+b.Height as int64&&b.Y<a.Y+a.Height as int64;Assert(!overlap);Assert(a.TileKey!=b.TileKey);}}
+    AssertEq(area,p.VisiblePixels);AssertEq(area,247*123);Assert(!GlyphRegions.RegionAt(p,4).Ok);
+    const a=GlyphRegions.RegionAt(GlyphRegions.Plan(B(0,0,257,129),B(0,0,257,129),64,1048576),1);
+    const b=GlyphRegions.RegionAt(GlyphRegions.Plan(B(0,0,257,129),B(7,0,250,129),64,1048576),1);AssertEq(a.TileKey,b.TileKey);
+    const edge=GlyphRegions.RegionAt(GlyphRegions.Plan(B(0,0,257,129),B(129,0,128,129),64,1048576),0);Assert(edge.TileKey!=a.TileKey);
+}
+@Test fn CapAndIdentityBeforeEffects(){
+    const p=GlyphRegions.Plan(B(-2,3,96,96),B(-2,3,96,96),1,9216);Assert(p.Ok);AssertEq(p.Count,1);AssertEq(GlyphRegions.RegionAt(p,0).Width,96);
+    Assert(!GlyphRegions.Plan(B(-2,3,96,96),B(-2,3,96,96),1,9215).Ok);
+    Assert(!GlyphRegions.Plan(B(0,0,1024,1024),B(0,0,1024,1024),63,1048576).Ok);
+    AssertEq(GlyphRegions.Plan(B(0,0,1024,1024),B(0,0,1024,1024),64,1048576).Count,64);
+    AssertEq(GlyphRegions.Plan(B(0,0,96,96),B(200,0,1,1),0,0).Count,0);
+    Assert(!GlyphRegions.Plan(B(9223372036854775807,0,96,96),B(0,0,1,1),1,1).Ok);
+    const forged=new GlyphRegions.RegionPlan{Ok:true,Count:1,VisiblePixels:1,InkX:0,InkY:0,Left:0,Top:0,Right:1,Bottom:1,FirstColumn:0,FirstRow:0,Columns:0};Assert(!GlyphRegions.RegionAt(forged,0).Ok);
+    AssertEq(GlyphRegions.TileKey(1023,1023,2,1),0);Assert(GlyphRegions.TileKey(1023,1023,1,1)>0);
+    Assert(GlyphRegions.RasterKey(42,384,0,0,0)>0);Assert(GlyphRegions.RasterKey(42,384,0,0,0)!=GlyphRegions.RasterKey(42,384,0,1,0));AssertEq(GlyphRegions.RasterKey(42,2049,0,0,0),0);
+}

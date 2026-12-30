@@ -260,3 +260,32 @@ resident alpha and 35 shape hits. Raw stdout SHA256
 This is exact scoped CPU/provider evidence rather than subjective display
 quality, general Unicode shaping, full vector-outline/MSDF, physical
 GPU/desktop, input, cross-platform or unlimited-scale qualification.
+
+## Bounded destination glyph regions (pure planning only)
+
+`GlyphRegions.Plan` intersects signed half-open physical ink and viewport
+bounds before publication. The plan is a scalar descriptor, not a whole mask
+or a retained tile array. `RegionAt` computes any row-major tile in bounded
+constant-count arithmetic. Regions are anchored to the glyph ink origin at
+128px boundaries and clipped to the exact visible area, with at most 64
+regions, ink extent 1024x1024, and caller-specified region/pixel budgets.
+A fully clipped glyph yields an empty plan; forged plans are rechecked before
+index arithmetic, not treated as source or renderer authority.
+
+`TileKey` distinguishes clipped local crop bounds. Full tiles retain the same
+key when only the surrounding viewport clipping changes. `RasterKey` encodes
+glyph, candidate physical quarter-ppem, phase and hint; a future provider
+cache must also bind the exact immutable font content, face index and
+generation, with default variation/style identity. Keys are candidate
+identities, not authority to invoke the renderer. The current actual typed
+font provider still refuses physical ppem beyond 64px. No outline, region
+raster, interpolation or bitmap zoom is implemented by this pure module.
+
+Actual Apple arm64 official Wang 1.0.11 stock0 strict0 (12 functions, 2
+modules); 3/3 each source VM, WBC and native. Synthetic 96px planning and
+257x129 clip witness produce exact signed geometry, 4 nonoverlapping regions
+and 30,381 visible pixels; full tile reuse, clipped edge-key distinction,
+1024-square/64-region upper boundary, invalid max int coordinate, forged
+plan and raster-key limit refuse correctly. These are geometry and cache
+identity checks only, not larger font masks/quality, performance timing,
+visible GPU or other target acceptance.

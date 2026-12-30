@@ -1,0 +1,58 @@
+// Pure destination geometry for a future typed region raster provider.
+// This is not provider admission. Current FontFaceRaster still stops at 64px.
+// All boxes are half-open physical pixels; tiles are anchored at ink origin.
+pub class Bounds {readonly X:int64;readonly Y:int64;readonly Width:int32;readonly Height:int32;}
+pub class RegionPlan {
+    readonly Ok:bool;readonly Count:int32;readonly VisiblePixels:int64;
+    readonly InkX:int64;readonly InkY:int64;
+    readonly Left:int32;readonly Top:int32;readonly Right:int32;readonly Bottom:int32;
+    readonly FirstColumn:int32;readonly FirstRow:int32;readonly Columns:int32;
+}
+pub class Region {
+    readonly Ok:bool;readonly X:int64;readonly Y:int64;
+    readonly LocalX:int32;readonly LocalY:int32;readonly Width:int32;readonly Height:int32;
+    readonly TileKey:int64;
+}
+fn BadPlan()->RegionPlan{return new RegionPlan{Ok:false,Count:0,VisiblePixels:0,InkX:0,InkY:0,Left:0,Top:0,Right:0,Bottom:0,FirstColumn:0,FirstRow:0,Columns:0};}
+fn Empty(ink:Bounds)->RegionPlan{return new RegionPlan{Ok:true,Count:0,VisiblePixels:0,InkX:ink.X,InkY:ink.Y,Left:0,Top:0,Right:0,Bottom:0,FirstColumn:0,FirstRow:0,Columns:0};}
+fn BadRegion()->Region{return new Region{Ok:false,X:0,Y:0,LocalX:0,LocalY:0,Width:0,Height:0,TileKey:0};}
+fn Valid(b:Bounds,max:int32)->bool{return b.X>= -8388608&&b.X<=8388608&&b.Y>= -8388608&&b.Y<=8388608&&b.Width>=0&&b.Width<=max&&b.Height>=0&&b.Height<=max;}
+// Plan without a region list or whole-bitmap allocation. Query sequential
+// RegionAt in O(1) scalar index arithmetic, at most 64 exact regions.
+pub fn Plan(ink:Bounds,view:Bounds,maxRegions:int32,maxPixels:int64)->RegionPlan{
+    if(!Valid(ink,1024)||!Valid(view,16384)||maxRegions<0||maxRegions>64||maxPixels<0||maxPixels>1048576||((ink.Width==0)!=(ink.Height==0))){return BadPlan();}
+    const l=Math.Imax(ink.X,view.X);const t=Math.Imax(ink.Y,view.Y);
+    const r=Math.Imin(ink.X+ink.Width as int64,view.X+view.Width as int64);const b=Math.Imin(ink.Y+ink.Height as int64,view.Y+view.Height as int64);
+    if(r<=l||b<=t){return Empty(ink);}
+    const left=(l-ink.X) as int32;const top=(t-ink.Y) as int32;const right=(r-ink.X) as int32;const bottom=(b-ink.Y) as int32;
+    const firstX=left/128;const firstY=top/128;const cols=(right-1)/128-firstX+1;const rows=(bottom-1)/128-firstY+1;
+    const count=cols*rows;const area=(right-left) as int64*(bottom-top) as int64;
+    if(count>maxRegions||area>maxPixels){return BadPlan();}
+    return new RegionPlan{Ok:true,Count:count,VisiblePixels:area,InkX:ink.X,InkY:ink.Y,Left:left,Top:top,Right:right,Bottom:bottom,FirstColumn:firstX,FirstRow:firstY,Columns:cols};
+}
+// Exact packed local region identity, nonzero, maximum <2^35. The face
+// generation and separate RasterKey are the other exact cache tuple fields.
+// A clipped edge has a distinct key; full fixed tiles stay reusable.
+pub fn TileKey(x:int32,y:int32,w:int32,h:int32)->int64{
+    if(x<0||x>=1024||y<0||y>=1024||w<1||w>128||h<1||h>128||w>1024-x||h>1024-y){return 0;}
+    return (((y as int64)*1024+x as int64)*128+w as int64-1)*128+h as int64;
+}
+// Candidate identity only, not authorization for ppem >256. Private font
+// owner must additionally bind immutable content digest, face index and
+// generation; this key is only for default unvaried grayscale/hint policy.
+pub fn RasterKey(glyph:int32,ppemQuarter:int32,phaseX:int32,phaseY:int32,hint:int32)->int64{
+    if(glyph<1||glyph>=262144||ppemQuarter<32||ppemQuarter>2048||phaseX<0||phaseX>3||phaseY<0||phaseY>3||hint<0||hint>3){return 0;}
+    return (glyph as int64)*262144+(ppemQuarter as int64)*64+(phaseX as int64)*16+(phaseY as int64)*4+hint as int64;
+}
+// Since plans are public value descriptions, validate the scalar envelope
+// again before division or coordinates; a fabricated plan is not authority.
+pub fn RegionAt(p:RegionPlan,index:int32)->Region{
+    if(!p.Ok||p.Count<1||p.Count>64||index<0||index>=p.Count||p.InkX< -8388608||p.InkX>8388608||p.InkY< -8388608||p.InkY>8388608||p.Left<0||p.Top<0||p.Right<=p.Left||p.Bottom<=p.Top||p.Right>1024||p.Bottom>1024){return BadRegion();}
+    const firstX=p.Left/128;const firstY=p.Top/128;const cols=(p.Right-1)/128-firstX+1;const rows=(p.Bottom-1)/128-firstY+1;
+    if(p.FirstColumn!=firstX||p.FirstRow!=firstY||p.Columns!=cols||p.Count!=cols*rows||p.VisiblePixels!=(p.Right-p.Left) as int64*(p.Bottom-p.Top) as int64){return BadRegion();}
+    const tileX=(firstX+index%cols)*128;const tileY=(firstY+index/cols)*128;
+    const x=Math.Imax(tileX as int64,p.Left as int64) as int32;const y=Math.Imax(tileY as int64,p.Top as int64) as int32;
+    const w=(Math.Imin((tileX+128) as int64,p.Right as int64) as int32)-x;const h=(Math.Imin((tileY+128) as int64,p.Bottom as int64) as int32)-y;
+    const key=TileKey(x,y,w,h);if(key==0){return BadRegion();}
+    return new Region{Ok:true,X:p.InkX+x as int64,Y:p.InkY+y as int64,LocalX:x,LocalY:y,Width:w,Height:h,TileKey:key};
+}
