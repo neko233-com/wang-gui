@@ -1,0 +1,33 @@
+// Maintainer benchmark: compare exact old/new qualified compiler and same
+// licensed fonts/CPU; no hardware inference, RSS, GPU or 120Hz claims.
+// Separate first call, warmups and 64 timed batches of 16 repeated labels.
+import "../src/FontEngine.wang" as FontEngine;
+import "../src/LabelLayout.wang" as LabelLayout;
+fn Sort(values:List<int64>){
+    for i in 1..values.Len(){const value=values.Get(i);var j=i;while(j>0&&values.Get(j-1)>value){values.Set(j,values.Get(j-1));j-=1;}values.Set(j,value);}
+}
+fn Run(capacity:int32){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+    const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const sans=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,capacity,2097152);
+    const serif=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,capacity,2097152);Assert(sans.Ready()&&serif.Ready());
+    const text="骨骼 · 角色 · 网格 · 选择预设";const begin=Time.NowUs();
+    const first=LabelLayout.PrepareLabel(sans,serif,text,"zh-cn","en",12,150,784,3072,2097152);const end=Time.NowUs();Assert(first.Ok&&end>=begin);
+    const cold=end-begin;var check:int64=0;
+    for i in 0..16{const out=LabelLayout.PrepareLabel(sans,serif,text,"zh-cn","en",12,150,784,3072,2097152);Assert(out.Ok);AssertEq(out.EndPenXQ6,first.EndPenXQ6);}
+    const samples:List<int64> = List.New();for i in 0..64{samples.Push(0);}
+    const before=sans.Stats();
+    for sample in 0..64{
+        const start=Time.NowUs();
+        for i in 0..16{const out=LabelLayout.PrepareLabel(sans,serif,text,"zh-cn","en",12,150,784,3072,2097152);
+            Assert(out.Ok&&out.EndPenXQ6==first.EndPenXQ6&&out.AlphaBytes==first.AlphaBytes);check+=out.EndPenXQ6;}
+        const stop=Time.NowUs();Assert(stop>=start);samples.Set(sample,stop-start);
+    }
+    Sort(samples);const after=sans.Stats();AssertEq(check,first.EndPenXQ6*1024);
+    Assert(after.MaskEntries<=capacity&&after.MaskAlphaBytes<=2097152);
+    Io.Println("capacity="+ToString(capacity)+" cold_us="+ToString(cold)+" samples=64 labels_per_batch=16 batch_us_p50="+ToString(samples.Get(31))+
+        " p95="+ToString(samples.Get(60))+" p99="+ToString(samples.Get(63))+" warm_mask_hits="+ToString(after.MaskHits-before.MaskHits)+
+        " warm_mask_misses="+ToString(after.MaskMisses-before.MaskMisses)+" alpha_highwater="+ToString(after.PeakMaskAlphaBytes)+" checksum="+ToString(check));
+    Assert(Result.UnwrapOr(FontEngine.CloseCache(sans),false)&&Result.UnwrapOr(FontEngine.CloseCache(serif),false));
+}
+fn main(){Run(32);Run(512);}

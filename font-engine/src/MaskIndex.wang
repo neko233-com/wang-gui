@@ -1,0 +1,69 @@
+// Exact fixed-capacity scalar index for one immutable font-face cache.
+// No Map scans, tombstones, resizing, Remove(0), raw pointers or heap
+// glyph keys. Open addressing is bounded by at most 1024 buckets.
+pub fn MaskKey(glyph:int32,ppem:int32,phaseX:int32,phaseY:int32,hint:int32)->int64{
+    if(glyph<1||glyph>=262144||ppem<32||ppem>256||phaseX<0||phaseX>3||phaseY<0||phaseY>3||hint<0||hint>3){return 0;}
+    // 9 ppem bits and 6 phase/hint bits; glyph fits18 bits. Exact,
+    // nonzero, <= 2^33-1; fixed face/style/variation belong to owner.
+    return (glyph as int64)*32768+(ppem as int64)*64+(phaseX as int64)*16+(phaseY as int64)*4+(hint as int64);
+}
+pub class MaskIndex {
+    private readonly Capacity:int32;private readonly BucketCount:int32;
+    private Keys:[int64];private Slots:[int32];private SlotKeys:[int64];private Count:int32;
+    pub fn Ready()->bool{return self.Capacity>0;}
+    pub fn Entries()->int32{return self.Count;}
+    pub fn Buckets()->int32{return self.BucketCount;}
+    // Both remainders <1024. This mixes adjacent glyph/scale/phase
+    // bits without overflow (packed key <=2^33-1).
+    fn Home(key:int64)->int32{
+        return ((key%(self.BucketCount as int64)+(key/(self.BucketCount as int64))%(self.BucketCount as int64)*131)%(self.BucketCount as int64)) as int32;
+    }
+    fn Distance(at:int32,home:int32)->int32{return (at+self.BucketCount-home)%self.BucketCount;}
+    fn Locate(key:int64)->int32{
+        if(!self.Ready()||key<=0||key>8589934591){return -1;}
+        var at=self.Home(key);
+        for i in 0..self.BucketCount{const k=self.Keys[at];if(k==0){return -1;}if(k==key){return at;}at=(at+1)%self.BucketCount;}
+        return -1;
+    }
+    pub fn Find(key:int64)->int32{
+        const at=self.Locate(key);if(at<0){return -1;}return self.Slots[at];
+    }
+    pub fn Insert(key:int64,slot:int32)->bool{
+        if(!self.Ready()||key<=0||key>8589934591||slot<0||slot>=self.Capacity||self.Count>=self.Capacity||self.SlotKeys[slot]!=0){return false;}
+        var at=self.Home(key);
+        for i in 0..self.BucketCount{
+            const old=self.Keys[at];if(old==key){return false;}
+            if(old==0){self.Keys.Set(at,key);self.Slots.Set(at,slot);self.SlotKeys.Set(slot,key);self.Count+=1;return true;}
+            at=(at+1)%self.BucketCount;
+        }
+        return false;
+    }
+    pub fn Remove(key:int64)->int32{
+        var hole=self.Locate(key);if(hole<0){return -1;}const slot=self.Slots[hole];
+        var at=(hole+1)%self.BucketCount;
+        // Linear-probe backward shift: a key can move to the hole iff
+        // the hole lies on its original probe distance from its home.
+        // Occupancy <=1/2 guarantees an empty bucket terminates the cluster.
+        for i in 0..self.BucketCount{
+            const candidate=self.Keys[at];
+            if(candidate==0){self.Keys.Set(hole,0);self.Slots.Set(hole,-1);self.SlotKeys.Set(slot,0);self.Count-=1;return slot;}
+            const home=self.Home(candidate);
+            if(self.Distance(hole,home)<self.Distance(at,home)){
+                self.Keys.Set(hole,candidate);self.Slots.Set(hole,self.Slots[at]);hole=at;
+            }
+            at=(at+1)%self.BucketCount;
+        }
+        // Unreachable for the sealed table and <=1/2 occupancy.
+        return -1;
+    }
+    pub fn Clear(){
+        for i in 0..self.BucketCount{self.Keys.Set(i,0);self.Slots.Set(i,-1);}for i in 0..self.Capacity{self.SlotKeys.Set(i,0);}self.Count=0;
+    }
+}
+pub fn Create(capacity:int32)->MaskIndex{
+    if(capacity<1||capacity>512){return new MaskIndex{Capacity:0,BucketCount:0,Keys:[],Slots:[],SlotKeys:[],Count:0};}
+    var n:int32=2;while(n<capacity*2){n*=2;}
+    var keys:[int64]=[];var slots:[int32]=[];for i in 0..n{keys.Push(0);slots.Push(-1);}
+    var slotKeys:[int64]=[];for i in 0..capacity{slotKeys.Push(0);}
+    return new MaskIndex{Capacity:capacity,BucketCount:n,Keys:keys,Slots:slots,SlotKeys:slotKeys,Count:0};
+}

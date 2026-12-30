@@ -129,3 +129,40 @@ Signed artifact `5c9a52a0a228c7d9b315838d6b4b4e1502b528d4bece650b00340b4aecb4c8f
 GUI+Font template `902799f970ef9851662ab5e663a931009a3f98d32d5043906808dfd931db041d`.
 Scoped Apple offscreen typed AOT, not full VM GUI, onscreen renderer, other
 targets, all Unicode shaping or general FPS throughput.
+
+
+## Dense CJK candidate stage (unqualified)
+The new LabelSegments / LabelLayout / LabelAtlas path is a conservative one-line LTR
+Han/Latin/common-punctuation cohort (explicit zh-cn / zh-tw and en). Exact UTF-8 byte
+ranges and paired UTF-8/UTF-16 caret stops support admitted Han scalars and Latin
+combining marks; do not confuse the stops with general grapheme, directional
+paragraph, or HarfBuzz glyph-cluster editing. Unknown scalars, unsupported combining,
+emoji/variation and newline refuse. Observe full IME transaction ownership separately.
+
+PrepareLabel uses existing checked Face/CachedFont, explicit whole-run fallback,
+Q6 physical pen and quarter-phase hinted glyph masks; space retains advance even
+with an empty mask. Candidate-local exact face/glyph/phase mask deduplication, max
+1024 glyphs / 2 MiB alpha, no stretching or OS font substitution. LabelAtlas uses
+existing 1px padded exact physical Atlas and WGDL/v2 nearest texture batches in
+original face order, max two faces × four 512² pages. Candidate data is independently
+owned; caller may not modify the accepted renderer resources. Actual native/tiled
+renderer generation commit and resource retirement remain the app's responsibility.
+
+The separate fixed mask cache draft replaces linear source scan/Remove(0) with
+fixed FIFO slots and ≤1024 open-address scalar buckets, backward-shift deletion,
+unique reverse slot ownership, and checked packed keys scoped to the private
+immutable face/default style+variation. It still returns owned copies; collisions
+have a bounded probe count, no measured O(1), no allocation-free or latency claim.
+Shape cache remains existing bounded FIFO. IndexedMaskCache and CjkCacheBench are
+future actual native verification, not measured evidence. The existing historical
+font-only and Mac offscreen receipts above do not qualify this new path.
+
+Qualification only with exact released official v1.0.11, declared in adjacent
+wang-toolchain.toml (maintainer gate until compiler-native enforcement). First
+strict source check and pure LabelSegments/MaskIndex tests; then actual licensed
+Noto Sans/Serif native examples CjkDenseLabel, IndexedMaskCache, CjkCacheBench.
+CjkDenseLabel uses the dense inspector label at logical11–14px and 100/125/150/200%,
+exact cold/repeat mask/metrics and direct CPU grayscale vs CPU atlas RGBA pixels.
+No regional locl parity, visible GPU/CPU/WARP desktop, physical IME, allocation
+measurement, or cross-platform font support claimed until independent actual gates.
+No legacy version retry.

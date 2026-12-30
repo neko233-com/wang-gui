@@ -88,3 +88,7 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
   actual OS copy/present; native independently validates and owns backing.
 
 - `font-engine/` 是独立纯 Wang typed optional stock0 字体 wrapper，Apple arm64 font-only 和精确 offscreen Metal+Font typed AOT 实际已证实；授权 held bytes + 独立 SHA/face、自有 shaped-run/glyph cache 和显式 whole-run fallback。两款真实自定义字体 hint mask 逐像素渲染、旧帧保护/切换已验证；完整 onscreen GUI、真实 VM/WBC 字体、Windows/Linux、自动上下文 fallback 仍独立验收。详见 font-engine/AGENTS.md 和 README。
+
+## Required Wang toolchain
+
+每个 tracked wang.toml 同目录必须携带 wang-toolchain.toml（schema wang-toolchain/1，当前固定官方 v1.0.11）。构建/检查/测试前校验正式发行版和官方校验和，任何其他版本拒绝；这是维护侧要求，当前不是编译器原生 manifest 字段。不得兼容旧语法或预填尚未发布的 artifact hash。

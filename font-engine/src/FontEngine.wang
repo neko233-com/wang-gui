@@ -1,5 +1,6 @@
 // Optional compiler-owned stock0 font engine, independent from pure pinned Noto.
 // No native pointer or user tools; only checked held bytes and typed Sys calls.
+import "MaskIndex.wang" as MaskIndex;
 @Version("1")
 pub class FontInfo { Ok:bool;Code:string;Digest:string;FaceIndex:int32;FaceCount:int32;GlyphCount:int32;Units:int32;Ascender:int32;Descender:int32;Height:int32;Format:int32; }
 pub class ShapedGlyph { Glyph:int32;Cluster:int32;Flags:int64;XAdvanceQ6:int32;YAdvanceQ6:int32;XOffsetQ6:int32;YOffsetQ6:int32;Missing:bool; }
@@ -82,36 +83,61 @@ fn CopyRun(r:ShapedRun)->ShapedRun{
     var glyphs:[ShapedGlyph]=[];for i in 0..r.Glyphs.Len(){const g=r.Glyphs[i];glyphs.Push(new ShapedGlyph{Glyph:g.Glyph,Cluster:g.Cluster,Flags:g.Flags,XAdvanceQ6:g.XAdvanceQ6,YAdvanceQ6:g.YAdvanceQ6,XOffsetQ6:g.XOffsetQ6,YOffsetQ6:g.YOffsetQ6,Missing:g.Missing});}
     return new ShapedRun{Ok:r.Ok,Code:r.Code,Digest:r.Digest,FaceIndex:r.FaceIndex,PpemQuarter:r.PpemQuarter,Hint:r.Hint,Direction:r.Direction,InputBytes:r.InputBytes,Glyphs:glyphs,Missing:r.Missing};
 }
-class MaskEntry{Glyph:int32;Ppem:int32;X:int32;Y:int32;Hint:int32;Mask:GlyphMask;}
+class MaskEntry{Key:int64;Mask:GlyphMask;}
 class RunEntry{Text:string;Ppem:int32;Direction:int32;Script:int32;Language:string;Features:string;Hint:int32;Run:ShapedRun;}
 pub class CacheStats{MaskEntries:int32;MaskAlphaBytes:int64;PeakMaskAlphaBytes:int64;MaskHits:int64;MaskMisses:int64;MaskEvictions:int64;ShapeEntries:int32;ShapeGlyphs:int32;PeakShapeGlyphs:int32;ShapeHits:int64;ShapeMisses:int64;ShapeEvictions:int64;}
 pub class CachedFont{
     private readonly Source:Face;private readonly MaskCap:int32;private readonly ByteCap:int64;
-    private Masks:[MaskEntry];private Runs:[RunEntry];private Used:int64;private Peak:int64;private ShapeUsed:int32;private ShapePeak:int32;
+    private Masks:[MaskEntry];private readonly Index:MaskIndex.MaskIndex;private MaskHead:int32;private MaskCount:int32;private MaskBroken:bool;
+    private Runs:[RunEntry];private Used:int64;private Peak:int64;private ShapeUsed:int32;private ShapePeak:int32;
     private Hits:int64;private Misses:int64;private Evictions:int64;private RunHits:int64;private RunMisses:int64;private RunEvictions:int64;
-    pub fn Ready()->bool{return self.Source.Ready()&&self.MaskCap>0;}
-    pub fn Code()->string{return self.Source.Code();}
+    pub fn Ready()->bool{return self.Source.Ready()&&self.MaskCap>0&&!self.MaskBroken&&self.Index.Ready();}
+    pub fn Code()->string{if(self.MaskBroken){return "InvalidMaskCacheState";}return self.Source.Code();}
     pub fn Info()->FontInfo{return self.Source.Info();}
-    pub fn Stats()->CacheStats{return new CacheStats{MaskEntries:self.Masks.Len(),MaskAlphaBytes:self.Used,PeakMaskAlphaBytes:self.Peak,MaskHits:self.Hits,MaskMisses:self.Misses,MaskEvictions:self.Evictions,ShapeEntries:self.Runs.Len(),ShapeGlyphs:self.ShapeUsed,PeakShapeGlyphs:self.ShapePeak,ShapeHits:self.RunHits,ShapeMisses:self.RunMisses,ShapeEvictions:self.RunEvictions};}
+    pub fn Stats()->CacheStats{return new CacheStats{MaskEntries:self.MaskCount,MaskAlphaBytes:self.Used,PeakMaskAlphaBytes:self.Peak,MaskHits:self.Hits,MaskMisses:self.Misses,MaskEvictions:self.Evictions,ShapeEntries:self.Runs.Len(),ShapeGlyphs:self.ShapeUsed,PeakShapeGlyphs:self.ShapePeak,ShapeHits:self.RunHits,ShapeMisses:self.RunMisses,ShapeEvictions:self.RunEvictions};}
+    fn BreakMask()->GlyphMask{self.MaskBroken=true;return BadMask("InvalidMaskCacheState");}
     pub fn Raster(glyph:int32,ppem:int32,px:int32,py:int32,hint:int32)->GlyphMask{
-        if(!self.Ready()){return BadMask(self.Source.Code());}if(glyph<1||ppem<32||ppem>256||px<0||px>3||py<0||py>3||hint<0||hint>3){return BadMask("InvalidFontArgument");}
-        for i in 0..self.Masks.Len(){const e=self.Masks[i];if(e.Glyph==glyph&&e.Ppem==ppem&&e.X==px&&e.Y==py&&e.Hint==hint){if(self.Hits<9223372036854775807){self.Hits+=1;}return CopyMask(e.Mask);}}
-        if(self.Misses<9223372036854775807){self.Misses+=1;}const mask=self.Source.Raster(glyph,ppem,px,py,hint);if(!mask.Ok){return mask;}const n=mask.Alpha.Len() as int64;if(n>self.ByteCap){return mask;}
-        while(self.Masks.Len()>=self.MaskCap||self.Used>self.ByteCap-n){const old=self.Masks[0];self.Used-=old.Mask.Alpha.Len() as int64;self.Masks.Remove(0);if(self.Evictions<9223372036854775807){self.Evictions+=1;}}
-        self.Masks.Push(new MaskEntry{Glyph:glyph,Ppem:ppem,X:px,Y:py,Hint:hint,Mask:CopyMask(mask)});self.Used+=n;if(self.Used>self.Peak){self.Peak=self.Used;}return mask;
+        if(!self.Ready()){if(self.MaskBroken){return BadMask("InvalidMaskCacheState");}return BadMask(self.Source.Code());}
+        const key=MaskIndex.MaskKey(glyph,ppem,px,py,hint);if(key==0){return BadMask("InvalidFontArgument");}
+        const found=self.Index.Find(key);
+        if(found>=0){
+            if(found>=self.MaskCap||self.Masks[found].Key!=key){return self.BreakMask();}
+            const entry=self.Masks[found];
+            if(!entry.Mask.Ok||entry.Mask.Glyph!=glyph||entry.Mask.PpemQuarter!=ppem||entry.Mask.PhaseX!=px||entry.Mask.PhaseY!=py||entry.Mask.Hint!=hint){return self.BreakMask();}
+            if(self.Hits<9223372036854775807){self.Hits+=1;}return CopyMask(entry.Mask);
+        }
+        if(self.Misses<9223372036854775807){self.Misses+=1;}
+        const mask=self.Source.Raster(glyph,ppem,px,py,hint);if(!mask.Ok){return mask;}
+        const n=mask.Alpha.Len() as int64;if(n>self.ByteCap){return mask;}
+        // Exact FIFO ring, no list shift. Bounds established before release.
+        // Failed provider raster does not touch any resident mask/index.
+        while(self.MaskCount>=self.MaskCap||self.Used>self.ByteCap-n){
+            if(self.MaskCount<=0){return self.BreakMask();}
+            const slot=self.MaskHead;var old=self.Masks[slot];
+            const released=old.Mask.Alpha.Len() as int64;if(released>self.Used||old.Key==0||self.Index.Find(old.Key)!=slot){return self.BreakMask();}
+            if(self.Index.Remove(old.Key)!=slot){return self.BreakMask();}
+            self.Used-=released;old.Key=0;old.Mask=BadMask("EmptyMaskSlot");
+            self.MaskHead=(self.MaskHead+1)%self.MaskCap;self.MaskCount-=1;
+            if(self.Evictions<9223372036854775807){self.Evictions+=1;}
+        }
+        const slot=(self.MaskHead+self.MaskCount)%self.MaskCap;var target=self.Masks[slot];
+        if(target.Key!=0||!self.Index.Insert(key,slot)){return self.BreakMask();}
+        target.Mask=CopyMask(mask);target.Key=key;self.MaskCount+=1;self.Used+=n;
+        if(self.Used>self.Peak){self.Peak=self.Used;}return mask;
     }
     pub fn Shape(text:string,ppem:int32,direction:int32,script:int32,language:string,features:bytes,hint:int32)->ShapedRun{
-        if(!self.Ready()){return BadShape(self.Source.Code());}if(text.AsBytes().Len()>4096||features.Len()>256||language.AsBytes().Len()>32||ppem<32||ppem>256||direction<1||direction>2||hint<0||hint>3){return BadShape("InvalidFontArgument");}
+        if(!self.Ready()){return BadShape(self.Code());}if(text.AsBytes().Len()>4096||features.Len()>256||language.AsBytes().Len()>32||ppem<32||ppem>256||direction<1||direction>2||hint<0||hint>3){return BadShape("InvalidFontArgument");}
         const key=Crypto.HexEncode(features);for i in 0..self.Runs.Len(){const e=self.Runs[i];if(e.Text==text&&e.Ppem==ppem&&e.Direction==direction&&e.Script==script&&e.Language==language&&e.Features==key&&e.Hint==hint){if(self.RunHits<9223372036854775807){self.RunHits+=1;}return CopyRun(e.Run);}}
         if(self.RunMisses<9223372036854775807){self.RunMisses+=1;}const run=self.Source.Shape(text,ppem,direction,script,language,features.Slice(0,features.Len()),hint);if(!run.Ok){return run;}const n=run.Glyphs.Len();
         while(self.Runs.Len()>=64||self.ShapeUsed>8192-n){self.ShapeUsed-=self.Runs[0].Run.Glyphs.Len();self.Runs.Remove(0);if(self.RunEvictions<9223372036854775807){self.RunEvictions+=1;}}
         self.Runs.Push(new RunEntry{Text:text,Ppem:ppem,Direction:direction,Script:script,Language:language,Features:key,Hint:hint,Run:CopyRun(run)});self.ShapeUsed+=n;if(self.ShapeUsed>self.ShapePeak){self.ShapePeak=self.ShapeUsed;}return run;
     }
-    pub fn CloseOwned()->CloseStatus{const r=self.Source.CloseOwned();if(r.Ok){self.Masks=[];self.Runs=[];self.Used=0;self.ShapeUsed=0;}return r;}
+    pub fn CloseOwned()->CloseStatus{const r=self.Source.CloseOwned();if(r.Ok){self.Masks=[];self.Index.Clear();self.MaskHead=0;self.MaskCount=0;self.Runs=[];self.Used=0;self.ShapeUsed=0;}return r;}
 }
 pub fn OpenCachedFont(path:string,expectedSha256:string,faceIndex:int32,maskCap:int32,byteCap:int64)->CachedFont{
     var cap=maskCap;var size=byteCap;var face=BadFace("InvalidFontCacheCapacity");if(cap<1||cap>512||size<1||size>2097152){cap=0;size=0;}else{face=OpenFont(path,expectedSha256,faceIndex);}
-    return new CachedFont{Source:face,MaskCap:cap,ByteCap:size,Masks:[],Runs:[],Used:0,Peak:0,ShapeUsed:0,ShapePeak:0,Hits:0,Misses:0,Evictions:0,RunHits:0,RunMisses:0,RunEvictions:0};
+    var slots:[MaskEntry]=[];for i in 0..cap{slots.Push(new MaskEntry{Key:0,Mask:BadMask("EmptyMaskSlot")});}
+    return new CachedFont{Source:face,MaskCap:cap,ByteCap:size,Masks:slots,Index:MaskIndex.Create(cap),MaskHead:0,MaskCount:0,MaskBroken:false,Runs:[],Used:0,Peak:0,ShapeUsed:0,ShapePeak:0,Hits:0,Misses:0,Evictions:0,RunHits:0,RunMisses:0,RunEvictions:0};
 }
 pub fn CloseCache(cache:CachedFont)->Result<bool,string>{const status=cache.CloseOwned();if(status.Ok){return Result.Ok(true);}return Result.Error(status.Code);}
 pub class FallbackRun{Ok:bool;Code:string;FaceChoice:int32;Run:ShapedRun;}

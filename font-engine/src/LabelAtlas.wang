@@ -1,0 +1,72 @@
+// Reusable one-line control atlas candidate. Existing exact Atlas and
+// DrawList formats; no native resource creation or accepted-frame mutation.
+import "LabelLayout.wang" as LabelLayout;
+import "../../atlas/src/Atlas.wang" as Atlas;
+import "../../drawlist/src/DrawList.wang" as DrawList;
+pub class FaceAtlas {
+    readonly Selection:DrawList.GlyphFontSelection;readonly Fingerprint:string;
+    readonly Pages:[Atlas.PageData];readonly Placements:[Atlas.Placement];
+}
+pub class LabelBatch {
+    readonly Face:int32;readonly Draws:[DrawList.GlyphAtlasDraw];
+}
+pub class LabelAtlas {
+    readonly Ok:bool;readonly Code:string;readonly Faces:[FaceAtlas];readonly Batches:[LabelBatch];
+}
+fn Bad(code:string)->LabelAtlas{return new LabelAtlas{Ok:false,Code:code,Faces:[],Batches:[]};}
+fn Selection(l:LabelLayout.LabelLayout,face:int32)->DrawList.GlyphFontSelection{
+    var digest=l.PrimaryDigest;var index=l.PrimaryFaceIndex;if(face==1){digest=l.FallbackDigest;index=l.FallbackFaceIndex;}
+    const order=Crypto.Sha256("LabelFallback/1:"+l.PrimaryDigest+":"+ToString(l.PrimaryFaceIndex)+":"+l.FallbackDigest+":"+ToString(l.FallbackFaceIndex));
+    return new DrawList.GlyphFontSelection{ContentSha256:digest,FaceIndex:index,DevicePpemQuarter:l.PpemQuarter,
+        HintMode:"NativeNormal",StyleKey:"Regular",VariationSha256:"",FallbackSha256:order};
+}
+pub fn Prepare(layout:LabelLayout.LabelLayout,rgb:int64,opacity:int64)->LabelAtlas{
+    if(!layout.Ok||layout.Glyphs.Len()>1024||layout.Masks.Len()>1024||rgb<0||rgb>16777215||opacity<0||opacity>255){return Bad("InvalidLabel");}
+    var faces:[FaceAtlas]=[];var keyToPlacement:Map<string,int32> = Map.New();
+    // At most two exact face layers, four 512x512 bounded pages per layer,
+    // one physical padding texel. Every actual mask is independently copied
+    // into verified Atlas RGBA payload. Existing nearest sampler, no stretch.
+    for face in 0..2{
+        const selection=Selection(layout,face);if(DrawList.FontSelectionKey(selection)==""){return Bad("InvalidSelection");}
+        var specs:[Atlas.TileSpec]=[];var payloads:[Atlas.Payload]=[];
+        const seen:Map<int32,bool> = Map.New();const payloadIndex:Map<string,int32> = Map.New();
+        for i in 0..layout.Glyphs.Len(){
+            const g=layout.Glyphs[i];if(g.Face!=face||g.MaskIndex<0){continue;}
+            if(g.MaskIndex>=layout.Masks.Len()){return Bad("InvalidMaskIndex");}
+            if(seen.Has(g.MaskIndex)){continue;}seen.Set(g.MaskIndex,true);
+            const m=layout.Masks[g.MaskIndex];
+            if(!m.Ok||m.Digest!=selection.ContentSha256||m.FaceIndex!=selection.FaceIndex||m.Glyph!=g.Glyph||m.PpemQuarter!=layout.PpemQuarter||m.Hint!=0){return Bad("InvalidMaskIdentity");}
+            const key=DrawList.GlyphAtlasKey(selection,m.Glyph,m.PhaseX,m.PhaseY);if(key==""||payloadIndex.Has(key)){return Bad("DuplicateMaskKey");}
+            const tile=Atlas.MakeGlyphTile(key,m.Width,m.Height,m.Alpha);if(!tile.Ok){return Bad(tile.Code);}
+            payloadIndex.Set(key,payloads.Len());specs.Push(new Atlas.TileSpec{Id:key,Width:m.Width,Height:m.Height});payloads.Push(tile);
+        }
+        const plan=Atlas.BuildAtlas(specs,512,512,1,4);if(!plan.Ok){return Bad(plan.Code);}
+        var pages:[Atlas.PageData]=[];
+        for page in 0..plan.Pages.Len(){
+            var selected:[Atlas.Payload]=[];
+            for j in 0..plan.Placements.Len(){const loc=plan.Placements[j];if(loc.PageIndex==page){
+                const slot=payloadIndex.GetOr(loc.Id,-1);if(slot<0){return Bad("MissingAtlasPayload");}
+                const tile=payloads[slot];selected.Push(Atlas.MakeRgbaTile(tile.Id,tile.Width,tile.Height,tile.Data));
+            }}
+            const data=Atlas.MaterializePage(plan,page,selected);if(!data.Ok){return Bad(data.Code);}pages.Push(data);
+        }
+        var locations:[Atlas.Placement]=[];
+        for j in 0..plan.Placements.Len(){const loc=plan.Placements[j];keyToPlacement.Set(ToString(face)+":"+loc.Id,j);
+            locations.Push(new Atlas.Placement{Id:loc.Id,PageIndex:loc.PageIndex,X:loc.X,Y:loc.Y,Width:loc.Width,Height:loc.Height});}
+        faces.Push(new FaceAtlas{Selection:Selection(layout,face),Fingerprint:plan.Fingerprint,Pages:pages,Placements:locations});
+    }
+    var batches:[LabelBatch]=[];var active:int32= -1;var draws:[DrawList.GlyphAtlasDraw]=[];
+    for i in 0..layout.Glyphs.Len(){
+        const g=layout.Glyphs[i];if(g.Face<0||g.Face>1||g.MaskIndex< -1){return Bad("InvalidGlyph");}if(g.MaskIndex<0){continue;}
+        if(g.MaskIndex>=layout.Masks.Len()){return Bad("InvalidMaskIndex");}
+        if(active!=g.Face){if(active>=0){batches.Push(new LabelBatch{Face:active,Draws:draws});draws=[];}active=g.Face;}
+        const m=layout.Masks[g.MaskIndex];const selection=faces[active].Selection;const key=DrawList.GlyphAtlasKey(selection,g.Glyph,m.PhaseX,m.PhaseY);
+        const slot=keyToPlacement.GetOr(ToString(active)+":"+key,-1);if(slot<0){return Bad("MissingGlyphPlacement");}
+        const loc=faces[active].Placements[slot];
+        if(m.Digest!=selection.ContentSha256||m.FaceIndex!=selection.FaceIndex||m.Glyph!=g.Glyph||m.Width!=loc.Width||m.Height!=loc.Height){return Bad("InvalidGlyphPlacement");}
+        draws.Push(new DrawList.GlyphAtlasDraw{Key:key,GlyphId:g.Glyph,PhaseX:m.PhaseX,PhaseY:m.PhaseY,PageIndex:loc.PageIndex,AtlasX:loc.X,AtlasY:loc.Y,
+            Width:loc.Width,Height:loc.Height,ScreenX:g.ScreenX,ScreenY:g.ScreenY,RGB:rgb,Opacity:opacity});
+    }
+    if(active>=0){batches.Push(new LabelBatch{Face:active,Draws:draws});}
+    return new LabelAtlas{Ok:true,Code:"",Faces:faces,Batches:batches};
+}

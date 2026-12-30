@@ -1,0 +1,87 @@
+// Actual stock0 native qualification only; no OS widget or physical IME.
+// From repository root, previously licensed exact OFL held fonts.
+import "../src/FontEngine.wang" as FontEngine;
+import "../src/LabelLayout.wang" as LabelLayout;
+import "../src/LabelAtlas.wang" as LabelAtlas;
+import "../../drawlist/src/DrawList.wang" as DrawList;
+fn Equal(a:bytes,b:bytes){AssertEq(a.Len(),b.Len());for i in 0..a.Len(){AssertEq(a[i],b[i]);}}
+fn Compare(a:LabelLayout.LabelLayout,b:LabelLayout.LabelLayout){
+    Assert(a.Ok&&b.Ok);AssertEq(a.PpemQuarter,b.PpemQuarter);AssertEq(a.EndPenXQ6,b.EndPenXQ6);AssertEq(a.EndPenYQ6,b.EndPenYQ6);
+    AssertEq(a.Glyphs.Len(),b.Glyphs.Len());AssertEq(a.Masks.Len(),b.Masks.Len());AssertEq(a.AlphaBytes,b.AlphaBytes);
+    for i in 0..a.Glyphs.Len(){
+        const x=a.Glyphs[i];const y=b.Glyphs[i];AssertEq(x.Glyph,y.Glyph);AssertEq(x.Cluster,y.Cluster);AssertEq(x.Face,y.Face);
+        AssertEq(x.ScreenX,y.ScreenX);AssertEq(x.ScreenY,y.ScreenY);AssertEq(x.MaskIndex,y.MaskIndex);
+        AssertEq(x.XAdvanceQ6,y.XAdvanceQ6);AssertEq(x.YAdvanceQ6,y.YAdvanceQ6);
+    }
+    for i in 0..a.Masks.Len(){
+        const x=a.Masks[i];const y=b.Masks[i];AssertEq(x.Glyph,y.Glyph);AssertEq(x.Digest,y.Digest);AssertEq(x.FaceIndex,y.FaceIndex);
+        AssertEq(x.Width,y.Width);AssertEq(x.Height,y.Height);AssertEq(x.OffsetX,y.OffsetX);AssertEq(x.OffsetY,y.OffsetY);
+        AssertEq(x.PhaseX,y.PhaseX);AssertEq(x.PhaseY,y.PhaseY);AssertEq(x.Hint,y.Hint);Equal(x.Alpha,y.Alpha);
+    }
+}
+fn Draw(layout:LabelLayout.LabelLayout)->bytes{
+    var draw=DrawList.Create(640,96,0x202126,4096,0);var ink=false;
+    for i in 0..layout.Glyphs.Len(){
+        const g=layout.Glyphs[i];if(g.MaskIndex<0){continue;}
+        const m=layout.Masks[g.MaskIndex];Assert(m.Width>0&&m.Height>0);
+        Assert(g.ScreenX>=0&&g.ScreenY>=0&&g.ScreenX+m.Width<=640&&g.ScreenY+m.Height<=96);
+        for j in 0..m.Alpha.Len(){if(m.Alpha[j]>0){ink=true;break;}}
+        Assert(draw.AlphaMask(g.ScreenX,g.ScreenY,m.Width,m.Height,m.Alpha,0xf2f4f7,255));
+    }
+    Assert(ink);const rendered=DrawList.RenderCpuV1(draw.Packet().Data,640,96,1048576);Assert(rendered.Ok);return rendered.Data;
+}
+fn AtlasDraw(layout:LabelLayout.LabelLayout,owner:int64)->bytes{
+    const prepared=LabelAtlas.Prepare(layout,0xf2f4f7,255);Assert(prepared.Ok);
+    var cpu=DrawList.CreateCpuTextureSurface(640,96,1048576,owner);Assert(cpu.Ok);
+    var frame=DrawList.CreateTextureFrame(640,96,0x202126,2048,0);
+    var bindings0:[DrawList.GlyphPageBinding]=[];var bindings1:[DrawList.GlyphPageBinding]=[];
+    for f in 0..prepared.Faces.Len(){
+        const face=prepared.Faces[f];
+        for j in 0..face.Pages.Len(){
+            const page=face.Pages[j];const upload=cpu.UploadTexture(page.Width,page.Height,page.Data);Assert(upload.Ok);
+            const binding=new DrawList.GlyphPageBinding{PageIndex:j,Width:page.Width,Height:page.Height,
+                ContentSha256:Crypto.Sha256Hex(Crypto.HexEncode(page.Data)),Handle:upload.Handle};
+            if(f==0){bindings0.Push(binding);}else{bindings1.Push(binding);}
+        }
+    }
+    // Exact original glyph order by contiguous face batches. No regrouping
+    // that could change alpha compositing for overlapping glyphs.
+    for i in 0..prepared.Batches.Len(){
+        const batch=prepared.Batches[i];const face=prepared.Faces[batch.Face];
+        if(batch.Face==0){Assert(frame.AppendGlyphAtlas(face.Selection,face.Fingerprint,bindings0,batch.Draws).Ok);}
+        else{Assert(frame.AppendGlyphAtlas(face.Selection,face.Fingerprint,bindings1,batch.Draws).Ok);}
+    }
+    const packet=frame.PacketV2();Assert(packet.Ok);AssertEq(cpu.SubmitV2(packet.Data),"");
+    const pixels=cpu.Readback(245760);Assert(pixels.Ok);Assert(cpu.Close());return pixels.Data;
+}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+    const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const sans=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,512,2097152);
+    const serif=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,512,2097152);Assert(sans.Ready()&&serif.Ready());
+    const label="骨骼 · 角色 · 网格 · 选择预设";const dpi:[int32]=[100,125,150,200];
+    for size in 11..15{
+        for i in 0..dpi.Len(){
+            const begin=Time.NowUs();const a=LabelLayout.PrepareLabel(sans,serif,label,"zh-cn","en",size,dpi[i],784,3072,2097152);
+            const coldUs=Time.NowUs()-begin;Assert(a.Ok);AssertEq(a.PpemQuarter,size*dpi[i]*4/100);
+            const warmBegin=Time.NowUs();const b=LabelLayout.PrepareLabel(sans,serif,label,"zh-cn","en",size,dpi[i],784,3072,2097152);
+            const warmUs=Time.NowUs()-warmBegin;Compare(a,b);
+            const reference=Draw(a);const repeated=Draw(b);Equal(reference,repeated);
+            const atlasPixels=AtlasDraw(a,(size*10+i+600) as int64);Equal(reference,atlasPixels);
+            Io.Println("logical="+ToString(size)+" dpi="+ToString(dpi[i])+" ppem_quarter="+ToString(a.PpemQuarter)+
+                " first_us="+ToString(coldUs)+" repeat_us="+ToString(warmUs)+" glyphs="+ToString(a.Glyphs.Len())+
+                " masks="+ToString(a.Masks.Len())+" alpha_bytes="+ToString(a.AlphaBytes)+" rgba="+Crypto.Sha256Hex(Crypto.HexEncode(reference)));
+        }
+    }
+    // Explicit whole-run fallback in selected supplementary Han cohort.
+    const special=LabelLayout.PrepareLabel(serif,sans,"A𥫗骨é","zh-cn","en",12,150,784,3072,2097152);
+    Assert(special.Ok);Equal(Draw(special),AtlasDraw(special,900));var choseFallback=false;for i in 0..special.Glyphs.Len(){if(special.Glyphs[i].Face==1){choseFallback=true;}}Assert(choseFallback);
+    // Punctuation/space advance rather than demanding a drawable alpha mask.
+    const whitespace=LabelLayout.PrepareLabel(sans,serif," ", "zh-cn","en",12,100,784,3072,2097152);
+    Assert(whitespace.Ok);Assert(whitespace.EndPenXQ6>784);
+    Assert(!LabelLayout.PrepareLabel(sans,serif,label,"zh-cn","en",12,150,784,3072,1).Ok);
+    Assert(!LabelLayout.PrepareLabel(sans,serif,"中文😀","zh-cn","en",12,150,784,3072,2097152).Ok);
+    const missing=FontEngine.ShapeWithFallback(sans,serif,"􏿿",48,1,FontEngine.ScriptTag("Hani"),"zh-cn",Bytes.New(0),FontEngine.HintNativeNormal());Assert(!missing.Ok);
+    const stats=sans.Stats();Io.Println("mask_hits="+ToString(stats.MaskHits)+" mask_misses="+ToString(stats.MaskMisses)+" alpha_bytes="+ToString(stats.MaskAlphaBytes)+" run_hits="+ToString(stats.ShapeHits));
+    Assert(Result.UnwrapOr(FontEngine.CloseCache(sans),false)&&Result.UnwrapOr(FontEngine.CloseCache(serif),false));
+}

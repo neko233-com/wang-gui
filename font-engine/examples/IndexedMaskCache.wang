@@ -1,0 +1,36 @@
+// Actual native provider qualification only, already licensed OFL font.
+import "../src/FontEngine.wang" as FontEngine;
+fn Glyph(face:FontEngine.CachedFont)->int32{
+    const run=face.Shape("中",48,1,FontEngine.ScriptTag("Hani"),"zh-cn",Bytes.New(0),FontEngine.HintNativeNormal());
+    Assert(run.Ok&&run.Missing==0&&run.Glyphs.Len()==1);return run.Glyphs[0].Glyph;
+}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+    const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const face=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,2,2097152);Assert(face.Ready());
+    const glyph=Glyph(face);const a=face.Raster(glyph,48,0,0,0);Assert(a.Ok&&a.Alpha.Len()>1);const old=Crypto.HexEncode(a.Alpha);
+    const b=face.Raster(glyph,48,1,0,0);Assert(b.Ok);
+    const hit=face.Raster(glyph,48,0,0,0);Assert(hit.Ok);AssertEq(Crypto.HexEncode(hit.Alpha),old);
+    hit.Alpha[0]=(hit.Alpha[0]+1)%256;
+    const again=face.Raster(glyph,48,0,0,0);AssertEq(Crypto.HexEncode(again.Alpha),old);
+    const c=face.Raster(glyph,48,2,0,0);Assert(c.Ok);
+    // FIFO, not LRU: phase0 evicted despite hits, phase1 still resident.
+    const stats=face.Stats();AssertEq(stats.MaskEntries,2);AssertEq(stats.MaskHits,2);AssertEq(stats.MaskMisses,3);AssertEq(stats.MaskEvictions,1);
+    AssertEq(stats.MaskAlphaBytes,b.Alpha.Len()+c.Alpha.Len());Assert(stats.PeakMaskAlphaBytes<=2097152);
+    Assert(face.Raster(glyph,48,1,0,0).Ok);Assert(face.Raster(glyph,48,0,0,0).Ok);
+    AssertEq(face.Stats().MaskMisses,4);AssertEq(face.Stats().MaskHits,3);AssertEq(face.Stats().MaskEvictions,2);
+    AssertEq(Crypto.HexEncode(a.Alpha),old); // old owned mask survives eviction
+    const before=face.Stats();Assert(!face.Raster(glyph,48,4,0,0).Ok);AssertEq(face.Stats().MaskMisses,before.MaskMisses);
+    const bad=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",serifPin,0,2,2097152);Assert(!bad.Ready());
+    AssertEq(Crypto.HexEncode(face.Raster(glyph,48,0,0,0).Alpha),old);
+    const serif=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,2,2097152);Assert(serif.Ready());
+    const other=serif.Raster(Glyph(serif),48,0,0,0);Assert(other.Ok);AssertEq(other.Digest,serifPin);
+    AssertEq(face.Raster(glyph,48,0,0,0).Digest,sansPin);
+    // Tiny byte cap: a valid too-large mask returns owned but never resident.
+    const tiny=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,2,1);Assert(tiny.Ready());
+    const uncached=tiny.Raster(Glyph(tiny),48,0,0,0);Assert(uncached.Ok&&uncached.Alpha.Len()>1);
+    AssertEq(tiny.Stats().MaskEntries,0);AssertEq(tiny.Stats().MaskAlphaBytes,0);
+    Assert(Result.UnwrapOr(FontEngine.CloseCache(tiny),false)&&Result.UnwrapOr(FontEngine.CloseCache(serif),false));
+    Assert(Result.UnwrapOr(FontEngine.CloseCache(face),false));Assert(!face.Ready());Assert(!face.Raster(glyph,48,0,0,0).Ok);
+    AssertEq(Crypto.HexEncode(a.Alpha),old);AssertEq(face.Stats().MaskEntries,0);AssertEq(face.Stats().MaskAlphaBytes,0);
+}

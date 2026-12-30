@@ -1,0 +1,40 @@
+import "../src/LabelSegments.wang" as Segments;
+@Test fn MixedLabelHasExactUtf8Boundaries(){
+    // Leading ASCII common follows Han. Chinese comma remains Han.
+    // ASCII space follows Han; combining marks stay in Latin run.
+    const r=Segments.SegmentLabel("(骨骼𥫗， Áö)网格","zh-cn","en");
+    Assert(r.Ok);AssertEq(r.Runs.Len(),3);
+    AssertEq(r.Runs[0].Start,0);AssertEq(r.Runs[0].End,15);AssertEq(r.Runs[0].Text,"(骨骼𥫗， ");AssertEq(r.Runs[0].Script,"Hani");
+    AssertEq(r.Runs[1].Start,15);AssertEq(r.Runs[1].End,22);AssertEq(r.Runs[1].Text,"Áö)");AssertEq(r.Runs[1].Script,"Latn");
+    AssertEq(r.Runs[2].Start,22);AssertEq(r.Runs[2].End,28);AssertEq(r.Runs[2].Text,"网格");
+}
+@Test fn RefuseUnprovedSequenceAndPreserveCommonOnly(){
+    const r=Segments.SegmentLabel("...","zh-tw","en");Assert(r.Ok);AssertEq(r.Runs.Len(),1);AssertEq(r.Runs[0].Script,"Latn");AssertEq(r.Runs[0].Text,"...");
+    Assert(Segments.SegmentLabel("","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("́A","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("中́","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("中️","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("中😀","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("中文\nA","zh-cn","en").Ok);
+    Assert(!Segments.SegmentLabel("中文","und","en").Ok);
+}
+@Test fn BoundedAlternationAndByteBudget(){
+    var parts:List<string> = List.New();for i in 0..32{parts.Push("中");parts.Push("A");}
+    const text=parts.Join("");const ok=Segments.SegmentLabel(text,"zh-cn","en");Assert(ok.Ok);AssertEq(ok.Runs.Len(),64);
+    const overflow=Segments.SegmentLabel(text+"中","zh-cn","en");Assert(!overflow.Ok);AssertEq(overflow.Runs.Len(),0);
+    var longParts:List<string> = List.New();for i in 0..4096{longParts.Push("a");}
+    const max=longParts.Join("");Assert(Segments.SegmentLabel(max,"zh-cn","en").Ok);
+    const tooLong=Segments.SegmentLabel(max+"a","zh-cn","en");Assert(!tooLong.Ok);AssertEq(tooLong.Runs.Len(),0);
+}
+
+@Test fn RestrictedCaretAndDenseChineseLabel(){
+    const caret=Segments.SegmentLabel("A𥫗骨é","zh-cn","en");Assert(caret.Ok);
+    const expected8:[int32]=[0,1,5,8,11];const expected16:[int32]=[0,1,3,4,6];
+    AssertEq(caret.Utf8Caret.Len(),5);AssertEq(caret.Utf16Caret.Len(),5);
+    for i in 0..5{AssertEq(caret.Utf8Caret[i],expected8[i]);AssertEq(caret.Utf16Caret[i],expected16[i]);}
+    // Delete/advance via paired boundaries; never split e + combining accent
+    // or a four-byte Han scalar. This is not the HarfBuzz glyph cluster map.
+    const label=Segments.SegmentLabel("骨骼 · 角色 · 网格 · 选择预设","zh-cn","en");
+    Assert(label.Ok);AssertEq(label.Runs.Len(),1);AssertEq(label.Runs[0].Script,"Hani");
+    AssertEq(label.Runs[0].Text,"骨骼 · 角色 · 网格 · 选择预设");
+}

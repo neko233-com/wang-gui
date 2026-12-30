@@ -1,0 +1,32 @@
+import "../src/MaskIndex.wang" as MaskIndex;
+@Test fn KeyPackingAndCollisionCluster(){
+    AssertEq(MaskIndex.MaskKey(0,48,0,0,0),0);AssertEq(MaskIndex.MaskKey(262144,48,0,0,0),0);
+    AssertEq(MaskIndex.MaskKey(1,31,0,0,0),0);AssertEq(MaskIndex.MaskKey(1,257,0,0,0),0);
+    AssertEq(MaskIndex.MaskKey(1,48,4,0,0),0);AssertEq(MaskIndex.MaskKey(1,48,0,4,0),0);
+    AssertEq(MaskIndex.MaskKey(1,48,0,0,4),0);
+    const max=MaskIndex.MaskKey(262143,256,3,3,3);Assert(max>0&&max<8589934592);
+    const index=MaskIndex.Create(4);Assert(index.Ready());AssertEq(index.Buckets(),8);
+    // Keys 32000/32064/32128/32192 all have Home=0 in 8 buckets.
+    Assert(index.Insert(32000,0));Assert(index.Insert(32064,1));Assert(index.Insert(32128,2));Assert(index.Insert(32192,3));
+    Assert(!index.Insert(32256,0));Assert(!index.Insert(32000,0));AssertEq(index.Entries(),4);
+    AssertEq(index.Remove(32064),1);AssertEq(index.Find(32064),-1);AssertEq(index.Find(32128),2);AssertEq(index.Find(32192),3);
+    Assert(!index.Insert(32256,2));Assert(index.Insert(32256,1));AssertEq(index.Find(32256),1);
+    AssertEq(index.Remove(32000),0);AssertEq(index.Find(32192),3);AssertEq(index.Find(32256),1);AssertEq(index.Remove(32000),-1);
+    index.Clear();AssertEq(index.Entries(),0);AssertEq(index.Find(32192),-1);Assert(index.Insert(max,0));AssertEq(index.Find(max),0);
+}
+@Test fn FixedBudgetWrapAroundAndRepeatedRecycle(){
+    const index=MaskIndex.Create(8);AssertEq(index.Buckets(),16);
+    // Home=15 for every key: forces cluster to wrap bucket15 -> 0.
+    for i in 0..8{const key=15+(i as int64)*256;Assert(index.Insert(key,i));}
+    for i in 0..8{AssertEq(index.Find(15+(i as int64)*256),i);}
+    for step in 0..128{
+        const slot=step%8;const old=15+(step as int64)*256;const next=15+((step+8) as int64)*256;
+        AssertEq(index.Remove(old),slot);AssertEq(index.Find(old),-1);Assert(index.Insert(next,slot));AssertEq(index.Entries(),8);
+        for j in step+1..step+9{AssertEq(index.Find(15+(j as int64)*256),j%8);}
+    }
+    Assert(!MaskIndex.Create(0).Ready());Assert(!MaskIndex.Create(513).Ready());
+    const max=MaskIndex.Create(512);AssertEq(max.Buckets(),1024);
+    for i in 0..512{Assert(max.Insert(MaskIndex.MaskKey(i+1,48,0,0,0),i));}
+    AssertEq(max.Entries(),512);Assert(!max.Insert(MaskIndex.MaskKey(513,48,0,0,0),0));
+    for i in 0..512{AssertEq(max.Remove(MaskIndex.MaskKey(i+1,48,0,0,0)),i);}AssertEq(max.Entries(),0);
+}

@@ -1,0 +1,81 @@
+// Certified one-line LTR Han/Latin labels. Native text comes from the
+// existing checked stock0 Face/CachedFont only; no font or OS substitution.
+import "FontEngine.wang" as FontEngine;
+import "LabelSegments.wang" as Segments;
+pub class LabelGlyph {
+    readonly Glyph:int32;readonly Cluster:int32;readonly Face:int32;
+    readonly ScreenX:int64;readonly ScreenY:int64;readonly MaskIndex:int32;
+    readonly XAdvanceQ6:int32;readonly YAdvanceQ6:int32;
+}
+pub class LabelLayout {
+    readonly Ok:bool;readonly Code:string;readonly PpemQuarter:int32;
+    readonly EndPenXQ6:int64;readonly EndPenYQ6:int64;
+    readonly PrimaryDigest:string;readonly FallbackDigest:string;
+    readonly PrimaryFaceIndex:int32;readonly FallbackFaceIndex:int32;
+    readonly Glyphs:[LabelGlyph];readonly Masks:[FontEngine.GlyphMask];
+    readonly AlphaBytes:int64;
+}
+fn Bad(code:string)->LabelLayout{
+    return new LabelLayout{Ok:false,Code:code,PpemQuarter:0,EndPenXQ6:0,EndPenYQ6:0,PrimaryDigest:"",FallbackDigest:"",PrimaryFaceIndex:0,FallbackFaceIndex:0,Glyphs:[],Masks:[],AlphaBytes:0};
+}
+fn Raster(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,face:int32,glyph:int32,ppem:int32,px:int32,py:int32)->FontEngine.GlyphMask{
+    if(face==0){return primary.Raster(glyph,ppem,px,py,FontEngine.HintNativeNormal());}
+    return fallback.Raster(glyph,ppem,px,py,FontEngine.HintNativeNormal());
+}
+fn Q6Range(v:int64)->bool{return v>= -268435456&&v<=268435456;}
+// Prepare independently owned candidate records for a single atlas generation.
+// Shape once per declared run. Preserve glyph advance for empty masks (space).
+// One actual mask copy per distinct face/glyph/phase in THIS candidate.
+// Cache is owned outside; failure may warm its independent entries but never
+// publishes a partial layout or modifies an accepted renderer generation.
+pub fn PrepareLabel(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,text:string,
+    hanLanguage:string,latinLanguage:string,logicalPixels:int32,dpiPercent:int32,
+    penXQ6:int64,baselineYQ6:int64,maxAlphaBytes:int64)->LabelLayout{
+    if(!primary.Ready()||!fallback.Ready()){return Bad("FontNotReady");}
+    const ppem=FontEngine.PhysicalPpemQuarter(logicalPixels,dpiPercent);
+    if(ppem==0||!Q6Range(penXQ6)||!Q6Range(baselineYQ6)||maxAlphaBytes<1||maxAlphaBytes>2097152){return Bad("LayoutBudgetOrScale");}
+    const segment=Segments.SegmentLabel(text,hanLanguage,latinLanguage);if(!segment.Ok){return Bad(segment.Code);}
+    const p=primary.Info();const f=fallback.Info();if(!p.Ok||!f.Ok){return Bad("FontNotReady");}
+    var x=penXQ6;var y=baselineYQ6;var alpha:int64=0;
+    var glyphs:[LabelGlyph]=[];var masks:[FontEngine.GlyphMask]=[];
+    // Glyph range <262144, face in 0/1 and phase in 0..3. Fixed size/hint
+    // and exact faces for this one candidate: no cross-provider key alias.
+    const index:Map<int64,int32> = Map.New();
+    for r in 0..segment.Runs.Len(){
+        const run=segment.Runs[r];const shaped=FontEngine.ShapeWithFallback(primary,fallback,run.Text,ppem,
+            FontEngine.DirectionLeftToRight(),FontEngine.ScriptTag(run.Script),run.Language,Bytes.New(0),FontEngine.HintNativeNormal());
+        if(!shaped.Ok){return Bad(shaped.Code);}
+        if(shaped.FaceChoice<0||shaped.FaceChoice>1||shaped.Run.Missing!=0||shaped.Run.InputBytes!=run.End-run.Start||
+            shaped.Run.Glyphs.Len()>1024-glyphs.Len()){return Bad("LayoutShapeBudget");}
+        var digest=p.Digest;var faceIndex=p.FaceIndex;if(shaped.FaceChoice==1){digest=f.Digest;faceIndex=f.FaceIndex;}
+        if(shaped.Run.Digest!=digest||shaped.Run.FaceIndex!=faceIndex||shaped.Run.PpemQuarter!=ppem||
+           shaped.Run.Direction!=FontEngine.DirectionLeftToRight()||shaped.Run.Hint!=FontEngine.HintNativeNormal()){return Bad("LayoutFaceMismatch");}
+        for i in 0..shaped.Run.Glyphs.Len(){
+            const g=shaped.Run.Glyphs[i];
+            if(g.Glyph<1||g.Glyph>=262144||g.Cluster<0||g.Cluster>=run.End-run.Start){return Bad("LayoutGlyph");}
+            const px=FontEngine.PositionFromQ6(x+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(y-g.YOffsetQ6 as int64);
+            if(!px.Ok||!py.Ok){return Bad("LayoutPosition");}
+            const key=((shaped.FaceChoice as int64)*262144+g.Glyph as int64)*16+(px.Phase as int64)*4+py.Phase as int64;
+            var slot=index.GetOr(key,-2);
+            if(slot == -2){
+                const mask=Raster(primary,fallback,shaped.FaceChoice,g.Glyph,ppem,px.Phase,py.Phase);
+                if(!mask.Ok||mask.Digest!=digest||mask.FaceIndex!=faceIndex||mask.Glyph!=g.Glyph||mask.PpemQuarter!=ppem||mask.PhaseX!=px.Phase||mask.PhaseY!=py.Phase||mask.Hint!=FontEngine.HintNativeNormal()){return Bad("LayoutRaster");}
+                if(mask.Width<0||mask.Width>128||mask.Height<0||mask.Height>128||mask.Alpha.Len()!=mask.Width*mask.Height||((mask.Width==0)!=(mask.Height==0))){return Bad("LayoutRasterShape");}
+                if(mask.Width==0&&mask.Height==0){slot=-1;}
+                else{
+                    const count=mask.Alpha.Len() as int64;if(count<1||count>maxAlphaBytes-alpha){return Bad("LayoutAlphaBudget");}
+                    slot=masks.Len();alpha+=count;masks.Push(mask);
+                }
+                index.Set(key,slot);
+            }
+            var sx=px.Pixel;var sy=py.Pixel;
+            if(slot>=0){sx+=masks[slot].OffsetX as int64;sy+=masks[slot].OffsetY as int64;}
+            glyphs.Push(new LabelGlyph{Glyph:g.Glyph,Cluster:run.Start+g.Cluster,Face:shaped.FaceChoice,
+                ScreenX:sx,ScreenY:sy,MaskIndex:slot,XAdvanceQ6:g.XAdvanceQ6,YAdvanceQ6:g.YAdvanceQ6});
+            x+=g.XAdvanceQ6 as int64;y-=g.YAdvanceQ6 as int64;
+            if(!Q6Range(x)||!Q6Range(y)){return Bad("LayoutPenRange");}
+        }
+    }
+    return new LabelLayout{Ok:true,Code:"",PpemQuarter:ppem,EndPenXQ6:x,EndPenYQ6:y,
+        PrimaryDigest:p.Digest,FallbackDigest:f.Digest,PrimaryFaceIndex:p.FaceIndex,FallbackFaceIndex:f.FaceIndex,Glyphs:glyphs,Masks:masks,AlphaBytes:alpha};
+}
