@@ -336,3 +336,39 @@ provider claim. Exact pure WBC raw receipt SHA256 values:
 - `AssetBrowser.wbc.json`: `8aa976021dd6c0e031f1da1117fd90589cb77540f46e7e1288c1e10e61ec34ab`
 - `ViewState.wbc.json`: `7df2e5915b59fb22a0e2fa2980845b5d9e351fe93514ea58ae1c3f41018faaf7`
 - `VirtualGrid.wbc.json`: `fd49f4d674c27d04595281cd4352a152a72027ec90c9d3025c4d2c3b550dea57`
+
+### DrawList source package 0.2.0 qualification
+
+Package-specific tag `drawlist-v0.2.0` is scoped to `drawlist/` with
+entry `src/DrawList.wang`; required Wang v1.0.11 and exact sidecar.
+The root GUI, window/input providers and default repository release are
+not promoted by this source-only package revision. A provider contract
+test validates metadata/bounds, not hardware GPU or OS-visible surfaces.
+
+Actual official Wang 1.0.11 Apple ARM64, CWANG=0, empty PATH, compiler
+SHA256 `da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`.
+Exact package strict ownership zero diagnostics (3 modules, 264 functions),
+plus ten direct pure suite strict checks zero diagnostics. All 32 tests
+passed independently in Source VM, WBC and native (96 executions; zero
+failed, skipped or unsupported). Source bytes unchanged SHA256
+`e94705b9958da561a11e183243ac4086c1dc36ce98f899d1bab05026c517f200`.
+Package manifest SHA256 `b80b1d41cfb1697a354947f649a6397590307a2d8f22fe4be6591ceafc89f8c8`.
+
+| Suite | Each mode passed | WBC raw SHA256 |
+|---|---:|---|
+| CpuMaterial | 3 | `d3246f47877a442e4e33f6550c0cf8277b118fa1b6ddc9074570ed533a1488dd` |
+| CpuMaterialTiles | 2 | `0db2d9526567272c42127fb3cc50aa964034c4b940d83ba208888f5c2a7b426d` |
+| CpuRaster | 4 | `8b9f612576d997956905bcb9c35ff01ce29b36db38c4c0360f637c0e4fa55f78` |
+| CpuTexture | 3 | `da6009b93f26c0f21376856aa271c817f081eade3ea8e000f46f3fa81a597691` |
+| CpuTiles | 4 | `dad80c859efba5e5f025757c5258d5c406084cef3c63f41522f141c25667f9b5` |
+| DrawList | 5 | `10aba2704ef9465e2f7f82417d63c560fdb22eb4e6d453e1422f368bbea2a20d` |
+| GlyphAtlasBatch | 2 | `db8117af0018db71da10de865ea0727be401d509b3e4923c534cdee49dbf3c44` |
+| MaterialFrame | 3 | `28ca15367da7d57798ff74f4e301bf5c5ce21a565ca51b3f63ebc62ba37fedc0` |
+| SurfaceContract | 3 | `6637182c777d16e0b798e63728e55bf732f11d66898e341f6a19f6080f04a079` |
+| TextureFrame | 3 | `8c52af56f26512f29df0787de409801f886b4bfa7ea5f775b866c46287db9536` |
+
+Existing independent OpenSpine typed-preview CPU Main/Scene consumer of
+identical DrawList source at `7f4a92ae244e644515f46a5d27bddaf282774dac`
+passed strict ownership and Source/native byte-identical golden output.
+This is actual source-package scope on the stated Mac platform only;
+other targets and physical provider execution are separate.

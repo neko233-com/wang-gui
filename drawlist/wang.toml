@@ -1,5 +1,5 @@
 [package]
 name = "wang-gui-drawlist"
-version = "0.1.0"
+version = "0.2.0"
 entry = "src/DrawList.wang"
 description = "Pure deterministic bounded WGDL paint and semantic hit packet"
