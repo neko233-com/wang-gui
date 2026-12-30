@@ -1,0 +1,49 @@
+import "../src/TextSelection.wang" as Selection;
+import "../src/Grapheme.wang" as Grapheme;
+fn Text()->string{return "A\u{301}汉👩‍💻B";}
+fn Map(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segRevision:int64,text:string)->Selection.BoundaryMap{return Selection.CreateGraphemeMap(segmenter,owner,revision,segRevision,text,64,64);}
+@Test
+fn LogicalAnchorAndExactEditingClusterBoundaries(){
+    const seg=Grapheme.Create();const map=Map(seg,9,1,1,Text());Assert(Selection.MapValid(map));AssertEq(Selection.MapKind(map),"unicode17-default-egc");AssertEq(Selection.MapCount(map),4);
+    const s=Selection.CreateSelection(map,3);Assert(s.Span().Ok);AssertEq(s.Span().CaretUtf16,2);
+    Assert(!s.SetCaretByte(1,1,false));Assert(s.MoveLogical(1,1,true));AssertEq(s.Span().AnchorByte,3);AssertEq(s.Span().CaretByte,6);
+    Assert(s.MoveLogical(1,1,true));AssertEq(s.Span().EndByte,17);AssertEq(s.Span().EndUtf16,8);
+    Assert(s.MoveLogical(1,-1,false));AssertEq(s.Span().CaretByte,3);AssertEq(s.Span().AnchorByte,3);
+    Assert(s.MoveLogical(1,9223372036854775807,false));AssertEq(s.Span().CaretByte,18);
+    Assert(s.MoveLogical(1,-9223372036854775808,false));AssertEq(s.Span().CaretByte,0);Assert(s.SelectAll(1));AssertEq(s.Span().EndByte,18);
+    Assert(!s.SetCaretByte(2,3,false));
+}
+@Test
+fn ExactEditTransactionAndResegmentationSplice(){
+    const seg=Grapheme.Create();const map=Map(seg,9,1,1,Text());const s=Selection.CreateSelection(map,17);
+    const delete=s.PlanEdit(1,1,"Backspace","",64);Assert(delete.Ok);AssertEq(delete.StartByte,6);AssertEq(delete.EndByte,17);AssertEq(delete.ExpectedBytes,7);
+    Assert(!s.PlanEdit(1,2,"Delete","",64).Ok);Assert(!s.CompleteEdit(Map(seg,9,2,2,"A\u{301}汉X"),1));AssertEq(s.Span().Revision,1);
+    Assert(s.CompleteEdit(Map(seg,9,2,2,"A\u{301}汉B"),1));AssertEq(s.Span().CaretByte,6);AssertEq(s.Span().Revision,2);
+    Assert(!s.PlanEdit(2,1,"Backspace","",64).Ok);
+    // Insert a base before a leading combining mark. The actual new
+    // grapheme spans the insertion-end byte; snap forward to real boundary.
+    Assert(s.BindDocument(Map(seg,9,3,3,"\u{301}B"),0));const insert=s.PlanEdit(3,2,"Replace","A",64);Assert(insert.Ok);
+    Assert(s.CompleteEdit(Map(seg,9,4,4,"A\u{301}B"),2));AssertEq(s.Span().CaretByte,3);AssertEq(s.Span().CaretUtf16,2);
+}
+@Test
+fn CompositionPreviewAndAbortNoCommittedMutation(){
+    const seg=Grapheme.Create();const map=Map(seg,9,1,1,"AB");const s=Selection.CreateSelection(map,1);
+    Assert(s.SetCaretByte(1,0,true));Assert(s.UpdatePreedit(1,1,"拼音",0,3,16));Assert(s.Preedit().Active);AssertEq(s.Preedit().ReplaceEndByte,1);
+    Assert(!s.MoveLogical(1,1,false));Assert(!s.UpdatePreedit(1,2,"拼音",1,1,16));Assert(!s.PlanEdit(1,2,"Replace","拼",16).Ok);
+    Assert(s.CancelPreedit(1,2));Assert(!s.Preedit().Active);AssertEq(s.Span().Revision,1);AssertEq(s.Span().EndByte,1);
+    Assert(s.UpdatePreedit(1,3,"拼音",0,3,16));const p=s.PlanEdit(1,4,"CommitPreedit","拼",16);Assert(p.Ok);AssertEq(p.StartByte,0);AssertEq(p.EndByte,1);
+    Assert(s.AbortPlan(4));Assert(!s.Span().PendingEdit);AssertEq(s.Span().Revision,1);Assert(!s.PlanEdit(1,4,"Replace","X",16).Ok);
+    const next=s.PlanEdit(1,5,"Replace","拼",16);Assert(next.Ok);Assert(!s.CompleteEdit(Map(seg,8,2,2,"拼B"),5));Assert(s.CompleteEdit(Map(seg,9,2,2,"拼B"),5));AssertEq(s.Span().CaretByte,3);
+}
+@Test
+fn ExternalBoundariesAreValidatedNotFalselyCertified(){
+    const offsets:List<int32>=List.New();offsets.Push(0);offsets.Push(1);offsets.Push(3);
+    // Caller-supplied editing cluster can split EGC but not scalar. Kind
+    // explicitly external; cannot replace Unicode-engine map in-place.
+    const external=Selection.CreateBoundaryMap(9,1,1,"A\u{301}",offsets,8,8);
+    Assert(Selection.MapValid(external));AssertEq(Selection.MapKind(external),"external-certified");AssertEq(Selection.MapUtf16At(external,2),2);
+    offsets.Set(1,2);Assert(!Selection.MapValid(Selection.CreateBoundaryMap(9,2,2,"A\u{301}",offsets,8,8)));
+    offsets.Set(1,1);const externalNew=Selection.CreateBoundaryMap(9,2,2,"A\u{301}",offsets,8,8);Assert(Selection.MapValid(externalNew));
+    const seg=Grapheme.Create();const verified=Map(seg,9,1,1,"A\u{301}");const s=Selection.CreateSelection(verified,0);Assert(!s.BindDocument(externalNew,0));
+    const max=Selection.CreateGraphemeMap(seg,9,9223372036854775807,1,"A",8,8);const exhausted=Selection.CreateSelection(max,0);Assert(!exhausted.PlanEdit(9223372036854775807,1,"Replace","B",8).Ok);
+}

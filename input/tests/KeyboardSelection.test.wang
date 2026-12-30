@@ -1,0 +1,17 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,sequence:int64,a:int32,b:int32,text:string)->Input.InputEvent{return new Input.InputEvent{Kind:kind,Flags:0,Modifiers:0,Sequence:sequence,TimeMicros:sequence,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};}
+@Test
+fn ActualAdmittedCommitCreatesOnlyOneExactEditPlan(){
+    const keyboard=Input.CreateKeyboard(7,0,0,0,0);const events:List<Input.InputEvent>=List.New();events.Push(Event(10,1,1,0,""));
+    Assert(keyboard.Begin(Input.Encode(7,0,0,events).Data));AssertEq(keyboard.Next().Action,"FocusGained");Assert(keyboard.SetTarget(42,0,1));Assert(keyboard.ArmText(1,1));
+    const segmenter=Input.CreateGraphemeSegmenter();const map=Input.CreateGraphemeBoundaryMap(segmenter,42,1,1,"AB",32,32);const selection=Input.CreateTextSelection(map,1);Assert(Input.BindKeyboardSelection(selection,keyboard));
+    events.Clear();events.Push(Event(8,2,0,3,"拼音"));events.Push(Event(7,3,0,0,"拼"));Assert(keyboard.Begin(Input.Encode(7,1,1,events).Data));
+    const preview=keyboard.Next();Assert(Input.UpdateKeyboardPreedit(selection,preview,7,1,1,1,32));Assert(selection.Preedit().Active);AssertEq(selection.Span().Revision,1);
+    const commit=keyboard.Next();AssertEq(commit.Action,"CommitText");Assert(!Input.PlanKeyboardCommit(selection,commit,7,2,1,2,32).Ok);
+    commit.Text="tamper";Assert(!Input.PlanKeyboardCommit(selection,commit,7,1,1,2,32).Ok);commit.Text="拼";
+    const plan=Input.PlanKeyboardCommit(selection,commit,7,1,1,2,32);Assert(plan.Ok);AssertEq(plan.StartByte,1);AssertEq(plan.EndByte,1);AssertEq(plan.ExpectedBytes,5);
+    Assert(!Input.PlanKeyboardCommit(selection,commit,7,1,1,2,32).Ok);Assert(!selection.CompleteEdit(Input.CreateGraphemeBoundaryMap(segmenter,42,2,2,"A拼X",32,32),2));
+    Assert(selection.CompleteEdit(Input.CreateGraphemeBoundaryMap(segmenter,42,2,2,"A拼B",32,32),2));AssertEq(selection.Span().CaretByte,4);AssertEq(selection.Span().CaretUtf16,2);
+    Assert(!Input.PlanKeyboardCommit(selection,commit,7,1,2,3,32).Ok); // fresh serial/new document cannot replay provider seq3
+    Assert(selection.ReleaseInput(7,1,3));Assert(!Input.PlanKeyboardCommit(selection,commit,7,1,2,4,32).Ok);
+}

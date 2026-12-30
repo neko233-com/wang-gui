@@ -118,3 +118,10 @@ and five sequence test cases independently statically reviewed; actual latest
 Wang 1.0.11 and native provider input remain unqualified. The package declares
 exact `wang-toolchain.toml` for external release verification; do not use old
 compiler compatibility or treat metadata as native compiler enforcement.
+
+## Grapheme selection (development source)
+
+See [UnicodeSelection.md](UnicodeSelection.md) for the pinned Unicode 17
+segmenter, exact UTF-8/UTF-16 cluster offsets, revisioned selection and
+IME observation routing, plus 766 official conformance vectors. Static
+review only; latest Wang conformance and native provider acceptance pending.

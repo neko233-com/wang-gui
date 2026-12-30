@@ -1,6 +1,8 @@
 // WGIE/1 is an observation protocol, never synthetic OS input authority.
 import Binary;
 import Utf8;
+import "Grapheme.wang" as Grapheme;
+import "TextSelection.wang" as TextSelection;
 @Version("1")
 pub class InputEvent {
     Kind:int32;Flags:int32;Modifiers:int32;Sequence:int64;TimeMicros:int64;
@@ -140,15 +142,15 @@ pub class KeyboardAction {
     CancelledKeys:int32;CancelledPreedit:bool;
 }
 pub class KeyboardStatus {
-    Valid:bool;Code:string;Focused:bool;Hidden:bool;Closed:bool;Target:int64;Scope:int64;TargetRevision:int64;
-    LastSequence:int64;ResetPending:bool;HeldCount:int32;Modifiers:int32;
+    Valid:bool;Code:string;SurfaceHandle:int64;Focused:bool;Hidden:bool;Closed:bool;Target:int64;Scope:int64;TargetRevision:int64;
+    LastDeliveredSequence:int64;LastSequence:int64;ResetPending:bool;HeldCount:int32;Modifiers:int32;
     TextArmed:bool;PreeditActive:bool;Preedit:string;PreeditStart:int32;PreeditLength:int32;
     CancelledKeys:int32;CancelledPreedit:bool;SkippedClockRepeats:int64;
 }
 fn EmptyObservation()->InputEvent{return new InputEvent{Kind:0,Flags:0,Modifiers:0,Sequence:0,TimeMicros:0,XQ8:0,YQ8:0,A:0,B:0,C:0,D:0,Text:""};}
 pub class KeyboardInput {
     private Valid:bool;private Error:string;private Cursor:EventCursor;
-    private Batch:List<InputEvent>;private At:int32;
+    private Batch:List<InputEvent>;private At:int32;private LastDeliveredSequence:int64;
     private Focused:bool;private Hidden:bool;private Closed:bool;private Target:int64;private Scope:int64;private TargetRevision:int64;
     private CurrentModifiers:int32;private ModifierSequence:int64;
     private Held:bytes;private Allowed:bytes;private PressMods:bytes;
@@ -189,7 +191,7 @@ pub class KeyboardInput {
         if(!accepted.Ok){self.Error=accepted.Code;return false;}
         self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;
         self.Batch=accepted.Events;self.At=0;self.Error="";
-        if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;}
+        if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;self.LastDeliveredSequence=accepted.LastSequence;}
         return true;
     }
     // Caller MUST cancel unrelated pointer/drag/capture state before ack.
@@ -235,7 +237,7 @@ pub class KeyboardInput {
     }
     pub fn Next()->KeyboardAction{
         if(!self.Valid||self.Closed||self.Cursor.ResetPending||!self.Pending()){return self.Empty("no_observation");}
-        const e=self.Batch.Get(self.At);self.At+=1;self.CancelledKeys=0;self.CancelledPreedit=false;
+        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;
         if(e.Kind==10){
             if(e.A==0&&self.Focused){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;return self.Action(e,"FocusLost",0,false,"",0,0);}
             if(e.A==1&&!self.Focused){self.ClearInput();self.Focused=true;self.Target=0;self.Scope=0;return self.Action(e,"FocusGained",0,false,"",0,0);}
@@ -319,8 +321,8 @@ pub class KeyboardInput {
         self.At=self.Batch.Len();
     }
     pub fn Status()->KeyboardStatus{
-        return new KeyboardStatus{Valid:self.Valid,Code:self.Error,Focused:self.Focused,Hidden:self.Hidden,Closed:self.Closed,Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,
-            LastSequence:self.Cursor.LastSequence,ResetPending:self.Cursor.ResetPending,HeldCount:self.HeldCount,Modifiers:self.CurrentModifiers,
+        return new KeyboardStatus{Valid:self.Valid,Code:self.Error,SurfaceHandle:self.Cursor.SurfaceHandle,Focused:self.Focused,Hidden:self.Hidden,Closed:self.Closed,Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,
+            LastDeliveredSequence:self.LastDeliveredSequence,LastSequence:self.Cursor.LastSequence,ResetPending:self.Cursor.ResetPending,HeldCount:self.HeldCount,Modifiers:self.CurrentModifiers,
             TextArmed:self.TextArmed,PreeditActive:self.PreeditActive,Preedit:self.Preedit,PreeditStart:self.PreeditStart,PreeditLength:self.PreeditLength,
             CancelledKeys:self.CancelledKeys,CancelledPreedit:self.CancelledPreedit,SkippedClockRepeats:self.SkippedClockRepeats};
     }
@@ -336,8 +338,50 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
     const stamps:List<int64>=List.New();const times:List<int64>=List.New();const due:List<int64>=List.New();
     for i in 0..count{stamps.Push(0);times.Push(0);due.Push(0);}
     var code="";if(!valid){code="invalid_keyboard";}
-    return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
+    return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,LastDeliveredSequence:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
         CurrentModifiers:0,ModifierSequence:0,Held:Bytes.New(count),Allowed:Bytes.New(count),PressMods:Bytes.New(count),PressModifierSequence:stamps,
         PressTime:times,Due:due,HeldCount:0,TextArmed:false,PreeditActive:false,Preedit:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false,
         RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0};
+}
+
+// Reusable text-editing facade. Other UI frameworks may own layout/shaping
+// and route only exact admitted semantic actions through this model.
+pub fn CreateGraphemeSegmenter()->Grapheme.Segmenter{return Grapheme.Create();}
+pub fn CreateGraphemeBoundaryMap(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32)->TextSelection.BoundaryMap{
+    return TextSelection.CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
+}
+pub fn CreateExternalBoundaryMap(owner:int64,revision:int64,segmentationRevision:int64,text:string,offsets:ReadOnlyList<int32>,maxTextBytes:int32,maxBoundaries:int32)->TextSelection.BoundaryMap{
+    return TextSelection.CreateBoundaryMap(owner,revision,segmentationRevision,text,offsets,maxTextBytes,maxBoundaries);
+}
+pub fn CreateTextSelection(map:TextSelection.BoundaryMap,caretByte:int32)->TextSelection.Selection{return TextSelection.CreateSelection(map,caretByte);}
+// Bind only an app-armed, drained keyboard target. The explicit native
+// text-client barrier remains caller/provider responsibility from ArmText.
+pub fn BindKeyboardSelection(selection:TextSelection.Selection,keyboard:KeyboardInput)->bool{
+    const state=keyboard.Status();const span=selection.Span();
+    if(!span.Ok||!state.Valid||state.Closed||!state.Focused||state.Hidden||state.ResetPending||!state.TextArmed||state.PreeditActive||
+        state.Target!=span.Owner||state.LastDeliveredSequence!=state.LastSequence){return false;}
+    return selection.BindInput(state.SurfaceHandle,state.TargetRevision,state.LastDeliveredSequence);
+}
+fn SelectionActionMatches(selection:TextSelection.Selection,action:KeyboardAction,surface:int64,targetRevision:int64,documentRevision:int64,kind:int32,name:string)->bool{
+    const span=selection.Span();const e=action.Observation;
+    if(!span.Ok||span.Revision!=documentRevision||!action.Ok||!action.HasObservation||!ValidEvent(e)||e.Kind!=kind||action.Action!=name||
+        surface<=0||action.SurfaceHandle!=surface||action.Target!=span.Owner||targetRevision<=0||action.TargetRevision!=targetRevision||
+        action.KeyUsage!=0||action.Text!=e.Text||action.TimeMicros!=e.TimeMicros||action.Modifiers!=e.Modifiers){return false;}
+    if(kind==8){return action.PreeditStart==e.A&&action.PreeditLength==e.B;}
+    return action.PreeditStart==0&&action.PreeditLength==0;
+}
+// Caller routes the actual reducer action to the current text owner; this
+// pure check cannot authenticate a caller-fabricated observation. Use an
+// app-local monotonic edit action serial, not provider sequence as a mutation.
+pub fn UpdateKeyboardPreedit(selection:TextSelection.Selection,action:KeyboardAction,surface:int64,targetRevision:int64,documentRevision:int64,serial:int64,maxBytes:int32)->bool{
+    if(!SelectionActionMatches(selection,action,surface,targetRevision,documentRevision,8,"CompositionUpdate")){return false;}
+    return selection.RoutedPreedit(surface,targetRevision,action.Observation.Sequence,documentRevision,serial,action.Text,action.PreeditStart,action.PreeditLength,maxBytes);
+}
+pub fn CancelKeyboardPreedit(selection:TextSelection.Selection,action:KeyboardAction,surface:int64,targetRevision:int64,documentRevision:int64,serial:int64)->bool{
+    if(!SelectionActionMatches(selection,action,surface,targetRevision,documentRevision,9,"CompositionCancel")){return false;}
+    return selection.RoutedCancel(surface,targetRevision,action.Observation.Sequence,documentRevision,serial);
+}
+pub fn PlanKeyboardCommit(selection:TextSelection.Selection,action:KeyboardAction,surface:int64,targetRevision:int64,documentRevision:int64,serial:int64,maxResultBytes:int32)->TextSelection.EditPlan{
+    if(!SelectionActionMatches(selection,action,surface,targetRevision,documentRevision,7,"CommitText")){return TextSelection.RefusedEdit("stale_commit_target");}
+    return selection.RoutedCommit(surface,targetRevision,action.Observation.Sequence,documentRevision,serial,action.Text,maxResultBytes);
 }

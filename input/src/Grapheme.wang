@@ -1,0 +1,122 @@
+// Unicode 17.0 default extended grapheme clusters, UAX29 revision47.
+// Generated compact scalar property ranges, no foreign/runtime dependency.
+// Raw UTF8 is not normalized. Cluster boundaries map to precise UTF16 units.
+import Utf8;
+import "GraphemeData.wang" as GraphemeData;
+
+pub class Segmentation {
+    private Valid:bool;private Error:string;private ByteOffsets:List<int32>;private Utf16Offsets:List<int32>;
+    pub fn IsValid()->bool{return self.Valid;}
+    pub fn Code()->string{return self.Error;}
+    pub fn BoundaryCount()->int32{if(!self.Valid){return 0;}return self.ByteOffsets.Len();}
+    pub fn ClusterCount()->int32{if(!self.Valid){return -1;}return self.ByteOffsets.Len()-1;}
+    pub fn ByteAt(index:int32)->int32{if(!self.Valid||index<0||index>=self.ByteOffsets.Len()){return -1;}return self.ByteOffsets.Get(index);}
+    pub fn Utf16At(index:int32)->int32{if(!self.Valid||index<0||index>=self.Utf16Offsets.Len()){return -1;}return self.Utf16Offsets.Get(index);}
+    pub fn ByteIndex(offset:int32)->int32{
+        if(!self.Valid||offset<0){return -1;}
+        var lo:int32=0;var hi=self.ByteOffsets.Len();
+        while(lo<hi){const mid=lo+(hi-lo)/2;if(self.ByteOffsets.Get(mid)<offset){lo=mid+1;}else{hi=mid;}}
+        if(lo>=self.ByteOffsets.Len()||self.ByteOffsets.Get(lo)!=offset){return -1;}return lo;
+    }
+    pub fn Utf16Index(offset:int32)->int32{
+        if(!self.Valid||offset<0){return -1;}
+        var lo:int32=0;var hi=self.Utf16Offsets.Len();
+        while(lo<hi){const mid=lo+(hi-lo)/2;if(self.Utf16Offsets.Get(mid)<offset){lo=mid+1;}else{hi=mid;}}
+        if(lo>=self.Utf16Offsets.Len()||self.Utf16Offsets.Get(lo)!=offset){return -1;}return lo;
+    }
+}
+fn Failure(code:string)->Segmentation{return new Segmentation{Valid:false,Error:code,ByteOffsets:List.New(),Utf16Offsets:List.New()};}
+fn U24(data:bytes,at:int32)->int32{return (data[at] as int32)+(data[at+1] as int32)*256+(data[at+2] as int32)*65536;}
+fn IsControl(kind:int32)->bool{return kind==1||kind==2||kind==3;}
+// GCB numbering defined in generated provenance: CR1 LF2 Control3 L4 V5
+// T6 LV7 LVT8 Extend9 ZWJ10 SpacingMark11 Prepend12 RI13, Other0.
+// InCB state 1=Consonant tail without Linker, 2=with Linker.
+// EP tail 1=EP Extend*, 2=EP Extend* ZWJ. RI parity over contiguous RI only.
+fn NoBreak(prev:int32,current:int32,currentIncb:int32,currentEp:bool,incbTail:int32,epTail:int32,riOdd:bool)->bool{
+    if(prev==1&&current==2){return true;} // GB3
+    if(IsControl(prev)||IsControl(current)){return false;} // GB4/5 precedence
+    if(prev==4&&(current==4||current==5||current==7||current==8)){return true;}
+    if((prev==7||prev==5)&&(current==5||current==6)){return true;}
+    if((prev==8||prev==6)&&current==6){return true;} // GB6..8
+    if(current==9||current==10){return true;} // GB9
+    if(current==11||prev==12){return true;} // GB9a/b
+    if(currentIncb==1&&incbTail==2){return true;} // GB9c
+    if(currentEp&&epTail==2){return true;} // GB11
+    if(prev==13&&current==13&&riOdd){return true;} // GB12/13
+    return false; // GB999
+}
+pub class Segmenter {
+    private Valid:bool;private Ranges:bytes;private Count:int32;
+    fn Property(point:int32)->int32{
+        // Exact ASCII fast lane validated against all three UCD properties.
+        if(point<128){if(point==13){return 1;}if(point==10){return 2;}if(point<32||point==127){return 3;}return 0;}
+        // All Hangul syllable GCB rows checked against formula during exact
+        // generation; no independent InCB/EP flags were omitted there.
+        if(point>=44032&&point<=55203){if((point-44032)%28==0){return 7;}return 8;}
+        var lo:int32=0;var hi=self.Count;
+        while(lo<hi){
+            const mid=lo+(hi-lo)/2;const at=mid*7;const start=U24(self.Ranges,at);const end=U24(self.Ranges,at+3);
+            if(point<start){hi=mid;}else if(point>end){lo=mid+1;}else{return self.Ranges[at+6] as int32;}
+        }
+        return 0;
+    }
+    // raw is caller-owned immutable during this owner-local call. One
+    // canonical UTF8 validation then no per-scalar class allocation.
+    // Limits apply to input bytes and actual output boundaries respectively.
+    pub fn SegmentBytes(raw:bytes,maxInputBytes:int32,maxBoundaries:int32)->Segmentation{
+        if(!self.Valid||maxInputBytes<0||maxBoundaries<1||raw.Len()>maxInputBytes){return Failure("invalid_limits");}
+        if(Utf8.first_error(raw)>=0){return Failure("invalid_utf8");}
+        const byteOffsets:List<int32>=List.New();const utf16Offsets:List<int32>=List.New();byteOffsets.Push(0);utf16Offsets.Push(0);
+        var pos:int32=0;var units:int32=0;var prev:int32=0;var incbTail:int32=0;var epTail:int32=0;var riOdd=false;
+        while(pos<raw.Len()){
+            const lead=raw[pos] as int32;var size:int32=1;var point=lead;
+            if(lead>=240){size=4;point=lead-240;}
+            else if(lead>=224){size=3;point=lead-224;}
+            else if(lead>=192){size=2;point=lead-192;}
+            // All continuations and scalar ranges already verified above.
+            for i in 1..size{point=point*64+(raw[pos+i] as int32)-128;}
+            const property=self.Property(point);const current=property%16;const incb=(property/16)%4;const ep=(property/64)%2==1;
+            if(pos>0&&!NoBreak(prev,current,incb,ep,incbTail,epTail,riOdd)){
+                if(byteOffsets.Len()>=maxBoundaries){return Failure("boundary_limit");}
+                byteOffsets.Push(pos);utf16Offsets.Push(units);
+            }
+            // Context state follows code-point stream, not reset on cluster
+            // boundary: RI pairs need parity across a break between pairs.
+            if(incb==1){incbTail=1;}
+            else if(incb==3){if(incbTail!=0){incbTail=2;}}
+            else if(incb!=2){incbTail=0;}
+            if(ep){epTail=1;}
+            else if(current==9&&epTail==1){epTail=1;}
+            else if(current==10&&epTail==1){epTail=2;}
+            else{epTail=0;}
+            if(current==13){if(prev==13&&pos>0){riOdd=!riOdd;}else{riOdd=true;}}
+            else{riOdd=false;}
+            prev=current;pos+=size;if(point>65535){units+=2;}else{units+=1;}
+        }
+        if(raw.Len()>0){
+            if(byteOffsets.Len()>=maxBoundaries){return Failure("boundary_limit");}
+            byteOffsets.Push(raw.Len());utf16Offsets.Push(units);
+        }
+        return new Segmentation{Valid:true,Error:"",ByteOffsets:byteOffsets,Utf16Offsets:utf16Offsets};
+    }
+    pub fn SegmentText(text:string,maxInputBytes:int32,maxBoundaries:int32)->Segmentation{
+        if(maxInputBytes<0||text.Len()>maxInputBytes){return Failure("input_limit");}
+        return self.SegmentBytes(text.AsBytes(),maxInputBytes,maxBoundaries);
+    }
+}
+// Create once per consumer (5,831-byte immutable table). No per-segment
+// hex decode or dependency on ICU/C/native Unicode APIs.
+pub fn Create()->Segmenter{
+    const data=GraphemeData.PackedRanges();const count=GraphemeData.RangeCount();
+    var valid=count>0&&count<=4096&&data.Len()==count*7;
+    if(valid){
+        var last:int32= -1;
+        for i in 0..count{
+            const at=i*7;const start=U24(data,at);const end=U24(data,at+3);const property=data[at+6] as int32;
+            if(start<=last||end<start||end>1114111||property<1||property>127||property%16>13||
+                (start<=55203&&end>=44032)){valid=false;break;}
+            last=end;
+        }
+    }
+    return new Segmenter{Valid:valid,Ranges:data,Count:count};
+}

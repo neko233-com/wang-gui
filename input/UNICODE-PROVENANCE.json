@@ -1,0 +1,20 @@
+{
+  "conformance_cases": 766,
+  "generated_sha256": {
+    "GraphemeConformance.test.wang": "35a77649c69943bcab1d6e0dba3c7e3655eaf04e493b600043d771bf5b9b0d58",
+    "GraphemeData.wang": "43642c017cbb49fdf607e0471277f19f319c25c9c113ada431af288569fdb9e7",
+    "UNICODE-LICENSE.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96"
+  },
+  "packed_bytes": 5831,
+  "packed_rows": 833,
+  "packed_sha256": "e1abedd511e995f524e8650107d978deef54003ba3cec7d611461cc4c764f50f",
+  "source_sha256": {
+    "DerivedCoreProperties.txt": "24c7fed1195c482faaefd5c1e7eb821c5ee1fb6de07ecdbaa64b56a99da22c08",
+    "GraphemeBreakProperty.txt": "d6b51d1d2ae5c33b451b7ed994b48f1f4dc62b2272a5831e7fd418514a6bae89",
+    "GraphemeBreakTest.txt": "e2d134d2c52919bace503ebb6a551c1855fe1a1faec18478c78fff254a1793ec",
+    "UNICODE-LICENSE.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    "emoji-data.txt": "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b"
+  },
+  "uax29_revision": 47,
+  "unicode": "17.0.0"
+}

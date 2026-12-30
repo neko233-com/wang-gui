@@ -1,0 +1,18 @@
+import "../src/Grapheme.wang" as Grapheme;
+@Test
+fn RawUtf8AndExactUtf16ClusterMap(){
+    const s=Grapheme.Create();
+    // A + combining acute, Han, woman technologist (ZWJ), flag JP, B.
+    const raw=Crypto.HexDecodeBytes("41cc81e6b189f09f91a9e2808df09f92bbf09f87aff09f87b542");
+    const a=s.SegmentBytes(raw,64,16);Assert(a.IsValid());AssertEq(a.ClusterCount(),5);
+    const bytes=[0,3,6,17,25,26];const units=[0,2,3,8,12,13];
+    for i in 0..bytes.Len(){AssertEq(a.ByteAt(i),bytes.Get(i));AssertEq(a.Utf16At(i),units.Get(i));}
+    AssertEq(a.ByteIndex(17),3);AssertEq(a.Utf16Index(8),3);AssertEq(a.ByteIndex(1),-1);AssertEq(a.Utf16Index(4),-1);
+    Assert(!s.SegmentBytes(raw,25,16).IsValid());Assert(!s.SegmentBytes(raw,64,5).IsValid());
+}
+@Test
+fn EmptyAndInvalidUtf8NoPartial(){
+    const s=Grapheme.Create();const e=s.SegmentBytes(Bytes.New(0),0,1);Assert(e.IsValid());AssertEq(e.ClusterCount(),0);AssertEq(e.ByteAt(0),0);AssertEq(e.Utf16At(0),0);
+    for hex in ["80","c080","eda080","f4908080","f09f92"]{const bad=s.SegmentBytes(Crypto.HexDecodeBytes(hex),16,16);Assert(!bad.IsValid());AssertEq(bad.BoundaryCount(),0);}
+    Assert(!s.SegmentText("a",1,1).IsValid());
+}
