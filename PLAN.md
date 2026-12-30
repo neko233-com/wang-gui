@@ -307,6 +307,14 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   with explicit oversize committed-edit status. Actual official1.0.11 strict0
   and 6 new +14 related cases each Source/WBC/native, full64 ring wrap.
   No native allocator/RSS guarantee, auto coalescing, physical shortcut/input.
+- [x] Pure logical Tab focus order `CreateFocusOrder`,
+  `KeyboardInput.PlanTabFocus/ConfirmTabFocus`: explicit single active scope,
+  bounded unique ordered IDs≤1024, identity and next/previous eligible arrays,
+  exact fresh semantic Tab observation, Shift direction and explicit wrap.
+  Refuse hidden/disabled destinations, foreign/stale/forged/replay, active
+  IME and host/clock repeats; app-confirmed target revision via existing
+  SetTarget and text retarget barrier. Actual official1.0.11 strict0,
+  5 new +14 related cases each Source/WBC/native. No OS accessibility/focus.
 
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,

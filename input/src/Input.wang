@@ -150,6 +150,43 @@ pub class KeyboardStatus {
     CancelledKeys:int32;CancelledPreedit:bool;SkippedClockRepeats:int64;
 }
 fn EmptyObservation()->InputEvent{return new InputEvent{Kind:0,Flags:0,Modifiers:0,Sequence:0,TimeMicros:0,XQ8:0,YQ8:0,A:0,B:0,C:0,D:0,Text:""};}
+// Caller-authored logical focus order for one active surface/scope/revision.
+// Input rows are copied; stable IDs are positive and unique, including rows
+// that cannot receive Tab. This is not an OS accessibility or focus request.
+pub class FocusCandidate{Id:int64;Scope:int64;Visible:bool;Enabled:bool;TabStop:bool;}
+pub class FocusOrder{
+    private Valid:bool;private Error:string;private Surface:int64;private Scope:int64;private Revision:int64;private Identity:string;
+    private Ids:List<int64>;private Index:Map<int64,int32>;private NextRows:List<int32>;private PrevRows:List<int32>;
+    private First:int32;private Last:int32;
+    pub fn IsValid()->bool{return self.Valid;}
+    pub fn Code()->string{return self.Error;}
+    pub fn Count()->int32{return self.Ids.Len();}
+}
+fn BadFocusOrder(code:string)->FocusOrder{return new FocusOrder{Valid:false,Error:code,Surface:0,Scope:0,Revision:0,Identity:"",Ids:List.New(),Index:Map.New(),NextRows:List.New(),PrevRows:List.New(),First:-1,Last:-1};}
+pub fn CreateFocusOrder(surface:int64,scope:int64,layoutRevision:int64,rows:ReadOnlyList<FocusCandidate>,maxRows:int32)->FocusOrder{
+    if(surface<=0||scope<0||layoutRevision<=0||maxRows<0||maxRows>1024||rows.Len()>maxRows){return BadFocusOrder("focus_order_limit");}
+    const ids:List<int64> = List.New();const index:Map<int64,int32> = Map.New();const prev:List<int32> = List.New();const next:List<int32> = List.New();const eligible=Bytes.New(rows.Len());
+    const framed=Bytes.New(32+rows.Len()*16);Binary.write_signed_le(framed,0,8,surface);Binary.write_signed_le(framed,8,8,scope);Binary.write_signed_le(framed,16,8,layoutRevision);Binary.write_le(framed,24,4,rows.Len());
+    var first:int32= -1;var last:int32= -1;
+    for i in 0..rows.Len(){
+        const r=rows.Get(i);if(r.Id<=0||r.Scope!=scope||index.Has(r.Id)){return BadFocusOrder("invalid_focus_row");}
+        ids.Push(r.Id);index.Set(r.Id,i);prev.Push(last);next.Push(-1);
+        var flags:int32=0;if(r.Visible){flags+=1;}if(r.Enabled){flags+=2;}if(r.TabStop){flags+=4;}
+        Binary.write_signed_le(framed,32+i*16,8,r.Id);framed[40+i*16]=flags;
+        if(flags==7){eligible[i]=1;if(first<0){first=i;}last=i;}
+    }
+    var after:int32= -1;var i=rows.Len()-1;
+    while(i>=0){next.Set(i,after);if(eligible[i]!=0){after=i;}i-=1;}
+    const identity=Crypto.Sha256Hex(Crypto.HexEncode(framed));if(identity.Len()!=64){return BadFocusOrder("focus_identity_failed");}
+    return new FocusOrder{Valid:true,Error:"",Surface:surface,Scope:scope,Revision:layoutRevision,Identity:identity,Ids:ids,Index:index,NextRows:next,PrevRows:prev,First:first,Last:last};
+}
+pub class FocusPlan{
+    readonly Ok:bool;readonly Code:string;readonly OrderIdentity:string;readonly LayoutRevision:int64;
+    readonly Surface:int64;readonly Scope:int64;readonly FromTarget:int64;readonly FromTargetRevision:int64;
+    readonly ObservationSequence:int64;readonly ToTarget:int64;readonly Reverse:bool;readonly AllowWrap:bool;readonly Wrapped:bool;
+}
+fn BadFocusPlan(code:string)->FocusPlan{return new FocusPlan{Ok:false,Code:code,OrderIdentity:"",LayoutRevision:0,Surface:0,Scope:0,FromTarget:0,FromTargetRevision:0,ObservationSequence:0,ToTarget:0,Reverse:false,AllowWrap:false,Wrapped:false};}
+fn SameFocusPlan(a:FocusPlan,b:FocusPlan)->bool{return a.Ok&&b.Ok&&a.Code==b.Code&&a.OrderIdentity==b.OrderIdentity&&a.LayoutRevision==b.LayoutRevision&&a.Surface==b.Surface&&a.Scope==b.Scope&&a.FromTarget==b.FromTarget&&a.FromTargetRevision==b.FromTargetRevision&&a.ObservationSequence==b.ObservationSequence&&a.ToTarget==b.ToTarget&&a.Reverse==b.Reverse&&a.AllowWrap==b.AllowWrap&&a.Wrapped==b.Wrapped;}
 pub class KeyboardInput {
     private Valid:bool;private Error:string;private Cursor:EventCursor;
     private Batch:List<InputEvent>;private At:int32;private LastDeliveredSequence:int64;
@@ -163,14 +200,14 @@ pub class KeyboardInput {
     private CancelledKeys:int32;private CancelledPreedit:bool;
     private RepeatMode:int32;private DelayMicros:int64;private IntervalMicros:int64;private MaxRepeats:int32;
     private FrameOpen:bool;private FrameId:int64;private FrameTime:int64;private FrameScan:int32;private FrameRemaining:int32;private FrameStart:int32;private FrameEmitted:int32;
-    private SkippedClockRepeats:int64;
+    private SkippedClockRepeats:int64;private LastTabPressSequence:int64;
 
     fn Pending()->bool{return self.At<self.Batch.Len();}
     fn ClearPreedit(){self.PreeditActive=false;self.Preedit="";self.PreeditStart=0;self.PreeditLength=0;}
     fn ClearInput(){
         self.CancelledKeys=self.HeldCount;self.CancelledPreedit=self.PreeditActive;
         for key in 4..232{self.Held[key]=0;self.Allowed[key]=0;self.Due.Set(key,0);}
-        self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;
+        self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;self.LastTabPressSequence=0;
         self.TextArmed=false;self.ClearPreedit();self.FrameOpen=false;self.FrameStart=4;
     }
     fn Modifiers(value:int32,sequence:int64){
@@ -195,7 +232,7 @@ pub class KeyboardInput {
         if(self.Pending()){self.Error="pending_observations";return false;}
         const accepted=self.Cursor.Accept(raw);
         if(!accepted.Ok){self.Error=accepted.Code;return false;}
-        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;
+        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;
         self.Batch=accepted.Events;self.At=0;self.Error="";
         if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;self.LastDeliveredSequence=accepted.LastSequence;}
         return true;
@@ -214,6 +251,33 @@ pub class KeyboardInput {
         if(revision==self.TargetRevision){return target==self.Target&&scope==self.Scope;}
         if(revision<self.TargetRevision){return false;}
         self.ClearInput();self.Target=target;self.Scope=scope;self.TargetRevision=revision;return true;
+    }
+    // O(1) plan only from the latest actually reduced fresh Tab press.
+    // Caller-supplied layout revision must be the app's current authority.
+    // Caps does not change direction; Ctrl/Alt/Super chords are not Tab focus.
+    pub fn PlanTabFocus(order:FocusOrder,layoutRevision:int64,allowWrap:bool)->FocusPlan{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.Cursor.ResetPending||self.PreeditActive||self.LastTabPressSequence<=0||self.LastTabPressSequence!=self.LastDeliveredSequence||self.TargetRevision==9223372036854775807){return BadFocusPlan("focus_input_unavailable");}
+        if(!order.Valid||order.Surface!=self.Cursor.SurfaceHandle||order.Scope!=self.Scope||order.Revision!=layoutRevision){return BadFocusPlan("stale_focus_order");}
+        if(order.First<0){return BadFocusPlan("no_focus_target");}
+        const reverse=self.CurrentModifiers%2==1;var row:int32= -1;var wrapped=false;
+        if(self.Target==0){row=order.First;if(reverse){row=order.Last;}}
+        else{
+            if(!order.Index.Has(self.Target)){return BadFocusPlan("unknown_focus_target");}
+            const old=order.Index.Get(self.Target);row=order.NextRows.Get(old);if(reverse){row=order.PrevRows.Get(old);}
+            if(row<0&&allowWrap){row=order.First;if(reverse){row=order.Last;}wrapped=true;}
+        }
+        if(row<0){return BadFocusPlan("focus_edge");}
+        const target=order.Ids.Get(row);if(target==self.Target){return BadFocusPlan("focus_unchanged");}
+        return new FocusPlan{Ok:true,Code:"",OrderIdentity:order.Identity,LayoutRevision:layoutRevision,Surface:order.Surface,Scope:order.Scope,FromTarget:self.Target,FromTargetRevision:self.TargetRevision,ObservationSequence:self.LastTabPressSequence,ToTarget:target,Reverse:reverse,AllowWrap:allowWrap,Wrapped:wrapped};
+    }
+    // App confirms its actual logical focus change; recompute the entire
+    // immutable plan against current reducer/order before existing SetTarget.
+    // SetTarget clears text arm; provider retarget/drain barrier remains mandatory.
+    pub fn ConfirmTabFocus(order:FocusOrder,layoutRevision:int64,plan:FocusPlan,actualTarget:int64,newTargetRevision:int64)->bool{
+        if(!plan.Ok||actualTarget!=plan.ToTarget||newTargetRevision<=self.TargetRevision){return false;}
+        const expected=self.PlanTabFocus(order,layoutRevision,plan.AllowWrap);
+        if(!SameFocusPlan(plan,expected)){return false;}
+        return self.SetTarget(expected.ToTarget,expected.Scope,newTargetRevision);
     }
     // The WGIE text observation has no widget/composition ID. Re-arm only
     // after current app target is active and provider has synchronously
@@ -243,7 +307,7 @@ pub class KeyboardInput {
     }
     pub fn Next()->KeyboardAction{
         if(!self.Valid||self.Closed||self.Cursor.ResetPending||!self.Pending()){return self.Empty("no_observation");}
-        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;
+        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;
         if(e.Kind==10){
             if(e.A==0&&self.Focused){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;return self.Action(e,"FocusLost",0,false,"",0,0);}
             if(e.A==1&&!self.Focused){self.ClearInput();self.Focused=true;self.Target=0;self.Scope=0;return self.Action(e,"FocusGained",0,false,"",0,0);}
@@ -275,6 +339,7 @@ pub class KeyboardInput {
             if(self.Held[key]!=0){return self.Action(e,"DuplicateKeyDown",key,false,"",0,0);}
             self.Held[key]=1;self.Allowed[key]=0;self.PressMods[key]=e.Modifiers;
             self.PressModifierSequence.Set(key,self.ModifierSequence);self.PressTime.Set(key,e.TimeMicros);self.HeldCount+=1;
+            if(key==43&&!self.PreeditActive&&(e.Modifiers==0||e.Modifiers==1||e.Modifiers==16||e.Modifiers==17)){self.LastTabPressSequence=e.Sequence;}
             return self.Action(e,"KeyPress",key,!self.PreeditActive,"",0,0);
         }
         if(!self.TextArmed||self.Target<=0){return self.Action(e,"IgnoredText",0,false,"",0,0);}
@@ -296,7 +361,7 @@ pub class KeyboardInput {
     pub fn BeginFrame(frameId:int64,now:int64)->bool{
         if(!self.Valid||self.Closed||self.Pending()||self.Cursor.ResetPending||!self.Focused||self.Hidden||self.RepeatMode!=2||
             frameId<=self.FrameId||now<self.Cursor.LastTimeMicros||now<self.FrameTime){return false;}
-        self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
+        self.LastTabPressSequence=0;self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
     }
     pub fn NextClockRepeat()->KeyboardAction{
         if(!self.FrameOpen||self.PreeditActive||self.FrameEmitted>=self.MaxRepeats){self.FrameOpen=false;return self.Empty("repeat_frame_done");}
@@ -347,7 +412,7 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
     return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,LastDeliveredSequence:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
         CurrentModifiers:0,ModifierSequence:0,Held:Bytes.New(count),Allowed:Bytes.New(count),PressMods:Bytes.New(count),PressModifierSequence:stamps,
         PressTime:times,Due:due,HeldCount:0,TextArmed:false,PreeditActive:false,Preedit:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false,
-        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0};
+        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0,LastTabPressSequence:0};
 }
 
 // Reusable text-editing facade. Other UI frameworks may own layout/shaping

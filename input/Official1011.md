@@ -162,3 +162,16 @@ the new history plan. The narrowly corrected raw byte count passes explicit
 non-ASCII ExpectedBytes controls and exact directional EGC undo/redo. The
 logical retained text/count caps are not a native allocator memory/RSS proof.
 No physical keyboard/IME/OS window or shortcut claim.
+
+## Logical focus order (source phase after input 0.2)
+
+Exact official Wang 1.0.11 Mac ARM64, SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`,
+CWANG=0, empty PATH and disabled Git transport. Strict root 308 functions/9
+modules, new test 316/10, zero diagnostics. Five new FocusOrder cases and
+unchanged Keyboard6, Input6, KeyboardSelection1, Interaction1: 19/19 each
+Source/WBC/native, zero failed/skipped/unsupported. Actual max1024 copied
+rows, scope/surface/revision identity, hidden/disabled/non-tab row rules,
+no-wrap/single/empty, fresh Tab/Shift/Caps and real reducer host/clock repeats,
+IME suppression, stale/forged/replay and exact app confirmation. No physical
+keyboard/IME/OS accessibility-tree or window claim.

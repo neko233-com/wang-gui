@@ -1,0 +1,53 @@
+import "../src/Input.wang" as Input;
+fn Row(id:int64,scope:int64,visible:bool,enabled:bool,tab:bool)->Input.FocusCandidate{return new Input.FocusCandidate{Id:id,Scope:scope,Visible:visible,Enabled:enabled,TabStop:tab};}
+fn Event(kind:int32,flags:int32,mods:int32,seq:int64,a:int32,text:string)->Input.InputEvent{return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:a,B:0,C:0,D:0,Text:text};}
+fn Single(surface:int64,base:int64,event:Input.InputEvent)->bytes{
+    const rows:List<Input.InputEvent> = List.New();rows.Push(new Input.InputEvent{Kind:event.Kind,Flags:event.Flags,Modifiers:event.Modifiers,Sequence:event.Sequence,TimeMicros:event.TimeMicros,XQ8:event.XQ8,YQ8:event.YQ8,A:event.A,B:event.B,C:event.C,D:event.D,Text:event.Text});const batch=Input.Encode(surface,base,base,rows);Assert(batch.Ok);return batch.Data;
+}
+@Test
+fn OrderedModalNavigationAndExactCommit(){
+    const rows:List<Input.FocusCandidate> = List.New();rows.Push(Row(10,7,true,true,true));rows.Push(Row(20,7,true,false,true));rows.Push(Row(30,7,true,true,false));rows.Push(Row(40,7,false,true,true));rows.Push(Row(50,7,true,true,true));
+    const order=Input.CreateFocusOrder(81,7,4,rows,5);Assert(order.IsValid());AssertEq(order.Count(),5);const k=Input.CreateKeyboard(81,0,0,0,0);
+    Assert(k.Begin(Single(81,0,Event(10,0,0,1,1,""))));AssertEq(k.Next().Action,"FocusGained");Assert(k.SetTarget(30,7,1));Assert(k.ArmText(1,1));
+    Assert(k.Begin(Single(81,1,Event(5,0,0,2,43,""))));AssertEq(k.Next().Action,"KeyPress");Assert(!k.PlanTabFocus(order,5,true).Ok);
+    const plan=k.PlanTabFocus(order,4,false);Assert(plan.Ok);AssertEq(plan.ToTarget,50);AssertEq(plan.FromTarget,30);AssertEq(plan.ObservationSequence,2);AssertEq(plan.Scope,7);Assert(!plan.Reverse&&!plan.Wrapped);AssertEq(k.Status().Target,30);Assert(k.Status().TextArmed);
+    Assert(!k.ConfirmTabFocus(order,4,plan,10,2));Assert(!k.ConfirmTabFocus(order,4,plan,50,1));
+    const forged=new Input.FocusPlan{Ok:true,Code:"",OrderIdentity:plan.OrderIdentity,LayoutRevision:4,Surface:81,Scope:7,FromTarget:30,FromTargetRevision:1,ObservationSequence:2,ToTarget:10,Reverse:false,AllowWrap:false,Wrapped:false};Assert(!k.ConfirmTabFocus(order,4,forged,10,2));
+    const changed:List<Input.FocusCandidate> = List.New();changed.Push(Row(30,7,true,true,false));changed.Push(Row(50,7,true,true,true));const other=Input.CreateFocusOrder(81,7,4,changed,2);Assert(other.IsValid());Assert(!k.ConfirmTabFocus(other,4,plan,50,2));
+    Assert(k.ConfirmTabFocus(order,4,plan,50,2));AssertEq(k.Status().Target,50);AssertEq(k.Status().TargetRevision,2);Assert(!k.Status().TextArmed);Assert(!k.ConfirmTabFocus(order,4,plan,50,3));Assert(!k.PlanTabFocus(order,4,true).Ok);
+    Assert(k.Begin(Single(81,2,Event(5,0,17,3,43,""))));AssertEq(k.Next().Action,"KeyPress");const reverse=k.PlanTabFocus(order,4,false);Assert(reverse.Ok&&reverse.Reverse);AssertEq(reverse.ToTarget,10);Assert(k.ConfirmTabFocus(order,4,reverse,10,3));
+    Assert(k.Begin(Single(81,3,Event(5,0,1,4,43,""))));AssertEq(k.Next().Action,"KeyPress");AssertEq(k.PlanTabFocus(order,4,false).Code,"focus_edge");const wrap=k.PlanTabFocus(order,4,true);Assert(wrap.Ok&&wrap.Wrapped);AssertEq(wrap.ToTarget,50);Assert(k.ConfirmTabFocus(order,4,wrap,50,4));
+}
+@Test
+fn ScopeSurfaceUnknownAndEmptyOrSingleOrder(){
+    const rows:List<Input.FocusCandidate> = List.New();rows.Push(Row(11,0,true,true,true));rows.Push(Row(22,0,true,true,false));
+    const order=Input.CreateFocusOrder(82,0,1,rows,2);const foreign=Input.CreateFocusOrder(83,0,1,rows,2);Assert(order.IsValid()&&foreign.IsValid());
+    const k=Input.CreateKeyboard(82,0,0,0,0);Assert(k.Begin(Single(82,0,Event(10,0,0,1,1,""))));AssertEq(k.Next().Action,"FocusGained");Assert(k.Begin(Single(82,1,Event(5,0,0,2,43,""))));AssertEq(k.Next().Action,"KeyPress");Assert(!k.PlanTabFocus(foreign,1,true).Ok);const first=k.PlanTabFocus(order,1,false);Assert(first.Ok);AssertEq(first.FromTarget,0);AssertEq(first.ToTarget,11);Assert(k.ConfirmTabFocus(order,1,first,11,1));
+    const noRows:List<Input.FocusCandidate> = List.New();const empty=Input.CreateFocusOrder(82,0,1,noRows,0);Assert(empty.IsValid());AssertEq(empty.Count(),0);const modalRows:List<Input.FocusCandidate> = List.New();modalRows.Push(Row(11,6,true,true,true));const modal=Input.CreateFocusOrder(82,6,1,modalRows,1);Assert(modal.IsValid());
+    Assert(k.Begin(Single(82,2,Event(5,0,0,3,43,""))));AssertEq(k.Next().Action,"KeyPress");AssertEq(k.PlanTabFocus(order,1,true).Code,"focus_unchanged");AssertEq(k.PlanTabFocus(empty,1,true).Code,"no_focus_target");Assert(!k.PlanTabFocus(modal,1,true).Ok);
+    Assert(k.SetTarget(99,0,2));Assert(k.Begin(Single(82,3,Event(5,0,0,4,43,""))));AssertEq(k.Next().Action,"KeyPress");AssertEq(k.PlanTabFocus(order,1,true).Code,"unknown_focus_target");Assert(k.SetTarget(11,6,3));Assert(k.Begin(Single(82,4,Event(5,0,0,5,43,""))));AssertEq(k.Next().Action,"KeyPress");Assert(!k.PlanTabFocus(order,1,true).Ok);AssertEq(k.PlanTabFocus(modal,1,true).Code,"focus_unchanged");
+}
+@Test
+fn FreshTabOnlyNoRepeatCompositionOrStaleObservation(){
+    const rows:List<Input.FocusCandidate> = List.New();rows.Push(Row(1,0,true,true,true));rows.Push(Row(2,0,true,true,true));const order=Input.CreateFocusOrder(84,0,1,rows,2);const k=Input.CreateKeyboard(84,1,0,0,0);
+    Assert(k.Begin(Single(84,0,Event(10,0,0,1,1,""))));k.Next();Assert(k.SetTarget(1,0,1));Assert(k.ArmText(1,1));
+    Assert(k.Begin(Single(84,1,Event(5,0,2,2,43,""))));AssertEq(k.Next().Action,"KeyPress");Assert(!k.PlanTabFocus(order,1,false).Ok);Assert(k.Begin(Single(84,2,Event(6,0,2,3,43,""))));k.Next();
+    Assert(k.Begin(Single(84,3,Event(8,0,0,4,0,"拼"))));AssertEq(k.Next().Action,"CompositionUpdate");Assert(k.Begin(Single(84,4,Event(5,0,0,5,43,""))));const press=k.Next();AssertEq(press.Action,"KeyPress");Assert(!press.ShortcutEligible);Assert(!k.PlanTabFocus(order,1,false).Ok);Assert(k.Begin(Single(84,5,Event(6,0,0,6,43,""))));k.Next();Assert(k.Begin(Single(84,6,Event(9,0,0,7,0,""))));k.Next();
+    Assert(k.Begin(Single(84,7,Event(5,0,0,8,43,""))));AssertEq(k.Next().Action,"KeyPress");const p=k.PlanTabFocus(order,1,false);Assert(p.Ok);Assert(k.AllowRepeat(43,1,true));Assert(k.Begin(Single(84,8,Event(5,1,0,9,43,""))));Assert(!k.ConfirmTabFocus(order,1,p,2,2));AssertEq(k.Next().Action,"KeyRepeat");Assert(!k.PlanTabFocus(order,1,false).Ok);Assert(!k.ConfirmTabFocus(order,1,p,2,2));
+    Assert(k.Begin(Single(84,9,Event(5,0,0,10,43,""))));AssertEq(k.Next().Action,"DuplicateKeyDown");Assert(!k.PlanTabFocus(order,1,false).Ok);Assert(k.Begin(Single(84,10,Event(6,0,0,11,43,""))));k.Next();
+    Assert(k.Begin(Single(84,11,Event(5,0,0,12,43,""))));AssertEq(k.Next().Action,"KeyPress");const fresh=k.PlanTabFocus(order,1,false);Assert(fresh.Ok);Assert(k.Begin(Single(84,12,Event(10,0,0,13,0,""))));k.Next();Assert(!k.ConfirmTabFocus(order,1,fresh,2,2));Assert(!k.PlanTabFocus(order,1,true).Ok);AssertEq(k.Status().Target,0);
+}
+@Test
+fn OrderBoundsDuplicateAndDetachedSource(){
+    const rows:List<Input.FocusCandidate> = List.New();rows.Push(Row(1,0,true,true,true));rows.Push(Row(1,0,false,false,false));Assert(!Input.CreateFocusOrder(85,0,1,rows,2).IsValid());rows.Clear();rows.Push(Row(1,7,true,true,true));Assert(!Input.CreateFocusOrder(85,0,1,rows,2).IsValid());rows.Clear();rows.Push(Row(0,0,true,true,true));Assert(!Input.CreateFocusOrder(85,0,1,rows,2).IsValid());rows.Clear();
+    for i in 0..1024{rows.Push(Row((i as int64)+1,0,true,true,i==1023));}
+    Assert(!Input.CreateFocusOrder(85,0,1,rows,1023).IsValid());Assert(!Input.CreateFocusOrder(85,0,1,rows,1025).IsValid());const order=Input.CreateFocusOrder(85,0,1,rows,1024);Assert(order.IsValid());AssertEq(order.Count(),1024);
+    rows.Clear();rows.Push(Row(9,0,true,true,true));const k=Input.CreateKeyboard(85,0,0,0,0);Assert(k.Begin(Single(85,0,Event(10,0,0,1,1,""))));k.Next();Assert(k.Begin(Single(85,1,Event(5,0,0,2,43,""))));k.Next();const p=k.PlanTabFocus(order,1,false);Assert(p.Ok);AssertEq(p.ToTarget,1024);Assert(k.ConfirmTabFocus(order,1,p,1024,1));
+}
+
+@Test
+fn ClockFrameAndTargetChangeInvalidateFreshFocusPlan(){
+    const rows:List<Input.FocusCandidate> = List.New();rows.Push(Row(1,0,true,true,true));rows.Push(Row(2,0,true,true,true));const order=Input.CreateFocusOrder(86,0,1,rows,2);const k=Input.CreateKeyboard(86,2,10,10,1);
+    Assert(k.Begin(Single(86,0,Event(10,0,0,1,1,""))));k.Next();Assert(k.SetTarget(1,0,1));Assert(k.Begin(Single(86,1,Event(5,0,0,2,43,""))));AssertEq(k.Next().Action,"KeyPress");const p=k.PlanTabFocus(order,1,true);Assert(p.Ok);Assert(k.AllowRepeat(43,1,true));Assert(k.BeginFrame(1,20));Assert(!k.ConfirmTabFocus(order,1,p,2,2));AssertEq(k.NextClockRepeat().Action,"KeyRepeat");Assert(!k.PlanTabFocus(order,1,true).Ok);
+    Assert(k.SetTarget(1,0,2));Assert(k.Begin(Single(86,2,Event(5,0,0,3,43,""))));k.Next();const next=k.PlanTabFocus(order,1,true);Assert(next.Ok);Assert(k.SetTarget(2,0,3));Assert(!k.ConfirmTabFocus(order,1,next,2,4));
+}

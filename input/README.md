@@ -118,6 +118,12 @@ VM, WBC and native; physical provider input remains unqualified. The package dec
 exact `wang-toolchain.toml` for external release verification; do not use old
 compiler compatibility or treat metadata as native compiler enforcement.
 
+## Logical Tab focus navigation
+
+[FocusNavigation.md](FocusNavigation.md) defines bounded active-scope order,
+fresh semantic Tab plan and app-confirmed logical focus transition. This is
+not OS focus or accessibility provider qualification.
+
 ## Unicode17 default word boundaries
 
 See [UnicodeWord.md](UnicodeWord.md) for the pure word segmenter, exact
