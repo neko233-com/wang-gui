@@ -101,8 +101,13 @@ lifetime; no silent system font or raw Ptr substitute.
 Three tiny synthetic tests cover exact begin/tile/commit, own draw receipt
 separate, zero-dirty, pending resize retirement including invalid extent,
 full fresh frame, cancelled revision refusal, foreign/incorrect receipt,
-transport uncertainty and alpha failure. No actual OS/device/clipboard/
-IME/picker calls or native/window claim. Compile on verified current
-official free hosted CI only after release; then separately instrument
+transport uncertainty and alpha failure. Actual verified official v1.0.11
+Mac arm64 stock0 (compiler SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`):
+strict ownership0, source VM3/3 and native3/3 after canonical test generic
+token spacing and independently qualified input ownership corrections.
+Native stdout SHA256 `1d0ee895b343c83894e93ce68917dfe21560bacee88c4ee7b4c0efb5771fa34b`.
+This qualifies only the pure controller compiled to native code; no actual
+OS/device/clipboard/IME/picker calls or native visible window claim. Separate
 provider native lifecycle/negative, actual owner pixel/readback/resizes,
-explicit user-authorized interactive input/IME and physical display.
+explicit user-authorized interactive input/IME and physical display remain.

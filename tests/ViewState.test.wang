@@ -1,0 +1,46 @@
+import "../src/Gui.wang" as Gui;
+import "../drawlist/src/DrawList.wang" as DrawList;
+@Test fn PassiveHoverAndDragDoNotReplaceRoutedObservation(){
+    const v=Gui.CreateView(640,480,0,64,16,8);const other=Gui.CreateView(640,480,0,64,16,8);Assert(v.Ready()&&other.Ready());
+    Assert(v.Hit("save",0,0,20,30));Assert(v.ObservePointer(1,12,20));Assert(v.BeginFrame(0));
+    Assert(v.EnableHover(true));Assert(v.EnableDragSamples(true));Assert(v.ObservePointer(0,8,9));
+    const a=v.Observation();Assert(a.HoverEnabled&&a.DragEnabled&&a.HoverValid);AssertEq(a.HoverX,8);AssertEq(a.HoverY,9);
+    AssertEq(a.X,12);AssertEq(a.Y,20);AssertEq(a.Kind,1);AssertEq(a.Target,"save");
+    Assert(!other.Observation().HoverEnabled);AssertEq(v.HitCount(),0);AssertEq(v.ZoneCount(),0);
+    Assert(v.EnableHover(false));Assert(!v.ObservePointer(0,1,2));Assert(!v.Observation().HoverValid&&v.Observation().DragEnabled);
+    AssertEq(v.Observation().Target,"save");Assert(!v.ObservePointer(4,0,0));AssertEq(v.Observation().Kind,1);
+}
+@Test fn ExactTopmostResizeOcclusionAndOrigin(){
+    const v=Gui.CreateView(640,480,0,64,16,8);
+    Assert(v.SetOrigin(200,30));Assert(v.Hit("split",12,3,4,100));Assert(v.RegisterResize(12,3,4,100,false));
+    Assert(v.SetOrigin(208,22));Assert(v.Hit("overlay",0,20,12,8));Assert(v.SetOrigin(0,0));
+    AssertEq(v.ResizeHint(12,3),0);AssertEq(v.ResizeHint(212,33),1);AssertEq(v.ResizeHint(213,42),0);
+    AssertEq(v.ResizeHint(215,50),1);AssertEq(v.ResizeHint(216,50),0);AssertEq(v.ResizeHint(212,133),0);
+    Assert(v.RegisterResize(212,33,4,100,true));AssertEq(v.ResizeHint(213,42),2); // later zone wins
+    Assert(v.Hit("top",212,33,4,1));AssertEq(v.ResizeHint(213,33),0);AssertEq(v.ResizeHint(213,34),2);
+    Assert(v.SetOrigin(-10,20));Assert(v.Hit("clipped",3,5,60,18));const h=v.HitAt(v.HitCount()-1);
+    AssertEq(h.X,0);AssertEq(h.Y,25);AssertEq(h.Width,53);AssertEq(h.Height,18);
+    Assert(!v.SetOrigin(9223372036854775807,0));Assert(v.Hit("still",10,0,1,1));AssertEq(v.HitAt(v.HitCount()-1).X,0);
+}
+@Test fn CpuPaintClipAlphaAndOwnedFrame(){
+    const v=Gui.CreateView(8,8,0,16,2,1);
+    Assert(v.Triangle(0,0,8,0,8,8,0xff0000,128));Assert(v.Triangle(0,0,0,8,8,8,0xff0000,128));
+    Assert(v.SetOrigin(2,2));Assert(v.PushClip(0,0,4,4));Assert(v.Rectangle(-4,-4,12,12,0x00ff00,128));Assert(!v.Packet().Ok);Assert(v.PopClip());
+    Assert(v.SetOrigin(0,0));Assert(v.Hit("old",0,0,8,8));const old=v.Packet();Assert(old.Ok);
+    const data=v.RenderCpu(208);Assert(data.Ok);AssertEq(data.WorkPixels,208);AssertEq(data.Data.Len(),256);
+    for y in 0..8{for x in 0..8{const at=(y*8+x)*4;const middle=x>=2&&x<6&&y>=2&&y<6;var r:int32=128;var g:int32=0;if(middle){r=64;g=128;}AssertEq(data.Data[at],r);AssertEq(data.Data[at+1],g);AssertEq(data.Data[at+2],0);AssertEq(data.Data[at+3],255);}}
+    Assert(!v.RenderCpu(207).Ok);Assert(v.BeginFrame(0));AssertEq(v.HitCount(),0);AssertEq(v.Packet().Commands,0);
+    const retained=DrawList.RenderCpuV1(old.Data,8,8,208);Assert(retained.Ok);AssertEq(Crypto.HexEncode(retained.Data),Crypto.HexEncode(data.Data));
+    Assert(v.Triangle(0,0,1,0,0,1,0xffffff,0));AssertEq(v.Packet().Commands,0);
+    Assert(!v.Triangle(9223372036854775807,0,1,0,0,1,0xffffff,0));
+}
+@Test fn InvalidGeometryAndCapacityAreNonMutating(){
+    const v=Gui.CreateView(16,16,0,1,1,1);Assert(v.Ready());
+    Assert(!Gui.CreateView(0,16,0,1,1,1).Ready());Assert(!Gui.CreateView(16,16,0,1,1,4097).Ready());
+    Assert(!v.Hit("bad",9223372036854775807,0,1,1));AssertEq(v.HitCount(),0);
+    Assert(!v.RegisterResize(0,0,0,1,false));Assert(v.RegisterResize(-5,-5,2,2,false));AssertEq(v.ZoneCount(),0);
+    Assert(v.Hit("a",0,0,3,3));Assert(!v.Hit("b",0,0,3,3));AssertEq(v.HitCount(),1);
+    Assert(v.RegisterResize(0,0,3,3,false));Assert(!v.RegisterResize(0,0,3,3,true));AssertEq(v.ResizeHint(2,2),1);
+    Assert(v.Rectangle(0,0,2,2,0xff0000,255));const old=v.Packet();Assert(!v.Rectangle(0,0,2,2,0x00ff00,255));AssertEq(v.Packet().Sha256,old.Sha256);
+    Assert(!v.BeginFrame(-1));AssertEq(v.Packet().Sha256,old.Sha256);AssertEq(v.ZoneCount(),1);
+}

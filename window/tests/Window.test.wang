@@ -9,7 +9,7 @@ fn Info(owner:int64,epoch:int64,w:int32,h:int32,flags:int32,active:int64,last:in
 }
 fn Tile()->bytes{const raw=Bytes.New(4);raw[3]=255;return raw;}
 fn Manifest(owner:int64,epoch:int64,expected:int64,revision:int64,w:int32,h:int32,dirty:bool)->bytes{
-    const ids:List<int32>=List.New();if(dirty){ids.Push(0);}return Presentation.Encode(owner,epoch,expected,revision,w,h,128,ids).Data;
+    const ids:List<int32> = List.New();if(dirty){ids.Push(0);}return Presentation.Encode(owner,epoch,expected,revision,w,h,128,ids).Data;
 }
 @Test
 fn ExactBeginTileCommitAndDrawReceipt(){

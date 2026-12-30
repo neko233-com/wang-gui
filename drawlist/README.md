@@ -209,3 +209,31 @@ atlas retirement2; final surface/face close37. These intervals are
 separate and include the stated operations; font load is not charged
 to every rendered frame. No real visible window, GPU or physical
 display claim. Both existing licensed font files remain unchanged.
+
+## Pointer-free ViewState (official 1.0.11 Mac scoped actual)
+`Gui.CreateView` (or `DrawList.CreateView`) creates a pure private
+window-independent frame builder with bounded hit/resize lists, absolute
+origin, clip stack, and normalized caller pointer observations. It uses
+the existing WGDL/v1 DrawList and CPU renderer, not a duplicate renderer.
+Frame reset reuses the builder and clears paint/hits/resize zones while
+leaving the last routed interaction and drag opt-in separate; returned
+packet bytes, hit records, and observation text are independently owned.
+Passive hover never grants input/capture authority or replaces the last
+routed interaction. Resize hints use one reverse hit-index lookup and one
+reverse resize-zone lookup, exact half-open clipped bounds and later-hit
+occlusion; no allocation-free or global timing claim.
+
+Actual stock0 tests `tests/ViewState.test.wang`: strict ownership0
+(32 modules,1784 functions), source VM4/4 and native Mac arm64 4/4,
+official v1.0.11 compiler
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`,
+release source `4491d07a67493b749f6df4d2ac8d5968e13a9c49`, empty PATH
+and isolated HOME. Exact 256 RGBA bytes of clipped alpha blending, old
+packet survival across reset, geometry/overflow/budget refusal without
+mutation, and hover/drag/occlusion/origin behavior passed.
+Strict receipt SHA256 `4d61431c043bbb1423dd511580baabf0046c20e653d848bd4779a7d2b0e2a37c`;
+VM receipt `5b9f1815ee8cbb9c0af1336db2b70e22d3433fc6c5ea1567d3490ff814a0e20b`;
+native stdout `ef9fbbdbf1ca212f656f8255102185a6cd05be449549bad9cdd65c6dd21ba0da`.
+This is the new typed CPU/headless route; existing raw-FFI Ui and legacy
+host-dependent tests remain unsupported in stock0 AOT until migrated.
+No visible desktop, GPU, physical OS input or other-platform claim.

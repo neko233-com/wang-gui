@@ -50,8 +50,21 @@ pub class DrawList{
     pub fn ClipDepth()->int32{return self.Clips.Len()-1;}
     pub fn CommandAt(index:int32)->PaintCommand{if(index<0||index>=self.Commands.Len()){return BlankCommand();}return CopyCommand(self.Commands[index]);}
     pub fn HitAt(index:int32)->PaintHit{if(index<0||index>=self.Hits.Len()){return BlankHit();}return CopyHit(self.Hits[index]);}
-    pub fn TopHit(x:int64,y:int64)->PaintHit{
-        for i in 0..self.Hits.Len(){const h=self.Hits[self.Hits.Len()-1-i];if(x>=h.X&&x<h.X+h.Width&&y>=h.Y&&y<h.Y+h.Height){return CopyHit(h);}}return BlankHit();
+    // Frame-global insertion index, not the per-id semantic ordinal.
+    pub fn TopHitIndex(x:int64,y:int64)->int32{
+        for i in 0..self.Hits.Len(){const at=self.Hits.Len()-1-i;const h=self.Hits[at];if(x>=h.X&&x<h.X+h.Width&&y>=h.Y&&y<h.Y+h.Height){return at;}}return -1;
+    }
+    pub fn TopHit(x:int64,y:int64)->PaintHit{const at=self.TopHitIndex(x,y);if(at<0){return BlankHit();}return CopyHit(self.Hits[at]);}
+    pub fn ClipRect(x:int64,y:int64,w:int64,h:int64)->PaintRect{
+        if(!self.Ok||self.Clips.Len()<1||!ValidRect(x,y,w,h)){return Rect(0,0,0,0);}
+        return Intersect(self.Clips[self.Clips.Len()-1],Rect(x,y,w,h));
+    }
+    // Reuse owned frame-local builder storage. Existing Packet bytes and
+    // returned hit copies are independent of this reset.
+    pub fn Reset(clearRGB:int64)->bool{
+        if(!self.Ok||!ValidFrame(self.Width,self.Height,clearRGB,self.Budget,self.HitBudget)){return false;}
+        self.ClearRGB=clearRGB;self.Commands.Clear();self.Hits.Clear();self.Ordinals.Clear();self.Clips.Clear();
+        self.Clips.Push(Rect(0,0,self.Width,self.Height));return true;
     }
     pub fn PushClip(x:int64,y:int64,w:int64,h:int64)->bool{
         if(!self.Ok||!ValidRect(x,y,w,h)||self.Clips.Len()>=17){return false;}
@@ -154,6 +167,92 @@ pub fn Create(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int
     const ok=ValidFrame(width,height,clearRGB,budget,hitBudget);const clips:List<PaintRect> = List.New();if(ok){clips.Push(Rect(0,0,width,height));}
     return new DrawList{Width:width,Height:height,ClearRGB:clearRGB,Budget:budget,HitBudget:hitBudget,Ok:ok,Clips:clips,Commands:List.New(),Hits:List.New(),Ordinals:Map.New()};
 }
+// Pointer-free window-independent frame and observation state. DrawList is
+// the sole paint/hit/clip authority; no hidden native surface or input action.
+class ViewResizeZone{readonly Bounds:PaintRect;readonly HitDepth:int32;readonly Vertical:bool;}
+pub class ViewObservation{
+    readonly X:int64;readonly Y:int64;readonly Kind:int32;readonly Target:string;
+    readonly HoverEnabled:bool;readonly DragEnabled:bool;readonly HoverValid:bool;readonly HoverX:int64;readonly HoverY:int64;
+}
+pub class ViewState{
+    private readonly Draw:DrawList;private readonly ResizeBudget:int32;
+    private readonly Zones:List<ViewResizeZone>;
+    private OriginX:int64;private OriginY:int64;
+    private ObservedX:int64;private ObservedY:int64;private ObservedKind:int32;private ObservedTarget:string;
+    private HoverEnabled:bool;private DragEnabled:bool;private HoverValid:bool;private HoverX:int64;private HoverY:int64;
+    pub fn Ready()->bool{return self.Draw.Ok&&self.ResizeBudget>=0;}
+    pub fn SetOrigin(x:int64,y:int64)->bool{
+        if(!self.Ready()||!Coord(x)||!Coord(y)){return false;}self.OriginX=x;self.OriginY=y;return true;
+    }
+    pub fn BeginFrame(clearRGB:int64)->bool{
+        if(!self.Ready()||!self.Draw.Reset(clearRGB)){return false;}
+        self.OriginX=0;self.OriginY=0;self.Zones.Clear();self.HoverEnabled=false;self.HoverValid=false;return true;
+    }
+    pub fn EnableHover(enabled:bool)->bool{if(!self.Ready()){return false;}self.HoverEnabled=enabled;if(!enabled){self.HoverValid=false;}return true;}
+    pub fn EnableDragSamples(enabled:bool)->bool{if(!self.Ready()){return false;}self.DragEnabled=enabled;return true;}
+    pub fn Observation()->ViewObservation{
+        return new ViewObservation{X:self.ObservedX,Y:self.ObservedY,Kind:self.ObservedKind,Target:self.ObservedTarget.AsBytes().AsString(),
+            HoverEnabled:self.HoverEnabled,DragEnabled:self.DragEnabled,HoverValid:self.HoverValid,HoverX:self.HoverX,HoverY:self.HoverY};
+    }
+    // Already normalized caller observation, never OS input delivery or
+    // capture authority: kind 0 hover, 1 press, 2 release, 3 wheel.
+    // Passive hover never overwrites the last routed interaction.
+    pub fn ObservePointer(kind:int32,x:int64,y:int64)->bool{
+        if(!self.Ready()||kind<0||kind>3||!Coord(x)||!Coord(y)){return false;}
+        if(kind==0){if(!self.HoverEnabled){return false;}self.HoverX=x;self.HoverY=y;self.HoverValid=true;return true;}
+        const hit=self.Draw.TopHit(x,y);
+        self.ObservedX=x;self.ObservedY=y;self.ObservedKind=kind;self.ObservedTarget=hit.Id.AsBytes().AsString();return true;
+    }
+    pub fn HitCount()->int32{return self.Draw.HitCount();}
+    pub fn HitAt(index:int32)->PaintHit{return self.Draw.HitAt(index);}
+    pub fn ZoneCount()->int32{return self.Zones.Len();}
+    pub fn Hit(id:string,x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.Ready()||!ValidRect(x,y,w,h)){return false;}
+        return self.Draw.Hit(id,x+self.OriginX,y+self.OriginY,w,h);
+    }
+    pub fn RegisterResize(x:int64,y:int64,w:int64,h:int64,vertical:bool)->bool{
+        if(!self.Ready()||!ValidRect(x,y,w,h)||w<=0||h<=0||!ValidRect(x+self.OriginX,y+self.OriginY,w,h)){return false;}
+        const actual=self.Draw.ClipRect(x+self.OriginX,y+self.OriginY,w,h);
+        if(actual.Width==0||actual.Height==0){return true;}
+        if(self.Zones.Len()>=self.ResizeBudget){return false;}
+        self.Zones.Push(new ViewResizeZone{Bounds:actual,HitDepth:self.Draw.HitCount(),Vertical:vertical});return true;
+    }
+    // One reverse hit lookup plus one reverse zone lookup. No hit copies per
+    // zone and no re-routing a passive pointer into click/resize state.
+    pub fn ResizeHint(x:int64,y:int64)->int32{
+        if(!self.Ready()||!Coord(x)||!Coord(y)){return 0;}const top=self.Draw.TopHitIndex(x,y);
+        for i in 0..self.Zones.Len(){
+            const zone=self.Zones[self.Zones.Len()-1-i];const r=zone.Bounds;
+            if(x>=r.X&&x<r.X+r.Width&&y>=r.Y&&y<r.Y+r.Height){
+                if(top>=zone.HitDepth){return 0;}if(zone.Vertical){return 2;}return 1;
+            }
+        }
+        return 0;
+    }
+    pub fn PushClip(x:int64,y:int64,w:int64,h:int64)->bool{
+        if(!self.Ready()||!ValidRect(x,y,w,h)){return false;}return self.Draw.PushClip(x+self.OriginX,y+self.OriginY,w,h);
+    }
+    pub fn PopClip()->bool{if(!self.Ready()){return false;}return self.Draw.PopClip();}
+    pub fn Rectangle(x:int64,y:int64,w:int64,h:int64,rgb:int64,alpha:int64)->bool{
+        if(!self.Ready()||!ValidRect(x,y,w,h)){return false;}return self.Draw.Rectangle(x+self.OriginX,y+self.OriginY,w,h,rgb,alpha);
+    }
+    pub fn Triangle(ax:int64,ay:int64,bx:int64,by:int64,cx:int64,cy:int64,rgb:int64,alpha:int64)->bool{
+        if(!self.Ready()||!Coord(ax)||!Coord(ay)||!Coord(bx)||!Coord(by)||!Coord(cx)||!Coord(cy)){return false;}
+        return self.Draw.Triangle(ax+self.OriginX,ay+self.OriginY,bx+self.OriginX,by+self.OriginY,cx+self.OriginX,cy+self.OriginY,rgb,alpha);
+    }
+    pub fn Packet()->DrawPacket{if(!self.Ready()){return PacketError("invalid view");}return self.Draw.Packet();}
+    pub fn RenderCpu(maxWorkPixels:int64)->CpuReadback{
+        const packet=self.Packet();if(!packet.Ok){return new CpuReadback{Ok:false,Code:packet.Error,Data:Bytes.New(0),WorkPixels:0};}
+        return RenderCpuV1(packet.Data,self.Draw.Width,self.Draw.Height,maxWorkPixels);
+    }
+}
+pub fn CreateView(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32,resizeBudget:int32)->ViewState{
+    var cap=resizeBudget;if(cap<0||cap>4096){cap= -1;}
+    return new ViewState{Draw:Create(width,height,clearRGB,budget,hitBudget),ResizeBudget:cap,Zones:List.New(),
+        OriginX:0,OriginY:0,ObservedX:0,ObservedY:0,ObservedKind:0,ObservedTarget:"",
+        HoverEnabled:false,DragEnabled:false,HoverValid:false,HoverX:0,HoverY:0};
+}
+
 // Independent strict wire reader. Future native providers must implement
 // the same checks before issuing any GPU commands; a hash is not validation.
 pub class PacketInfo { Ok:bool;Error:string;Width:int64;Height:int64;ClearRGB:int64;Count:int32;Sha256:string; }

@@ -190,6 +190,10 @@ pub class Ui {
         return true;
     }
 }
+// Pointer-free typed headless/CPU view model; no visible window or host authority.
+pub fn CreateView(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32,resizeBudget:int32)->Drawing.ViewState{
+    return Drawing.CreateView(width,height,clearRGB,budget,hitBudget,resizeBudget);
+}
 pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
 pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
 pub fn window_backend(name:string,w:int64,h:int64,maximized:bool,backend:string)->Ui{
