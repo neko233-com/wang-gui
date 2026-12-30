@@ -878,6 +878,130 @@ def snapshot_request(active,fields):
     return {**answer,"generation":active["receipt"]["generation"]}
 
 
+MAX_DIFF_INPUT=16<<20
+MAX_DIFF_ROWS=4096
+MAX_DIFF_PAGE_BYTES=65536
+
+
+def diff_json_bytes(value):
+    return len((json.dumps(value,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8",errors="strict"))
+
+
+def read_diff_input(stream):
+    data=stream.read(MAX_DIFF_INPUT+1)
+    if len(data)>MAX_DIFF_INPUT:
+        fail("semantic diff input limit")
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:fail("duplicate semantic diff JSON key")
+            result[k]=v
+        return result
+    try:
+        value=json.loads(data.decode("utf-8",errors="strict"),object_pairs_hook=unique,parse_constant=lambda _:fail("nonfinite semantic diff JSON"))
+    except (ValueError,RecursionError):
+        fail("invalid semantic diff JSON")
+    if not isinstance(value,dict) or value.keys()!={"before","after"}:
+        fail("semantic diff requires before and after page sequences")
+    return value
+
+
+def snapshot_sequence(pages):
+    if not isinstance(pages,list) or not 1<=len(pages)<=MAX_DIFF_ROWS:
+        fail("invalid snapshot sequence length")
+    rows=[];keys=set();ordinals={};identity=None;total=None
+    for page in pages:
+        if not isinstance(page,dict) or page.get("schema")!=SCHEMA or page.get("ok") is not True:
+            fail("invalid snapshot page receipt")
+        stamp={k:page.get(k) for k in ("generation","frame","fingerprint")}
+        validate_stamp(stamp,required=True)
+        instance=page.get("instance")
+        if not isinstance(instance,str) or not NAME.fullmatch(instance):
+            fail("invalid snapshot instance")
+        current=(instance,stamp["generation"],stamp["frame"],stamp["fingerprint"])
+        if identity is None:identity=current;total=page.get("total")
+        elif identity!=current or page.get("total")!=total:
+            fail("mixed snapshot page authority")
+        if not exact_integer(total,0,MAX_DIFF_ROWS) or not exact_integer(page.get("offset"),len(rows),len(rows)) or (len(rows)==total and (rows or len(pages)!=1)):
+            fail("incomplete or redundant snapshot pages")
+        controls=page.get("controls")
+        if not isinstance(controls,list) or len(controls)>32 or diff_json_bytes(page)>66048:
+            fail("snapshot sequence page bounds")
+        # Original requested page limit is not in the receipt. When the
+        # source reports byte limitation, 32 is a valid upper witness;
+        # otherwise the returned count is the exact feasible page limit.
+        limit=32 if page.get("budgetLimited") is True else max(1,len(controls))
+        raw={k:v for k,v in page.items() if k not in ("schema","generation")}
+        verify_snapshot_response({"instance":instance},{"frame":stamp["frame"],"fingerprint":stamp["fingerprint"],"offset":len(rows),"limit":limit},raw)
+        for row in controls:
+            key=(row["id"],row["ordinal"])
+            if key in keys or row["ordinal"]!=ordinals.get(row["id"],0):
+                fail("duplicate or noncanonical snapshot identity")
+            keys.add(key);ordinals[row["id"]]=row["ordinal"]+1;rows.append(row)
+        if len(rows)>total:fail("snapshot sequence exceeds total")
+    if len(rows)!=total:
+        fail("incomplete snapshot sequence")
+    # Independently prove full parent existence and acyclicity. Each
+    # identity enters the iterative path at most once across the scan.
+    parent={}
+    for row in rows:
+        key=(row["id"],row["ordinal"]);p=row["parent"]
+        target=None if p is None else (p["id"],p["ordinal"])
+        if target is not None and target not in keys:fail("missing snapshot parent")
+        parent[key]=target
+    marks={}
+    for root in parent:
+        if marks.get(root)==2:continue
+        path=[];at=root
+        while at is not None and marks.get(at,0)==0:
+            marks[at]=1;path.append(at);at=parent[at]
+        if at is not None and marks.get(at)==1:fail("cyclic snapshot parents")
+        for key in path:marks[key]=2
+    return identity,rows
+
+
+def semantic_diff(value,offset=0,limit=32):
+    if not exact_integer(offset,0,MAX_DIFF_ROWS*2) or not exact_integer(limit,1,32):
+        fail("semantic diff offset/limit out of range")
+    before_stamp,before=snapshot_sequence(value["before"]);after_stamp,after=snapshot_sequence(value["after"])
+    if before_stamp[:2]!=after_stamp[:2]:
+        fail("different snapshot instance or generation")
+    if before_stamp[2]>after_stamp[2]:
+        fail("snapshot frame order reversed")
+    if before_stamp[2]==after_stamp[2] and (before_stamp!=after_stamp or before!=after):
+        fail("contradictory same-frame snapshot")
+    if before_stamp[2]!=after_stamp[2] and before_stamp[3]==after_stamp[3]:
+        fail("contradictory distinct-frame fingerprint")
+    old={(r["id"],r["ordinal"]):(i,r) for i,r in enumerate(before)}
+    new={(r["id"],r["ordinal"]):(i,r) for i,r in enumerate(after)}
+    changes=[]
+    def add(key,kind,left,right,fields):
+        changes.append({"id":key[0],"ordinal":key[1],"kind":kind,"beforePosition":-1 if left is None else left[0],"afterPosition":-1 if right is None else right[0],"before":None if left is None else left[1],"after":None if right is None else right[1],"fields":fields})
+    for key,left in old.items():
+        right=new.get(key)
+        if right is None:add(key,"removed",left,None,[]);continue
+        fields=[]
+        if left[1]["role"]!=right[1]["role"]:fields.append("role")
+        if set(left[1]["states"])!=set(right[1]["states"]):fields.append("states")
+        if left[1]["parent"]!=right[1]["parent"]:fields.append("parent")
+        if left[0]!=right[0]:fields.append("order")
+        if fields:add(key,"changed",left,right,fields)
+    for key,right in new.items():
+        if key not in old:add(key,"added",None,right,[])
+    total=len(changes)
+    if offset>total:fail("semantic diff offset out of range")
+    page=[];remaining=49152;limited=False
+    for change in changes[offset:offset+limit]:
+        size=diff_json_bytes(change)
+        if size>remaining:limited=True;break
+        page.append(change);remaining-=size
+    more=offset+len(page)<total
+    if more and not page:fail("semantic diff response limit")
+    result={"ok":True,"code":"ok","instance":before_stamp[0],"generation":before_stamp[1],"beforeFrame":before_stamp[2],"beforeFingerprint":before_stamp[3],"afterFrame":after_stamp[2],"afterFingerprint":after_stamp[3],"changes":page,"total":total,"offset":offset,"nextOffset":offset+len(page) if more else -1,"truncated":more,"budgetLimited":limited,"rowLimit":32,"byteLimit":MAX_DIFF_PAGE_BYTES}
+    if diff_json_bytes({**result,"schema":SCHEMA})>MAX_DIFF_PAGE_BYTES:fail("semantic diff response limit")
+    return result
+
+
 EVENT_SEQ_MAX=9007199254740990
 EVENT_OUTCOMES={"publication":{"advanced"},"action":{"admitted","queued-ok","queued-error","aborted"},"capture":{"admitted","queued-ok","queued-error","aborted"}}
 
@@ -1497,6 +1621,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     build_options(commands.add_parser("build", help="build and publish one exact isolated profile"))
+    diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
+    diff.add_argument("--offset",type=int,default=0)
+    diff.add_argument("--limit",type=int,default=32)
     dev_parser = commands.add_parser("dev", help="foreground owned Dev session and explicit batch rebuild")
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
@@ -1542,6 +1669,8 @@ def main():
             result=build(args)
         elif args.command=="dev":
             result=supervise(args)
+        elif args.command=="semantic-diff":
+            result=semantic_diff(read_diff_input(sys.stdin.buffer),args.offset,args.limit)
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
