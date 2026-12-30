@@ -313,3 +313,26 @@ The direct pure DrawList closure now works; the current root Gui archive
 still has raw legacy host methods and is not WBC qualified. Transition
 to a same-root typed-only entry is a separate actual migration. No
 physical device, visible GPU, hardware latency or other-target claim.
+
+### Same-root pure TypedGui entry
+
+`src/TypedGui.wang` exposes pointer-free ViewState, VirtualGrid and
+AssetBrowser controls using only DrawList, VirtualGrid and AssetBrowser
+pure dependencies. The single nominal AssetBrowserControl lives there.
+The existing root Gui delegates those typed calls temporarily during
+consumer migration; root package entry and raw native host paths remain
+unchanged and are not WBC-qualified.
+
+Actual official Wang v1.0.11 Apple ARM64 (compiler SHA256
+`da1e03b7ec26f5a51114ba8cb23aaad987791f16a361fcdc2c4cd2a0422f9f9b`),
+CWANG=0, empty PATH: eight strict ownership checks with zero diagnostics;
+VirtualGrid5, AssetBrowser5 and ViewState4 each pass14/14 in VM, WBC and
+native (42 executions). Root transition facade1, AssetDrag5 and source
+provenance9 each pass15/15 in VM and native (30 executions). The two GPU
+example graphs pass strict source only; no GPU/window/device invocation.
+The prior root-archive refusal is not concealed: the tests now import the
+explicit pure entry, not a runtime fallback. No stable full-GUI or physical
+provider claim. Exact pure WBC raw receipt SHA256 values:
+- `AssetBrowser.wbc.json`: `8aa976021dd6c0e031f1da1117fd90589cb77540f46e7e1288c1e10e61ec34ab`
+- `ViewState.wbc.json`: `7df2e5915b59fb22a0e2fa2980845b5d9e351fe93514ea58ae1c3f41018faaf7`
+- `VirtualGrid.wbc.json`: `fd49f4d674c27d04595281cd4352a152a72027ec90c9d3025c4d2c3b550dea57`

@@ -1,6 +1,7 @@
 // Actual no-window GPU and Dev agent lookup for a tiny caller-owned atlas.
 // The external harness moves only the synthetic file; the browser never writes.
 import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as TypedGui;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;
@@ -9,7 +10,7 @@ const Atlas:string="f123456789abcdef0123456789abcdef";
 const Icon:string="00000000000000000000000000000001";
 class Attachment { Id:string; AssetGuid:string; Region:int64; }
 fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
-fn Paint(s:Dev.Session,v:Gui.Ui,b:Gui.AssetBrowserControl,left:Attachment,right:Attachment,capture:string)->bool{
+fn Paint(s:Dev.Session,v:Gui.Ui,b:TypedGui.AssetBrowserControl,left:Attachment,right:Attachment,capture:string)->bool{
     const manifest=b.Model.ManifestRevision;const projection=b.Model.ProjectionRevision;
     const a=Gui.asset_browser_resolve(b,left.AssetGuid,manifest);const d=Gui.asset_browser_resolve(b,right.AssetGuid,manifest);Assert(a.Ok&&d.Ok&&a.Key==d.Key&&a.Guid==d.Guid&&left.Id!=right.Id);
     const tex=Gui.texture_for(v,a.Key);Assert(tex.width==2&&tex.height==1);

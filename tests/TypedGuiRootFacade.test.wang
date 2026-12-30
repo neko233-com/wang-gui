@@ -1,0 +1,13 @@
+import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as TypedGui;
+@Test fn RootMigrationFacadeDelegatesTypedViewAndAsset(){
+    const v=Gui.CreateView(32,32,0,8,4,1);
+    const g=Gui.grid_layout(1,10,10,0,0,0,0,32,32,0,0,4);
+    Assert(Gui.RegisterGridCell(v,g,0,"ordinary",0,0));AssertEq(v.HitCount(),1);
+    const paths:List<string> = List.New();paths.Push("A.png");
+    const guids:List<string> = List.New();guids.Push("f123456789abcdef0123456789abcdef");
+    const b:TypedGui.AssetBrowserControl=Gui.asset_browser_control("Assets",paths,guids,2,3,4,128,128);
+    Assert(Gui.RegisterAssetBrowserCell(v,b,g,0,2,3,10,0));Assert(!Gui.RegisterAssetBrowserCell(v,b,g,0,2,4,10,0));
+    AssertEq(v.HitCount(),2);AssertEq(v.HitAt(1).Id,"asset:f123456789abcdef0123456789abcdef");
+    Assert(v.ObservePointer(1,11,1));AssertEq(v.Observation().Target,v.HitAt(1).Id);
+}

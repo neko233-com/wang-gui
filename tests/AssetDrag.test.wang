@@ -1,10 +1,11 @@
 import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as TypedGui;
 @Version("1")
 const Atlas:string="f123456789abcdef0123456789abcdef";
 const Icon:string="00000000000000000000000000000001";
 const Other:string="abcd0123456789abcdef0123456789ab";
 fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
-fn Browser()->Gui.AssetBrowserControl{return Gui.asset_browser_control("Assets",Items(["Atlas.png","Icon.png","Other.png"]),Items([Atlas,Icon,Other]),11,20,16,4096,4096);}
+fn Browser()->TypedGui.AssetBrowserControl{return Gui.asset_browser_control("Assets",Items(["Atlas.png","Icon.png","Other.png"]),Items([Atlas,Icon,Other]),11,20,16,4096,4096);}
 fn Router()->Gui.AssetDragControl{return Gui.asset_drag_control();}
 @Test
 fn ExactStablePayloadAndOneShotAppProposal(){

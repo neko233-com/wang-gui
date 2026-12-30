@@ -1,6 +1,7 @@
 // Synthetic normalized Event router inputs and real offscreen GUI/Dev output.
 // No OS pointer injection, user files or implicit asset move.
 import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as TypedGui;
 import "../dev/src/Dev.wang" as Dev;
 import FileSystem;
 import OperatingSystem;
@@ -10,7 +11,7 @@ const Icon:string="00000000000000000000000000000001";
 const Target:string="attachment:wing";
 const Source:string="project:synthetic";
 fn Items(values:[string])->List<string>{const list:List<string> = List.New();for i in 0..values.Len(){list.Push(values[i]);}return list;}
-fn Paint(s:Dev.Session,v:Gui.Ui,b:Gui.AssetBrowserControl,d:Gui.AssetDragControl,applied:int64,capture:string)->bool{
+fn Paint(s:Dev.Session,v:Gui.Ui,b:TypedGui.AssetBrowserControl,d:Gui.AssetDragControl,applied:int64,capture:string)->bool{
     const manifest=b.Model.ManifestRevision;const projection=b.Model.ProjectionRevision;const count=Gui.asset_browser_count(b,manifest,projection);const g=Gui.grid_layout(count,56,36,8,6,4,4,150,60,0,0,8);
     Gui.begin(v);Gui.box(v,0,0,320,200,0x17191c);Gui.box(v,8,8,152,62,0x25282c);
     for i in g.Start..g.Stop{const row=Gui.asset_browser_row(b,i,manifest,projection);const c=Gui.grid_cell(g,i);if(row.Ok&&c.Visible){var color:int64=0x46515b;if(row.Guid==Atlas){color=0x285f99;}Gui.box(v,8+c.ClipX,8+c.ClipY,c.ClipWidth,c.ClipHeight,color);Assert(Gui.asset_browser_grid_register(v,b,g,i,manifest,projection,8,8));}}

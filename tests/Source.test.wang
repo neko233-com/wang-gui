@@ -80,7 +80,13 @@ fn wang_source(path: string, text: string) -> bool {
     var i: int32 = 0;
     while (i < lines.Len()) {
         const line = lines.Get(i).Trim();
+        if (path == "TypedGui.wang" && (line.IndexOf("Ptr.")>=0 || line.IndexOf("Sys.")>=0)) {return false;}
         if (line.StartsWith("import ")) {
+            if (path == "TypedGui.wang") {
+                if (line == "import \"VirtualGrid.wang\" as VirtualGrid;" || line == "import \"AssetBrowser.wang\" as AssetBrowser;" ||
+                    line == "import \"../drawlist/src/DrawList.wang\" as Drawing;") {i+=1;continue;}
+                return false;
+            }
             if ((path == "Windows.wang" || native_gpu_host(path)) && line == "import OperatingSystem;") {
                 i += 1;
                 continue;
@@ -176,6 +182,9 @@ fn reject_accidental_bridges() {
     Assert(!wang_source("Gui.wang", "import webview;"));
     Assert(!wang_source("Gui.wang", "extern fn draw();"));
     Assert(!wang_source("Gui.wang", "Ptr.Resolve(\"user32.dll\", name)"));
+    Assert(!wang_source("TypedGui.wang","import \"Windows.wang\" as Windows;"));
+    Assert(!wang_source("TypedGui.wang","Ptr.CallVoid(1)"));
+    Assert(!wang_source("TypedGui.wang","Sys.FsReadText(\"x\")"));
     Assert(!wang_source("Windows.wang", "Ptr.Resolve(\"bridge.dll\", name)"));
     Assert(!wang_source("Windows.wang", "Ptr.Resolve(lib, name)"));
     Assert(wang_source("Windows.wang", "import \"MetalHost.wang\" as MetalHost;"));

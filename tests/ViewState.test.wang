@@ -1,4 +1,4 @@
-import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as Gui;
 import "../drawlist/src/DrawList.wang" as DrawList;
 @Test fn PassiveHoverAndDragDoNotReplaceRoutedObservation(){
     const v=Gui.CreateView(640,480,0,64,16,8);const other=Gui.CreateView(640,480,0,64,16,8);Assert(v.Ready()&&other.Ready());

@@ -8,6 +8,7 @@ import "Tracks.wang" as Tracks;
 import "TextFlow.wang" as TextFlow;
 import "VirtualList.wang" as VirtualList;
 import "VirtualGrid.wang" as VirtualGrid;
+import "TypedGui.wang" as TypedGui;
 import "AssetSelection.wang" as AssetSelection;
 import "AssetBrowser.wang" as AssetBrowser;
 import "AssetDrag.wang" as AssetDrag;
@@ -192,7 +193,7 @@ pub class Ui {
 }
 // Pointer-free typed headless/CPU view model; no visible window or host authority.
 pub fn CreateView(width:int64,height:int64,clearRGB:int64,budget:int32,hitBudget:int32,resizeBudget:int32)->Drawing.ViewState{
-    return Drawing.CreateView(width,height,clearRGB,budget,hitBudget,resizeBudget);
+    return TypedGui.CreateView(width,height,clearRGB,budget,hitBudget,resizeBudget);
 }
 pub fn window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,false,"");}
 pub fn maximized_window(name:string,w:int64,h:int64)->Ui {return window_backend(name,w,h,true,"");}
@@ -565,11 +566,11 @@ pub fn rows_resize(r:VirtualList.Rows,count:int64)->bool{return VirtualList.resi
 
 
 // VirtualGrid.wang: O(1) responsive asset browser layout; no item storage.
-pub fn grid_layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64,padX:int64,padY:int64,width:int64,height:int64,offset:int64,overscanPx:int64,maxCells:int64)->VirtualGrid.Grid{return VirtualGrid.layout(count,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,offset,overscanPx,maxCells);}
-pub fn grid_cell(g:VirtualGrid.Grid,index:int64)->VirtualGrid.Cell{return VirtualGrid.cell(g,index);}
-pub fn grid_hit_index(g:VirtualGrid.Grid,x:int64,y:int64)->int64{return VirtualGrid.hit_index(g,x,y);}
-pub fn grid_reveal_offset(g:VirtualGrid.Grid,index:int64,align:string)->int64{return VirtualGrid.reveal_offset(g,index,align);}
-pub fn grid_anchor_offset(g:VirtualGrid.Grid,index:int64,within:int64)->int64{return VirtualGrid.anchor_offset(g,index,within);}
+pub fn grid_layout(count:int64,cellWidth:int64,cellHeight:int64,gapX:int64,gapY:int64,padX:int64,padY:int64,width:int64,height:int64,offset:int64,overscanPx:int64,maxCells:int64)->VirtualGrid.Grid{return TypedGui.GridLayout(count,cellWidth,cellHeight,gapX,gapY,padX,padY,width,height,offset,overscanPx,maxCells);}
+pub fn grid_cell(g:VirtualGrid.Grid,index:int64)->VirtualGrid.Cell{return TypedGui.GridCell(g,index);}
+pub fn grid_hit_index(g:VirtualGrid.Grid,x:int64,y:int64)->int64{return TypedGui.GridHitIndex(g,x,y);}
+pub fn grid_reveal_offset(g:VirtualGrid.Grid,index:int64,align:string)->int64{return TypedGui.GridRevealOffset(g,index,align);}
+pub fn grid_anchor_offset(g:VirtualGrid.Grid,index:int64,within:int64)->int64{return TypedGui.GridAnchorOffset(g,index,within);}
 // Register only actual clipped admitted visible geometry. A caller-provided
 // stable domain ID, never a transient display index, becomes the semantic hit.
 pub fn grid_register(v:Ui,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
@@ -582,12 +583,7 @@ pub fn grid_register(v:Ui,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int
 
 // Stock0 typed view registration uses the same virtual grid geometry,
 // verified DrawList ID/clip budget, and no Windows/native host dependency.
-pub fn RegisterGridCell(v:Drawing.ViewState,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{
-    if(viewportX< -32768||viewportX>32768||viewportY< -32768||viewportY>32768){return false;}
-    const c=VirtualGrid.cell(g,index);if(!c.Ok||!c.Visible){return false;}
-    const before=v.HitCount();if(!v.Hit(id,viewportX+c.ClipX,viewportY+c.ClipY,c.ClipWidth,c.ClipHeight)){return false;}
-    return v.HitCount()==before+1;
-}
+pub fn RegisterGridCell(v:Drawing.ViewState,g:VirtualGrid.Grid,index:int64,id:string,viewportX:int64,viewportY:int64)->bool{return TypedGui.RegisterGridCell(v,g,index,id,viewportX,viewportY);}
 // Stored application state uses a directly nameable GUI package type.
 pub class SelectionControl { Model:AssetSelection.Selection; }
 pub class SelectionRemap { Items:List<AssetSelection.Mapping>; Spans:List<AssetSelection.Span>;
@@ -618,26 +614,21 @@ pub fn selection_span_at(s:AssetSelection.Selection,index:int32,revision:int64)-
 pub fn selection_page(s:AssetSelection.Selection,offset:int64,limit:int32,revision:int64)->AssetSelection.Page{return AssetSelection.page(s,offset,limit,revision);}
 
 // AssetBrowser: one bounded read-only Fs GUID manifest/projection page.
-pub class AssetBrowserControl { Model:AssetBrowser.Browser; }
-pub fn asset_browser_control(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->AssetBrowserControl{return new AssetBrowserControl{Model:AssetBrowser.create(base,members,guids,manifest,projection,maxFiles,maxInputBytes,maxKeyBytes)};}
-pub fn asset_browser_count(b:AssetBrowserControl,manifest:int64,projection:int64)->int32{return AssetBrowser.count(b.Model,manifest,projection);}
-pub fn asset_browser_row(b:AssetBrowserControl,index:int64,manifest:int64,projection:int64)->AssetBrowser.Asset{return AssetBrowser.row(b.Model,index,manifest,projection);}
-pub fn asset_browser_filter(b:AssetBrowserControl,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return AssetBrowser.filter(b.Model,query,manifest,projection,nextProjection);}
-pub fn asset_browser_replace(b:AssetBrowserControl,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->AssetBrowser.Update{return AssetBrowser.replace(b.Model,base,members,guids,manifest,projection,nextManifest,nextProjection);}
-pub fn asset_browser_resolve(b:AssetBrowserControl,guid:string,manifest:int64)->AssetBrowser.Asset{return AssetBrowser.resolve(b.Model,guid,manifest);}
-pub fn asset_browser_select(b:AssetBrowserControl,guid:string,manifest:int64)->bool{return AssetBrowser.select(b.Model,guid,manifest);}
-pub fn asset_browser_refactor_guard(b:AssetBrowserControl,guid:string,manifest:int64,expectedKey:string)->AssetBrowser.Asset{return AssetBrowser.refactor_guard(b.Model,guid,manifest,expectedKey);}
-pub fn asset_browser_grid_register(v:Ui,b:AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
+pub fn asset_browser_control(base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,maxFiles:int32,maxInputBytes:int32,maxKeyBytes:int32)->TypedGui.AssetBrowserControl{return TypedGui.CreateAssetBrowser(base,members,guids,manifest,projection,maxFiles,maxInputBytes,maxKeyBytes);}
+pub fn asset_browser_count(b:TypedGui.AssetBrowserControl,manifest:int64,projection:int64)->int32{return TypedGui.AssetBrowserCount(b,manifest,projection);}
+pub fn asset_browser_row(b:TypedGui.AssetBrowserControl,index:int64,manifest:int64,projection:int64)->AssetBrowser.Asset{return TypedGui.AssetBrowserRow(b,index,manifest,projection);}
+pub fn asset_browser_filter(b:TypedGui.AssetBrowserControl,query:string,manifest:int64,projection:int64,nextProjection:int64)->bool{return TypedGui.FilterAssetBrowser(b,query,manifest,projection,nextProjection);}
+pub fn asset_browser_replace(b:TypedGui.AssetBrowserControl,base:string,members:ReadOnlyList<string>,guids:ReadOnlyList<string>,manifest:int64,projection:int64,nextManifest:int64,nextProjection:int64)->AssetBrowser.Update{return TypedGui.ReplaceAssetBrowser(b,base,members,guids,manifest,projection,nextManifest,nextProjection);}
+pub fn asset_browser_resolve(b:TypedGui.AssetBrowserControl,guid:string,manifest:int64)->AssetBrowser.Asset{return TypedGui.ResolveAsset(b,guid,manifest);}
+pub fn asset_browser_select(b:TypedGui.AssetBrowserControl,guid:string,manifest:int64)->bool{return TypedGui.SelectAsset(b,guid,manifest);}
+pub fn asset_browser_refactor_guard(b:TypedGui.AssetBrowserControl,guid:string,manifest:int64,expectedKey:string)->AssetBrowser.Asset{return TypedGui.AssetRefactorGuard(b,guid,manifest,expectedKey);}
+pub fn asset_browser_grid_register(v:Ui,b:TypedGui.AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
     if(g.Count!=AssetBrowser.count(b.Model,manifest,projection)){return false;}
     const at=AssetBrowser.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}return grid_register(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
 }
 
 // A display index never grants a stale projection or manifest identity.
-pub fn RegisterAssetBrowserCell(v:Drawing.ViewState,b:AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{
-    if(g.Count!=AssetBrowser.count(b.Model,manifest,projection)){return false;}
-    const at=AssetBrowser.row(b.Model,visibleIndex,manifest,projection);if(!at.Ok){return false;}
-    return RegisterGridCell(v,g,visibleIndex,at.SemanticId,viewportX,viewportY);
-}
+pub fn RegisterAssetBrowserCell(v:Drawing.ViewState,b:TypedGui.AssetBrowserControl,g:VirtualGrid.Grid,visibleIndex:int64,manifest:int64,projection:int64,viewportX:int64,viewportY:int64)->bool{return TypedGui.RegisterAssetBrowserCell(v,b,g,visibleIndex,manifest,projection,viewportX,viewportY);}
 // Retained.wang
 pub fn cache_create()->Retained.Cache{return Retained.create();}
 pub fn cache_request(c:Retained.Cache)->bool{return Retained.request(c);}
@@ -1103,19 +1094,19 @@ pub fn open_native_window(title:string, width:int64, height:int64) -> Native.Nat
 }
 
 // Read-only asset rename planning; the application owns any apply transaction.
-pub fn asset_browser_plan_rename(b:AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->AssetBrowser.RenamePlan{return AssetBrowser.plan_rename(b.Model,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
-pub fn asset_browser_validate_rename(b:AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return AssetBrowser.validate_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
-pub fn asset_browser_preflight_rename(b:AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return AssetBrowser.preflight_rename(b.Model,p,manifest,bindings,attachmentIds,attachmentGuids);}
+pub fn asset_browser_plan_rename(b:TypedGui.AssetBrowserControl,guid:string,manifest:int64,bindings:int64,expectedKey:string,newMember:string,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->AssetBrowser.RenamePlan{return TypedGui.PlanAssetRename(b,guid,manifest,bindings,expectedKey,newMember,attachmentIds,attachmentGuids);}
+pub fn asset_browser_validate_rename(b:TypedGui.AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return TypedGui.ValidateAssetRename(b,p,manifest,bindings,attachmentIds,attachmentGuids);}
+pub fn asset_browser_preflight_rename(b:TypedGui.AssetBrowserControl,p:AssetBrowser.RenamePlan,manifest:int64,bindings:int64,attachmentIds:ReadOnlyList<string>,attachmentGuids:ReadOnlyList<string>)->string{return TypedGui.PreflightAssetRename(b,p,manifest,bindings,attachmentIds,attachmentGuids);}
 
 // Stable asset drag event reducer. App supplies the same owner router and
 // exact domain revisions, then applies any accepted proposal itself.
 pub class AssetDragControl { Model:AssetDrag.Drag; }
 pub fn asset_drag_control()->AssetDragControl{return new AssetDragControl{Model:AssetDrag.create()};}
-pub fn asset_drag_begin(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return AssetDrag.begin(d.Model,b.Model,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
-pub fn asset_drag_move(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return AssetDrag.move(d.Model,b.Model,r,session,context,manifest,route,x,y,focused);}
+pub fn asset_drag_begin(d:AssetDragControl,b:TypedGui.AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,anchor:string,payload:ReadOnlyList<string>,x:int64,y:int64,threshold:int64,focused:bool)->bool{return AssetDrag.begin(d.Model,b.Model,r,session,context,manifest,route,anchor,payload,x,y,threshold,focused);}
+pub fn asset_drag_move(d:AssetDragControl,b:TypedGui.AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,x:int64,y:int64,focused:bool)->bool{return AssetDrag.move(d.Model,b.Model,r,session,context,manifest,route,x,y,focused);}
 pub fn asset_drag_hover(d:AssetDragControl,r:Events.Router,session:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->bool{return AssetDrag.hover(d.Model,r,session,route,id,kind,revision,operation,admitted);}
-pub fn asset_drag_release(d:AssetDragControl,b:AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return AssetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
-pub fn asset_drag_consume(d:AssetDragControl,b:AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->AssetDrag.Proposal{return AssetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
+pub fn asset_drag_release(d:AssetDragControl,b:TypedGui.AssetBrowserControl,r:Events.Router,session:int64,context:string,manifest:int64,route:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool,focused:bool)->bool{return AssetDrag.release(d.Model,b.Model,r,session,context,manifest,route,id,kind,revision,operation,admitted,focused);}
+pub fn asset_drag_consume(d:AssetDragControl,b:TypedGui.AssetBrowserControl,session:int64,context:string,manifest:int64,id:string,kind:string,revision:int64,operation:string,admitted:bool)->AssetDrag.Proposal{return AssetDrag.consume(d.Model,b.Model,session,context,manifest,id,kind,revision,operation,admitted);}
 pub fn asset_drag_cancel(d:AssetDragControl,r:Events.Router,session:int64)->bool{return AssetDrag.cancel(d.Model,r,session);}
 
 // Numeric property transaction. Fixed-point units, caller-owned selection,

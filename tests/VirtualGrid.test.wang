@@ -1,5 +1,5 @@
 import "../src/VirtualGrid.wang" as VirtualGrid;
-import "../src/Gui.wang" as Gui;
+import "../src/TypedGui.wang" as Gui;
 @Version("1")
 @Test
 fn ResponsiveExactGeometryGapsAndTail(){
@@ -31,14 +31,14 @@ fn RevealAnchorAndLogicalBillionWithoutData(){
 @Test
 fn StableIdsRegisteredOnlyInActualClippedAdmittedCells(){
     const v=Gui.CreateView(100,80,0,64,16,0);Assert(v.PushClip(10,10,50,25));Assert(v.SetOrigin(10,10));
-    const g=Gui.grid_layout(100,20,20,5,5,1,1,70,40,0,20,3);AssertEq(g.Start,0);AssertEq(g.Stop,3);
+    const g=Gui.GridLayout(100,20,20,5,5,1,1,70,40,0,20,3);AssertEq(g.Start,0);AssertEq(g.Stop,3);
     Assert(Gui.RegisterGridCell(v,g,0,"asset:stable-guid-A",0,0));Assert(Gui.RegisterGridCell(v,g,1,"asset:stable-guid-B",0,0));Assert(!Gui.RegisterGridCell(v,g,2,"asset:outside",0,0));Assert(!Gui.RegisterGridCell(v,g,3,"asset:truncated",0,0));Assert(!Gui.RegisterGridCell(v,g,0,"",0,0));Assert(!Gui.RegisterGridCell(v,g,0,"bad\nID",0,0));
     AssertEq(v.HitCount(),2);AssertEq(v.HitAt(0).Id,"asset:stable-guid-A");AssertEq(v.HitAt(0).X,11);AssertEq(v.HitAt(0).Y,11);AssertEq(v.HitAt(1).Id,"asset:stable-guid-B");
     Assert(v.ObservePointer(1,11,11));AssertEq(v.Observation().Target,"asset:stable-guid-A");Assert(v.ObservePointer(1,36,11));AssertEq(v.Observation().Target,"asset:stable-guid-B");
     Assert(v.ObservePointer(1,59,11));AssertEq(v.Observation().Target,"");Assert(v.PopClip());
     var maxId="";for i in 0..128{maxId+="A";}Assert(Gui.RegisterGridCell(v,g,0,maxId,0,0));Assert(!Gui.RegisterGridCell(v,g,0,maxId+"A",0,0));AssertEq(v.HitCount(),3);
     const cap=Gui.CreateView(100,80,0,1,1,0);Assert(Gui.RegisterGridCell(cap,g,0,"one",0,0));Assert(!Gui.RegisterGridCell(cap,g,1,"two",0,0));AssertEq(cap.HitCount(),1);
-    const fake=Gui.grid_layout(100,20,20,5,5,1,1,70,40,0,20,3);const columns=fake.Columns;
+    const fake=Gui.GridLayout(100,20,20,5,5,1,1,70,40,0,20,3);const columns=fake.Columns;
     fake.Columns=0;Assert(!Gui.RegisterGridCell(v,fake,0,"forged",0,0));Assert(!VirtualGrid.cell(fake,0).Ok);AssertEq(VirtualGrid.hit_index(fake,1,1),-1);
     AssertEq(VirtualGrid.reveal_offset(fake,0,"nearest"),-1);AssertEq(VirtualGrid.anchor_offset(fake,0,0),-1);
     fake.Columns=columns;fake.Offset=9223372036854775807;Assert(!Gui.RegisterGridCell(v,fake,0,"forged",0,0));
