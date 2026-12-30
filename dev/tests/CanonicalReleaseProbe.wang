@@ -1,0 +1,3 @@
+// Ordinary canonical Release consumer, no Dev dependency or runtime bridge.
+import Input;
+fn main(){const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,1,1,1,"AB",16,16,1);Assert(doc.ConfigureHistory(1,2,16));Assert(doc.PlanEdit(1,1,"Replace","C",16).Ok);Assert(doc.CompleteEdit(g,2,2,"ACB",1));Assert(doc.PlanUndo(2,2).Ok);Assert(doc.CompleteEdit(g,3,3,"AB",2));Io.Println("canonical-ordinary-release-ok");}

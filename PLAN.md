@@ -519,3 +519,5 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   Windows matching x64 test9af9210f cross-link only. No physical IME/
   Pinyin, interactive or bundled native provider claim.
   [Receipt](input/WindowProvider.md#explicit-editable-focus-and-native-ime-caret-boundary).
+
+- [x] Canonical Wang 1.0.11 packaged Dev supervisor: exact GuiDev official origin/subdir and explicit matching v3 branch/tag lock; reachable included package edge, retired aliases/v2 refused, Release rejects known inspector declarations/locks/retention. Actual two clean independent Git packages, Dev strict256/7 and Release309/10, true native own no-window supervisor ancestors/hit/query-state and previous query/batch/action/stale/close; ordinary Release marker and pre-package Dev Release refusal. Historical scripts retained as legacy receipts, not compatibility. [Exact scope](dev/README.md#current-canonical-packaged-supervisor-qualification).

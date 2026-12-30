@@ -192,30 +192,109 @@ def owned_root(raw, profile):
     return root
 
 
+DEV_ORIGIN="https://github.com/neko233-com/wang-gui"
+DEV_ALIAS="GuiDev"
+DEV_TAG=re.compile(r"dev-v(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\Z")
+
+
+def reserved_inspector_alias(name):
+    return isinstance(name,str) and name.casefold() in ("guidev","gui_dev")
+
+
+def official_dev_origin(origin,subdir):
+    # Recognize known equivalent origin spellings only to REFUSE alternate
+    # inspector declarations. Dev admission below requires the exact literal.
+    if not isinstance(origin,str) or subdir!="dev":return False
+    value=origin.rstrip("/").lower().removesuffix(".git")
+    return value in (DEV_ORIGIN,"git@github.com:neko233-com/wang-gui","ssh://git@github.com/neko233-com/wang-gui","git://github.com/neko233-com/wang-gui")
+
+
 def validate_manifest(manifest, lock, profile, entry):
-    doc = tomllib.loads(manifest.decode("utf-8"))
-    pinned = tomllib.loads(lock.decode("utf-8"))
-    if doc.get("package", {}).get("entry") != entry:
+    doc=tomllib.loads(manifest.decode("utf-8"));pinned=tomllib.loads(lock.decode("utf-8"))
+    package=doc.get("package",{})
+    if profile not in ("dev","release") or not isinstance(package,dict) or package.get("entry")!=entry:
         fail("manifest entry/profile mismatch")
-    if pinned.get("version") not in (2, 3):
-        fail("explicit v2/v3 lock required")
-    deps = doc.get("dependencies", {})
-    packages = pinned.get("packages", [])
-    def inspector(dependency):
-        source = dependency.get("git_package", {}) if isinstance(dependency, dict) else {}
-        return source.get("subdir") == "dev" and str(source.get("origin", "")).rstrip("/").lower().removesuffix(".git").endswith("/wang-gui")
-    dev_keys = {key for key, value in deps.items() if inspector(value)}
-    locked_dev = {p.get("name") for p in packages if p.get("subdir") == "dev" and str(p.get("git", "")).rstrip("/").lower().removesuffix(".git").endswith("/wang-gui")}
-    if profile == "dev":
-        if dev_keys != {"gui_dev"} or locked_dev != dev_keys:
-            fail("Dev requires exact locked gui_dev package")
-    elif dev_keys or locked_dev or "gui_dev" in deps:
-        fail("Release cannot declare or lock gui_dev")
+    if type(pinned.get("version")) is not int or pinned["version"]!=3:
+        fail("exact v3 lock required")
+    deps=doc.get("dependencies",{});packages=pinned.get("packages",[])
+    if not isinstance(deps,dict) or not isinstance(packages,list) or not all(isinstance(row,dict) for row in packages):
+        fail("invalid dependency/lock graph")
+    def source(dependency):
+        value=dependency.get("git_package",{}) if isinstance(dependency,dict) else {}
+        return value if isinstance(value,dict) else {}
+    dev_keys={key for key,value in deps.items() if official_dev_origin(source(value).get("origin"),source(value).get("subdir"))}
+    locked_dev=[row for row in packages if official_dev_origin(row.get("git"),row.get("subdir"))]
+    aliases=set(deps)|{row.get("name") for row in packages if isinstance(row.get("name"),str)}
+    if any(reserved_inspector_alias(name) and name!=DEV_ALIAS for name in aliases):
+        fail("retired inspector alias refused; use canonical GuiDev")
+    if profile=="dev":
+        if dev_keys!={DEV_ALIAS} or len(locked_dev)!=1 or locked_dev[0].get("name")!=DEV_ALIAS or sum(row.get("name")==DEV_ALIAS for row in packages)!=1:
+            fail("Dev requires one exact locked canonical GuiDev package")
+        dependency=deps[DEV_ALIAS];declared=source(dependency)
+        if dependency.keys()!={"git_package"} or declared.get("origin")!=DEV_ORIGIN or declared.get("subdir")!="dev":
+            fail("invalid canonical GuiDev origin/subdir")
+        if declared.keys()=={"origin","subdir","branch"} and declared.get("branch")=="main":
+            selector="branch";name="main"
+        elif declared.keys()=={"origin","subdir","tag"} and isinstance(declared.get("tag"),str) and DEV_TAG.fullmatch(declared["tag"]):
+            selector="tag";name=declared["tag"]
+        else:fail("GuiDev requires explicit main branch or dev-vX.Y.Z tag")
+        row=locked_dev[0];commit=row.get("commit")
+        if row.keys()!={"name","git","selector","tag","subdir","commit"} or row["git"]!=DEV_ORIGIN or row["subdir"]!="dev" or row["selector"]!=selector or row["tag"]!=name or not isinstance(commit,str) or not re.fullmatch(r"[0-9a-f]{40}",commit):
+            fail("canonical GuiDev manifest/lock selector or exact commit mismatch")
+    elif dev_keys or locked_dev or DEV_ALIAS in aliases:
+        fail("Release cannot declare or lock GuiDev inspector")
     for package in packages:
-        commit = package.get("commit", "")
-        if not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}|[0-9a-f]{64}", commit):
+        commit=package.get("commit","")
+        if not isinstance(commit,str) or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}",commit):
             fail("lock package lacks exact commit")
     return doc
+
+
+def verify_inspector_retention(report,profile):
+    # Actual compiler report schema: exact entry and graph of module IDs,
+    # imports and named package edges. The manifest+v3 lock independently
+    # binds canonical Git origin/ref; the report proves retained reachability.
+    if profile not in ("dev","release") or not isinstance(report,dict) or report.get("format")!="wang-pack/1":
+        fail("invalid native package retention report")
+    retention=report.get("retention")
+    if not isinstance(retention,dict) or retention.get("format")!="wang-retention/1" or retention.get("plugins") is not False:
+        fail("invalid native no-plugin retention report")
+    modules=retention.get("modules");entry=report.get("entry_module")
+    if not isinstance(modules,list) or not 1<=len(modules)<=16384 or not exact_integer(entry,0,2147483647):
+        fail("invalid native module inventory")
+    by_id={}
+    for m in modules:
+        if not isinstance(m,dict) or not exact_integer(m.get("id"),0,2147483647) or m["id"] in by_id or type(m.get("excluded")) is not bool or not isinstance(m.get("file"),str) or not 1<=len(m["file"])<=4096 or not isinstance(m.get("imports"),list) or not isinstance(m.get("packages"),list):
+            fail("invalid or duplicate native module")
+        if not all(exact_integer(i,0,2147483647) for i in m["imports"]) or not all(isinstance(edge,list) and len(edge)==2 and isinstance(edge[0],str) and exact_integer(edge[1],0,2147483647) for edge in m["packages"]):
+            fail("invalid native module edge")
+        by_id[m["id"]]=m
+    if entry not in by_id or by_id[entry]["excluded"]:
+        fail("native entry not retained")
+    for m in modules:
+        if any(i not in by_id for i in m["imports"]) or any(edge[1] not in by_id for edge in m["packages"]):
+            fail("dangling native module edge")
+    reachable=set();pending=[entry]
+    while pending:
+        i=pending.pop()
+        if i in reachable or by_id[i]["excluded"]:continue
+        reachable.add(i);pending.extend(by_id[i]["imports"])
+    targets=set()
+    for m in modules:
+        file=m["file"].replace("\\","/").lower();parts=file.split("/")
+        if len(parts)>=2 and parts[-2] in ("gui_dev","guidev") and parts[-1]=="dev.wang" and not m["excluded"] and profile=="release":
+            fail("Release retained inspector module path")
+        for alias,target in m["packages"]:
+            if not reserved_inspector_alias(alias):continue
+            if alias!=DEV_ALIAS:fail("retired inspector retention alias refused")
+            if profile=="release":fail("Release contains inspector import edge")
+            target_module=by_id[target];target_file=target_module["file"].replace("\\","/").split("/")[-1]
+            if target_file!="Dev.wang" or target not in m["imports"]:
+                fail("canonical GuiDev edge does not name Dev.wang")
+            if m["id"] in reachable and target in reachable:targets.add(target)
+    if profile=="dev" and len(targets)!=1:
+        fail("Dev requires one reachable retained canonical GuiDev Dev.wang")
+    return profile=="dev"
 
 
 def snapshot(project, source_roots, entry, dest):
@@ -297,7 +376,8 @@ def run_build(args, root):
                    "--no-plugins", "--error-format", "json", "-o", str(out)]
         # One bounded memory-only drain on both POSIX and Windows, no pipe
         # selector on Windows (anonymous pipes are not socket-selectable).
-        child = owned_child(command, source)
+        build_env=dict(os.environ,CWANG="0")
+        child = owned_child(command, source, build_env)
         tail = AppTail(child.stdout)
         try:
             child.wait(timeout=args.timeout)
@@ -319,15 +399,8 @@ def run_build(args, root):
         report = json_read(out / "wang.pack.json")
         if report.get("target") != "bin-aot" or report.get("mode") != args.mode:
             fail("candidate not expected native profile")
-        retention = report.get("retention", {})
-        modules = retention.get("modules", [])
-        used_inspector = any(not m.get("excluded") and
-                             (any(p[0] == "gui_dev" for p in m.get("packages", []))
-                              or str(m.get("file", "")).replace("\\", "/").lower().endswith("/gui_dev/dev.wang"))
-                             for m in modules)
-        if not modules or used_inspector != (args.profile == "dev"):
-            fail("packaged inspector retention/profile mismatch")
-        image = retention.get("image", {})
+        used_inspector=verify_inspector_retention(report,args.profile)
+        image=report["retention"].get("image",{})
         name = image.get("file", "")
         if not name or Path(name).name != name or "/" in name or "\\" in name:
             fail("invalid image path in package report")
