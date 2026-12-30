@@ -22,10 +22,10 @@ class BatchBudget { Controls:int32; Bytes:int64;
 }
 class Input {
     Valid:bool; Instance:string; Token:string; Operation:string; Frame:int64; Fingerprint:string; Selectors:List<Selector>; HasSelectors:bool;
-    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; StateName:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasVerified:bool; Verified:bool; HasRole:bool; HasState:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
+    Id:string; Ordinal:int32; X:int64; Y:int64; Role:string; StateName:string; Offset:int32; Limit:int32; Action:string; Value:string; NumericValue:int64; IsNumber:bool; HasAction:bool; HasValue:bool; HasVerified:bool; Verified:bool; EventAfter:int64; EventThrough:int64; HasEventAfter:bool; HasEventThrough:bool; HasRole:bool; HasState:bool; HasOffset:bool; HasLimit:bool; HasFrame:bool; HasFingerprint:bool; HasId:bool; HasOrdinal:bool; HasX:bool; HasY:bool;
 }
 fn NotReady()->Request{return new Request{Ready:false,Operation:"",Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};}
-fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Selectors:List.New(),HasSelectors:false,Id:"",Ordinal:-1,X:0,Y:0,Role:"",StateName:"",Offset:0,Limit:32,Action:"activate",Value:"",NumericValue:0,IsNumber:false,HasAction:false,HasValue:false,HasVerified:false,Verified:false,HasRole:false,HasState:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
+fn NewInput()->Input{return new Input{Valid:false,Instance:"",Token:"",Operation:"",Frame:0,Fingerprint:"",Selectors:List.New(),HasSelectors:false,Id:"",Ordinal:-1,X:0,Y:0,Role:"",StateName:"",Offset:0,Limit:32,Action:"activate",Value:"",NumericValue:0,IsNumber:false,HasAction:false,HasValue:false,HasVerified:false,Verified:false,EventAfter:0,EventThrough:0,HasEventAfter:false,HasEventThrough:false,HasRole:false,HasState:false,HasOffset:false,HasLimit:false,HasFrame:false,HasFingerprint:false,HasId:false,HasOrdinal:false,HasX:false,HasY:false};}
 fn SafeInstance(value:string)->bool{
     const data=Bytes.FromString(value);if(data.Len()<1 || data.Len()>64){return false;}var i:int32=0;
     while(i<data.Len()){const c=data[i];if(!((c>=48&&c<=57)||(c>=65&&c<=90)||(c>=97&&c<=122)||c==45||c==95)){return false;}i+=1;}return true;
@@ -121,9 +121,9 @@ fn Parse(data:bytes,length:int32)->Input{
             }else if(value.kind=="number"){
                 const n=JsonWire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}input.NumericValue=n.value;input.IsNumber=true;
             }else{return input;}
-        }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"||k=="offset"||k=="limit"){
+        }else if(k=="frame"||k=="ordinal"||k=="x"||k=="y"||k=="offset"||k=="limit"||k=="after"||k=="through"){
             if(value.kind!="number"){return input;}const n=JsonWire.read_i64_window(scan.data,value.start,value.end-value.start);if(!n.ok){return input;}
-            if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else if(k=="y"){input.Y=n.value;input.HasY=true;}else if(k=="offset"){if(n.value<0||n.value>4096){return input;}input.Offset=n.value as int32;input.HasOffset=true;}else{if(n.value<1||n.value>128){return input;}input.Limit=n.value as int32;input.HasLimit=true;}
+            if(k=="frame"){input.Frame=n.value;input.HasFrame=true;}else if(k=="after"||k=="through"){if(n.value<0||n.value>9007199254740990){return input;}if(k=="after"){input.EventAfter=n.value;input.HasEventAfter=true;}else{input.EventThrough=n.value;input.HasEventThrough=true;}}else if(k=="ordinal"){if(n.value<0||n.value>4095){return input;}input.Ordinal=n.value as int32;input.HasOrdinal=true;}else if(k=="x"){input.X=n.value;input.HasX=true;}else if(k=="y"){input.Y=n.value;input.HasY=true;}else if(k=="offset"){if(n.value<0||n.value>4096){return input;}input.Offset=n.value as int32;input.HasOffset=true;}else{if(n.value<1||n.value>128){return input;}input.Limit=n.value as int32;input.HasLimit=true;}
         }else{return input;}
         i+=3;if(i<scan.tokens.Len()-1){if(scan.tokens.Get(i).kind!="comma"){return input;}i+=1;}
     }
@@ -159,11 +159,56 @@ pub class Session {
     instance:string; token:string; listener:int64; peer:int64; deadline:int64; input:bytes; used:int32;
     outgoing:bytes; sent:int32; waiting:bool; revision:int64; fingerprint:string; published:bool;
     width:int64; height:int64; controls:List<Registered>; snapshot:string; context:string;
+    eventEnabled:bool; eventExhausted:bool; eventSequence:int64; eventRows:List<int64>;
     captureEnabled:bool; pendingOperation:string; pendingFrame:int64; pendingFingerprint:string; captureNames:Map<string,bool>;
     pub fn IsOpen()->bool{return self.listener>0;}
     pub fn Address()->string{if(self.listener<=0){return "";}return Net.LocalAddr(self.listener);}
     pub fn Frame()->int64{return self.revision;}
     pub fn Fingerprint()->string{return self.fingerprint;}
+    // Explicit opt-in before first publication; fixed 64 scalar-only receipts.
+    // Each row stores revision/kind/outcome; sequence is derived from its ring index.
+    pub fn EnableEventReceipts()->bool{
+        if(!self.IsOpen()||self.revision!=0||self.waiting){return false;}self.eventEnabled=true;return true;
+    }
+    fn RecordEvent(revision:int64,kind:int64,outcome:int64){
+        if(!self.eventEnabled||self.eventExhausted){return;}
+        if(self.eventSequence>=9007199254740990||revision<1||revision>9007199254740990){self.eventExhausted=true;return;}
+        const index=((self.eventSequence%64)*3) as int32;
+        if(self.eventRows.Len()<192){self.eventRows.Push(revision);self.eventRows.Push(kind);self.eventRows.Push(outcome);}
+        else{self.eventRows.Set(index,revision);self.eventRows.Set(index+1,kind);self.eventRows.Set(index+2,outcome);}
+        self.eventSequence+=1;
+    }
+    fn PendingEvent(outcome:int64){
+        if(!self.waiting){return;}
+        if(self.pendingOperation=="action"){self.RecordEvent(self.pendingFrame,2,outcome);}
+        else if(self.pendingOperation=="capture"){self.RecordEvent(self.pendingFrame,3,outcome);}
+    }
+    fn EventPage(input:Input)->Request{
+        if(!input.HasFrame||!input.HasFingerprint||input.HasId||input.HasOrdinal||input.HasRole||input.HasOffset||input.HasX||input.HasY||input.Limit>32){return self.Reject("invalid-request");}
+        if(!self.published){return self.Reject("frame-unavailable");}
+        if(input.Frame!=self.revision||input.Fingerprint!=self.fingerprint){return self.Reject("stale-frame");}
+        if(!self.eventEnabled){return self.Reject("events-unavailable");}
+        if(self.eventExhausted){return self.Reject("events-exhausted");}
+        const latest=self.eventSequence;var first:int64=0;
+        if(latest>0){first=1;if(latest>64){first=latest-63;}}
+        var through=latest;if(input.HasEventThrough){through=input.EventThrough;}
+        const after=input.EventAfter;
+        if(after>through||through>latest){return self.Reject("event-cursor-invalid");}
+        if(first>0&&after<first-1&&after<through){const gap=self.Response(false,"event-gap");gap.Put("firstSequence",Json.FromI64(first));gap.Put("latestSequence",Json.FromI64(latest));self.Queue(gap);return NotReady();}
+        const page=Json.Array();var seq=after;var count:int32=0;
+        while(seq<through&&count<input.Limit){
+            seq+=1;count+=1;const index=(((seq-1)%64)*3) as int32;
+            const revision=self.eventRows.Get(index);const kind=self.eventRows.Get(index+1);const outcome=self.eventRows.Get(index+2);
+            const row=Json.Object();row.Put("sequence",Json.FromI64(seq));row.Put("revision",Json.FromI64(revision));
+            var name="publication";if(kind==2){name="action";}else if(kind==3){name="capture";}
+            var result="advanced";if(outcome==2){result="admitted";}else if(outcome==3){result="queued-ok";}else if(outcome==4){result="queued-error";}else if(outcome==5){result="aborted";}
+            row.Put("kind",Json.FromString(name));row.Put("outcome",Json.FromString(result));Json.Push(page,row);
+        }
+        const d=self.Response(true,"ok");d.Put("events",page);d.Put("firstSequence",Json.FromI64(first));d.Put("latestSequence",Json.FromI64(latest));d.Put("after",Json.FromI64(after));d.Put("through",Json.FromI64(through));
+        var next:int64=-1;if(seq<through){next=seq;}d.Put("nextAfter",Json.FromI64(next));d.Put("rowLimit",Json.FromI64(32));d.Put("byteLimit",Json.FromI64(65536));
+        if(Bytes.FromString(Json.Stringify(d)).Len()+1>65536){return self.Reject("event-response-limit");}
+        self.Queue(d);return NotReady();
+    }
     // Explicit app opt-in before first publication. Capture handlers must render
     // and confirm the actual GPU frame, never infer pixel equality from metadata.
     pub fn EnableVerifiedCapture()->bool{
@@ -286,10 +331,10 @@ pub class Session {
         const content=Json.Stringify(frame);if(Bytes.FromString(content).Len()>2097152){return false;}
         if(stable&&wasPublished&&content==self.snapshot){self.published=true;return true;}
         self.revision+=1;self.fingerprint=Crypto.Sha256(self.instance+":"+ToString(self.revision)+":"+content);
-        self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.context=context;self.published=true;return true;
+        self.width=width;self.height=height;self.controls=next;self.snapshot=content;self.context=context;self.published=true;self.RecordEvent(self.revision,1,1);return true;
     }
-    fn ResetPeer(){if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;self.pendingOperation="";self.pendingFrame=0;self.pendingFingerprint="";}
-    pub fn Close(){self.ResetPeer();if(self.listener>0){Net.Close(self.listener);}self.listener=0;self.token="";self.published=false;}
+    fn ResetPeer(){self.PendingEvent(5);if(self.peer>0){Net.Close(self.peer);}self.peer=0;self.used=0;self.outgoing=Bytes.New(0);self.sent=0;self.waiting=false;self.pendingOperation="";self.pendingFrame=0;self.pendingFingerprint="";}
+    pub fn Close(){self.ResetPeer();if(self.listener>0){Net.Close(self.listener);}self.listener=0;self.token="";self.published=false;self.eventRows.Clear();self.eventEnabled=false;self.eventSequence=0;}
     // Nonblocking flush. Call until true before closing after an acknowledged close operation.
     pub fn Flush()->bool{
         if(self.peer<=0){return true;}if(Time.NowUs()>=self.deadline){self.ResetPeer();return true;}
@@ -299,10 +344,11 @@ pub class Session {
         if(n< -1||n==0){self.ResetPeer();return true;}if(n>0){self.sent+=n;}
         if(self.sent==self.outgoing.Len()){self.ResetPeer();return true;}return false;
     }
-    fn Queue(response:json)->bool{
+    fn Queue(response:json)->bool{return self.QueueReceipt(response,0);}
+    fn QueueReceipt(response:json,outcome:int64)->bool{
         if(self.peer<=0||self.outgoing.Len()!=0){return false;}
         const text=Json.Stringify(response)+"\n";const data=Bytes.FromString(text);if(data.Len()>2100000){self.ResetPeer();return false;}
-        self.outgoing=data;self.sent=0;self.waiting=false;self.Flush();return true;
+        if(outcome!=0){self.PendingEvent(outcome);}self.outgoing=data;self.sent=0;self.waiting=false;self.Flush();return true;
     }
     fn Response(ok:bool,code:string)->json{
         const d=Json.Object();d.Put("ok",Json.FromBool(ok));d.Put("code",Json.FromString(code));d.Put("instance",Json.FromString(self.instance));d.Put("frame",Json.FromI64(self.revision));d.Put("fingerprint",Json.FromString(self.fingerprint));return d;
@@ -311,8 +357,8 @@ pub class Session {
     fn RejectAnonymous(code:string)->Request{const d=Json.Object();d.Put("ok",Json.FromBool(false));d.Put("code",Json.FromString(code));self.Queue(d);return NotReady();}
     pub fn Reply(ok:bool,code:string,data:string)->bool{
         if(!self.waiting||!SafeInstance(code)||Bytes.FromString(data).Len()>65536){return false;}
-        if(ok&&self.captureEnabled&&self.pendingOperation=="capture"){return self.Queue(self.Response(false,"capture-receipt-required"));}
-        const d=self.Response(ok,code);d.Put("data",Json.FromString(data));return self.Queue(d);
+        if(ok&&self.captureEnabled&&self.pendingOperation=="capture"){return self.QueueReceipt(self.Response(false,"capture-receipt-required"),4);}
+        const d=self.Response(ok,code);d.Put("data",Json.FromString(data));var outcome:int64=4;if(ok){outcome=3;}return self.QueueReceipt(d,outcome);
     }
     // App must write one actual native 32-bit BGRA BMP under its exclusive
     // run root, verify CaptureCurrent again after drawing, then reply. The
@@ -328,10 +374,10 @@ pub class Session {
     }
     pub fn ReplyCapture(name:string,data:string)->bool{
         if(!self.waiting||self.pendingOperation!="capture"||!self.captureEnabled){return false;}
-        if(!self.CaptureCurrent()){return self.Queue(self.Response(false,"capture-stale"));}
-        if(!self.CaptureNameAvailable(name)||Bytes.FromString(data).Len()>65536){return self.Queue(self.Response(false,"capture-invalid"));}
+        if(!self.CaptureCurrent()){return self.QueueReceipt(self.Response(false,"capture-stale"),4);}
+        if(!self.CaptureNameAvailable(name)||Bytes.FromString(data).Len()>65536){return self.QueueReceipt(self.Response(false,"capture-invalid"),4);}
         self.captureNames.Set(name.ToLower(),true);
-        const d=self.Response(true,"captured");d.Put("data",Json.FromString(data));const receipt=Json.Object();receipt.Put("schema",Json.FromString("wang-gui-capture/v1"));receipt.Put("name",Json.FromString(name));receipt.Put("width",Json.FromI64(self.width));receipt.Put("height",Json.FromI64(self.height));receipt.Put("byteLength",Json.FromI64(54+self.width*self.height*4));receipt.Put("frame",Json.FromI64(self.pendingFrame));receipt.Put("fingerprint",Json.FromString(self.pendingFingerprint));d.Put("captureReceipt",receipt);return self.Queue(d);
+        const d=self.Response(true,"captured");d.Put("data",Json.FromString(data));const receipt=Json.Object();receipt.Put("schema",Json.FromString("wang-gui-capture/v1"));receipt.Put("name",Json.FromString(name));receipt.Put("width",Json.FromI64(self.width));receipt.Put("height",Json.FromI64(self.height));receipt.Put("byteLength",Json.FromI64(54+self.width*self.height*4));receipt.Put("frame",Json.FromI64(self.pendingFrame));receipt.Put("fingerprint",Json.FromString(self.pendingFingerprint));d.Put("captureReceipt",receipt);return self.QueueReceipt(d,3);
     }
     // Query page generation keeps client token cost independent of full tree size.
     fn Query(input:Input,children:bool)->Request{
@@ -455,7 +501,7 @@ pub class Session {
     fn Dispatch(input:Input)->Request{
         if(!input.Valid){return self.RejectAnonymous("invalid-request");}
         if(input.Instance!=self.instance||!MatchToken(input.Token,self.token)){return self.RejectAnonymous("unauthorized");}
-        if(input.HasState&&input.Operation!="query-state"){return self.Reject("invalid-request");}
+        if(input.HasState&&input.Operation!="query-state"||(input.HasEventAfter||input.HasEventThrough)&&input.Operation!="events"){return self.Reject("invalid-request");}
         if(input.Operation=="query-batch"){return self.QueryBatch(input);}
         if(input.HasSelectors){return self.Reject("invalid-request");}
         if(input.Operation!="capture"&&input.HasVerified){return self.Reject("invalid-request");}
@@ -464,6 +510,7 @@ pub class Session {
         if(input.Operation=="ancestors"){return self.Ancestors(input);}
         if(input.Operation=="hit"){return self.Hit(input);}
         if(input.Operation=="query-state"){return self.QueryState(input);}
+        if(input.Operation=="events"){return self.EventPage(input);}
         if(input.HasRole||input.HasOffset||input.HasLimit){return self.Reject("invalid-request");}
         if(input.Operation=="inspect"){
             if(input.HasFrame||input.HasFingerprint||input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
@@ -476,7 +523,7 @@ pub class Session {
             if(input.HasId||input.HasOrdinal||input.HasX||input.HasY){return self.Reject("invalid-request");}
             if(input.Operation=="capture"&&input.Verified&&!self.captureEnabled){return self.Reject("capture-unavailable");}
             if(input.Operation=="capture"&&self.captureEnabled&&(self.width>2048||self.height>1536||self.width*self.height>2097152||self.captureNames.Len()>=128)){return self.Reject("capture-limit");}
-            self.pendingOperation=input.Operation;self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
+            self.pendingOperation=input.Operation;self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;if(input.Operation=="capture"){self.RecordEvent(self.pendingFrame,3,2);}return new Request{Ready:true,Operation:input.Operation,Id:"",Ordinal:-1,X:0,Y:0,Value:"",NumericValue:0};
         }
         if(!input.HasId||!ValidId(input.Id)||input.HasX!=input.HasY){return self.Reject("invalid-request");}
         if(input.Action!="activate"&&input.Action!="set-text"&&input.Action!="toggle"&&input.Action!="set-value"&&input.Action!="focus"&&input.Action!="focus-next"&&input.Action!="focus-previous"){return self.Reject("unknown-action");}
@@ -492,7 +539,7 @@ pub class Session {
         if(input.Action=="set-value"&&(input.NumericValue<item.Minimum||input.NumericValue>item.Maximum||(input.NumericValue-item.Minimum)%item.Step!=0)){return self.Reject("invalid-value");}var x=item.X+item.Width/2;var y=item.Y+item.Height/2;if(input.HasX){x=input.X;y=input.Y;}
         if(!Inside(item,x,y)){return self.Reject("outside-control");}
         i=self.controls.Len()-1;while(i>selected){if(Inside(self.controls.Get(i),x,y)){return self.Reject("occluded-control");}i-=1;}
-        self.pendingOperation="action";self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;self.published=false;var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value,NumericValue:input.NumericValue};
+        self.pendingOperation="action";self.pendingFrame=self.revision;self.pendingFingerprint=self.fingerprint;self.waiting=true;self.published=false;self.RecordEvent(self.pendingFrame,2,2);var operation=input.Action;if(operation=="activate"){operation="action";}return new Request{Ready:true,Operation:operation,Id:item.Id,Ordinal:item.Ordinal,X:x,Y:y,Value:input.Value,NumericValue:input.NumericValue};
     }
     pub fn Poll()->Request{
         if(self.listener<=0){return NotReady();}
@@ -508,5 +555,5 @@ pub class Session {
 }
 pub fn Open(instance:string,token:string,address:string)->Session{
     var listener:int64=0;if(SafeInstance(instance)&&SafeToken(token)&&ValidAddress(address)){listener=Net.TcpListen(address);Net.TcpSetNonblocking(listener,true);}
-    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:"",context:"",captureEnabled:false,pendingOperation:"",pendingFrame:0,pendingFingerprint:"",captureNames:Map.New()};
+    return new Session{instance:instance,token:token,listener:listener,peer:0,deadline:0,input:Bytes.New(4097),used:0,outgoing:Bytes.New(0),sent:0,waiting:false,revision:0,fingerprint:"",published:false,width:0,height:0,controls:List.New(),snapshot:"",context:"",eventEnabled:false,eventExhausted:false,eventSequence:0,eventRows:List.New(),captureEnabled:false,pendingOperation:"",pendingFrame:0,pendingFingerprint:"",captureNames:Map.New()};
 }

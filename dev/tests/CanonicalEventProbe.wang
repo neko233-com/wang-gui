@@ -1,0 +1,25 @@
+// Actual packaged canonical Dev consumer: synthetic headless geometry only.
+import GuiDev;
+import FileSystem;
+import OperatingSystem;
+fn main(){
+    const args=OperatingSystem.args();AssertEq(args.Len(),6);AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");
+    const token=FileSystem.read_text("token");const s=GuiDev.Open(args.Get(3),token,args.Get(5));Assert(s.IsOpen());Assert(s.EnableEventReceipts());
+    const controls:List<GuiDev.Control> = List.New();const meta:List<GuiDev.Semantic> = List.New();const links:List<GuiDev.SemanticLink> = List.New();
+    for i in 0..71{
+        controls.Push(new GuiDev.Control{Id:"chain",X:0,Y:0,Width:1,Height:1});const states:List<string> = List.New();states.Push("enabled");if(i<70&&i%2==0){states.Push("selected");}if(i==0||i==2){states.Push("focused");}if(i==70){states.Push("sensitive");}
+        meta.Push(new GuiDev.Semantic{Id:"chain",Ordinal:i,Role:"treeitem",Label:"synthetic-canonical-label-excluded",States:states,CanActivate:false});
+        if(i>0){links.Push(new GuiDev.SemanticLink{ChildId:"chain",ChildOrdinal:i,ParentId:"chain",ParentOrdinal:i-1});}
+    }
+    controls.Push(new GuiDev.Control{Id:"under",X:1,Y:1,Width:4,Height:4});controls.Push(new GuiDev.Control{Id:"disabled",X:2,Y:2,Width:2,Height:2});controls.Push(new GuiDev.Control{Id:"label",X:3,Y:3,Width:2,Height:2});controls.Push(new GuiDev.Control{Id:"bump",X:8,Y:0,Width:1,Height:1});
+    const under:List<string> = List.New();under.Push("enabled");const disabled:List<string> = List.New();disabled.Push("disabled");const readStates:List<string> = List.New();readStates.Push("readonly");
+    meta.Push(new GuiDev.Semantic{Id:"under",Ordinal:0,Role:"button",Label:"synthetic-canonical-label-excluded",States:under,CanActivate:true});meta.Push(new GuiDev.Semantic{Id:"disabled",Ordinal:0,Role:"button",Label:"synthetic-canonical-label-excluded",States:disabled,CanActivate:false});meta.Push(new GuiDev.Semantic{Id:"label",Ordinal:0,Role:"label",Label:"synthetic-canonical-label-excluded",States:readStates,CanActivate:false});
+    links.Push(new GuiDev.SemanticLink{ChildId:"disabled",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});links.Push(new GuiDev.SemanticLink{ChildId:"label",ChildOrdinal:0,ParentId:"under",ParentOrdinal:0});
+    var count:int64=0;Assert(s.PublishTreeContext(10,10,controls,meta,links,"synthetic-canonical-context-excluded:0"));Assert(s.PublishStableTreeContext(10,10,controls,meta,links,"synthetic-canonical-context-excluded:0"));
+    const ready=Json.Object();ready.Put("schema",Json.FromString("canonical-event-probe"));ready.Put("instance",Json.FromString(args.Get(3)));ready.Put("address",Json.FromString(s.Address()));const result=Sys.FsWriteTextNewAtomic("ready.json",Json.Stringify(ready));Assert(Json.AsBool(Json.Get(result,"ok")));
+    const deadline=Time.NowUs()+60000000;while(Time.NowUs()<deadline){const request=s.Poll();if(request.Ready){
+        if(request.Operation=="action"){AssertEq(request.Id,"bump");var n:int32=1;if(count>0){n=70;}for i in 0..n{count+=1;Assert(s.PublishTreeContext(10,10,controls,meta,links,"synthetic-canonical-context-excluded:"+ToString(count)));}Assert(s.Reply(true,"ok","changed"));}
+        else if(request.Operation=="capture"){Assert(s.Reply(false,"synthetic-no-capture","refused"));}
+        else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}else{Assert(false);}
+    }Time.SleepMs(1);}s.Close();Assert(false);
+}

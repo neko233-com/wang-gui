@@ -1,0 +1,18 @@
+// Own synthetic Dev lifecycle, no native window, device, or capture.
+import "../src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
+fn main(){
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);const name=args.Get(0);const token=FileSystem.read_text("token");const s=Dev.Open(name,token,args.Get(1));Assert(s.IsOpen());
+    if(name=="A"){Assert(s.EnableEventReceipts());}
+    const controls:List<Dev.Control> = List.New();controls.Push(new Dev.Control{Id:"synthetic-bump-private",X:0,Y:0,Width:1,Height:1});controls.Push(new Dev.Control{Id:"synthetic-error-private",X:1,Y:0,Width:1,Height:1});controls.Push(new Dev.Control{Id:"synthetic-stall-private",X:2,Y:0,Width:1,Height:1});controls.Push(new Dev.Control{Id:"synthetic-fill-private",X:3,Y:0,Width:1,Height:1});
+    var count:int64=0;Assert(s.PublishContext(4,1,controls,"synthetic-context-private:0"));Assert(s.PublishStableContext(4,1,controls,"synthetic-context-private:0"));Assert(!s.EnableEventReceipts());
+    Io.Println("ready "+s.Address());const deadline=Time.NowUs()+30000000;
+    while(Time.NowUs()<deadline){const request=s.Poll();if(request.Ready){
+        if(request.Operation=="action"){
+            if(request.Id=="synthetic-fill-private"){for i in 0..70{count+=1;Assert(s.PublishContext(4,1,controls,"synthetic-context-private:"+ToString(count)));}Assert(s.Reply(true,"ok","synthetic-response-private"));}
+            else{count+=1;Assert(s.PublishContext(4,1,controls,"synthetic-context-private:"+ToString(count)));Assert(s.PublishStableContext(4,1,controls,"synthetic-context-private:"+ToString(count)));if(request.Id=="synthetic-bump-private"){Assert(s.Reply(true,"ok","synthetic-response-private"));}else if(request.Id=="synthetic-error-private"){Assert(s.Reply(false,"synthetic-error-private","synthetic-response-private"));}else{AssertEq(request.Id,"synthetic-stall-private");}}
+        }else if(request.Operation=="capture"){Assert(s.Reply(false,"synthetic-no-capture","synthetic-response-private"));}
+        else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}else{Assert(false);}
+    }Time.SleepMs(1);}s.Close();Assert(false);
+}

@@ -583,7 +583,7 @@ def app_request(active, operation, fields=None):
     payload = {"instance": active["instance"], "token": active["token"], "op": operation}
     if fields:
         payload.update(fields)
-    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors","hit","query-state") else 2_200_000)
+    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors","hit","query-state","events") else 2_200_000)
     return sanitized(result, active["token"])
 
 
@@ -823,6 +823,70 @@ def state_request(active,fields):
         fail("stale generation")
     query={k:v for k,v in fields.items() if k!="generation"}
     answer=verify_state_response(active,query,app_request(active,"query-state",query))
+    return {**answer,"generation":active["receipt"]["generation"]}
+
+
+EVENT_SEQ_MAX=9007199254740990
+EVENT_OUTCOMES={"publication":{"advanced"},"action":{"admitted","queued-ok","queued-error","aborted"},"capture":{"admitted","queued-ok","queued-error","aborted"}}
+
+
+def validate_event_fields(fields):
+    required={"generation","frame","fingerprint"}
+    if not required<=fields.keys() or not fields.keys()<=required|{"after","through","limit"}:
+        fail("invalid event query fields")
+    validate_stamp(fields,required=True)
+    after=fields.get("after",0);through=fields.get("through",EVENT_SEQ_MAX)
+    if not exact_integer(after,0,EVENT_SEQ_MAX) or not exact_integer(through,after,EVENT_SEQ_MAX) or not exact_integer(fields.get("limit",32),1,32):
+        fail("invalid event cursor/limit")
+
+
+def verify_event_response(active,fields,result):
+    common={"ok","code","instance","frame","fingerprint"}
+    if not isinstance(result,dict):
+        fail("invalid event response")
+    if result.get("ok") is False and result.keys()=={"ok","code"} and result.get("code") in ("invalid-request","unauthorized"):
+        return result
+    if result.get("instance")!=active["instance"] or not exact_integer(result.get("frame"),0,EVENT_SEQ_MAX) or not isinstance(result.get("fingerprint"),str) or (result["frame"]==0 and result["fingerprint"]!="") or (result["frame"]>0 and not SHA.fullmatch(result["fingerprint"])):
+        fail("invalid event response identity")
+    same=result["frame"]==fields["frame"] and result["fingerprint"]==fields["fingerprint"]
+    after=fields.get("after",0)
+    def bounds():
+        latest=result.get("latestSequence");first=result.get("firstSequence")
+        if not exact_integer(latest,0,EVENT_SEQ_MAX) or not exact_integer(first,max(1,latest-63) if latest else 0,max(1,latest-63) if latest else 0):
+            fail("invalid event ring bounds")
+        return first,latest
+    if result.get("ok") is False:
+        code=result.get("code")
+        if code=="event-gap":
+            if result.keys()!=common|{"firstSequence","latestSequence"} or not same:
+                fail("invalid event gap receipt")
+            first,latest=bounds();through=fields.get("through",latest)
+            if not after<first-1 or not after<through<=latest:
+                fail("invalid event gap cursor")
+        elif result.keys()!=common or code not in ("invalid-request","frame-unavailable","stale-frame","events-unavailable","events-exhausted","event-cursor-invalid","event-response-limit") or (code in ("events-unavailable","events-exhausted","event-cursor-invalid","event-response-limit") and not same):
+            fail("invalid event refusal")
+        return result
+    allowed=common|{"events","firstSequence","latestSequence","after","through","nextAfter","rowLimit","byteLimit"}
+    if result.get("ok") is not True or result.keys()!=allowed or result.get("code")!="ok" or not same or not exact_integer(result.get("rowLimit"),32,32) or not exact_integer(result.get("byteLimit"),65536,65536):
+        fail("invalid event frame receipt")
+    first,latest=bounds();through=fields.get("through",latest);rows=result["events"]
+    if not exact_integer(result.get("after"),after,after) or not exact_integer(result.get("through"),through,through) or not after<=through<=latest or (after<through and after<first-1) or not isinstance(rows,list) or len(rows)!=min(fields.get("limit",32),through-after):
+        fail("invalid event page bounds")
+    for seq,row in enumerate(rows,after+1):
+        if not isinstance(row,dict) or row.keys()!={"sequence","revision","kind","outcome"} or not exact_integer(row["sequence"],seq,seq) or not exact_integer(row["revision"],1,result["frame"]) or not isinstance(row["kind"],str) or row["kind"] not in EVENT_OUTCOMES or not isinstance(row["outcome"],str) or row["outcome"] not in EVENT_OUTCOMES[row["kind"]]:
+            fail("invalid compact event row")
+    next_after=after+len(rows) if after+len(rows)<through else -1
+    if not exact_integer(result.get("nextAfter"),next_after,next_after) or len((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8"))>65536:
+        fail("invalid event continuation or response size")
+    return result
+
+
+def event_request(active,fields):
+    validate_event_fields(fields)
+    if fields["generation"]!=active["receipt"]["generation"]:
+        fail("stale generation")
+    query={k:v for k,v in fields.items() if k!="generation"}
+    answer=verify_event_response(active,query,app_request(active,"events",query))
     return {**answer,"generation":active["receipt"]["generation"]}
 
 
@@ -1251,6 +1315,8 @@ def supervise(args):
                         result=hit_request(active,req)
                     elif op=="query-state":
                         result=state_request(active,req)
+                    elif op=="events":
+                        result=event_request(active,req)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -1342,6 +1408,9 @@ def command(args):
     if args.command=="hit":
         fields={key:getattr(args,key) for key in ("x","y","generation","frame","fingerprint")}
         validate_hit_fields(fields);payload.update(fields)
+    if args.command=="events":
+        fields={key:getattr(args,key) for key in ("after","through","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
+        validate_event_fields(fields);payload.update(fields)
     if args.command=="query-state":
         fields={key:getattr(args,key) for key in ("state","id","ordinal","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         validate_state_fields(fields);payload.update(fields)
@@ -1364,7 +1433,7 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state") else 2_200_000),secret)
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state","events") else 2_200_000),secret)
 
 
 def main():
@@ -1375,11 +1444,11 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","ancestors","hit","query-state","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","hit","query-state","events","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","ancestors","hit","query-state","query-batch"):
-            required=name in ("action","capture","ancestors","hit","query-state","query-batch")
+        if name in ("action","capture","query","children","ancestors","hit","query-state","events","query-batch"):
+            required=name in ("action","capture","ancestors","hit","query-state","events","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
@@ -1396,6 +1465,10 @@ def main():
             control.add_argument("--limit",type=int,default=32)
         if name=="capture":
             control.add_argument("--verified",action="store_true",help="require exact frame-bound BMP receipt and streamed SHA-256")
+        if name=="events":
+            control.add_argument("--after",type=int,default=0)
+            control.add_argument("--through",type=int)
+            control.add_argument("--limit",type=int,default=32)
         if name=="query-state":
             control.add_argument("--state",required=True)
         if name=="hit":
