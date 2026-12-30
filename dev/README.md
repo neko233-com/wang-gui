@@ -34,6 +34,21 @@ Each request requires exact current frame/fingerprint (and the active generation
 
 Actual initial official Wang 1.0.11 Mac native own two-instance witness: strict Dev169 functions/5 modules and probe262/7, zero diagnostics. A72 compact rows exact paint order and parent identities, pages32/32/8, B empty, exact stale/auth/cap/forged response/duplicate keys/CLI and unchanged inspection; previous event/state/hit/ancestor native two-instance and true CLI shared-handler regressions passed. This initial private native witness does not by itself qualify the independently installed packaged supervisor.
 
+## Offline declarative compact semantic assertions
+
+`python3 scripts/gui_dev.py semantic-assert` accepts exactly one bounded UTF-8 JSON object via stdin, `{"snapshot":[<complete semantic-snapshot CLI pages>],"expected":{"instance":"...","generation":"...","frame":1,"fingerprint":"..."},"assertions":[...]}`. Input cap8 MiB, one complete compact inventory at most4096 rows, explicit expected instance/generation/frame/fingerprint and 1–16 fixed assertions. Reuses the same complete snapshot verifier (exact contiguous pages/total, canonical ordinal, global unique identity and existing acyclic parent links). The entire assertion list is validated before evaluation. No arbitrary script/regex, path/file input, live query, action or server state.
+
+Fixed rules:
+
+- `{"kind":"present","id":"row","ordinal":0,"role":"treeitem","statesAll":["selected"],"statesNone":["disabled"],"parent":{"id":"root","ordinal":0}}`: existence of exact ID+ordinal, optional known role, required/forbidden flags and exact parent identity or null. Required contradictions, duplicates and invalid self-parent are refused.
+- `{"kind":"absent","id":"row","ordinal":1}`: exact identity absence.
+- `{"kind":"count","role":"treeitem","state":"selected","expected":3}`: one or both known role/state filters, exact expected integer0..4096.
+- `{"kind":"order","first":{"id":"root","ordinal":0},"second":{"id":"row","ordinal":0}}`: both exact identities exist and first precedes second in published paint order, not physical position.
+
+Return deterministic all-results list in supplied assertion order (index, kind, passed, fixed reason, only observed count or positions where relevant) with exact stamp and overall passed/failed/count. A false assertion is `assertion-failed` (exit1) but all valid assertions are evaluated; malformed plan or receipt is refused without partial results. No semantic IDs or raw snapshot content in result, only bounded authority stamp and minimal numeric observations. This is offline structural validation against caller-supplied compact receipts, not cryptographic proof of live state, physical accessibility or screenshot assertion.
+
+Actual host CLI: nine synthetic positives and nine negative all-results reason checks, max16, empty, expected stamp mismatch, mixed/duplicate/cycle/identity/rule and virtual input bound refusals, deterministic repeated result and no files. Existing diff synthetic actual regression after shared bounded JSON reader extraction remains green. Six exact offline assertions on previously actual independently installed immutable Dev0.4 packaged75-row synthetic compact inventory passed (selected35, focused2, treeitem71, hierarchy/order/absence); no live query.
+
 ## Offline complete semantic snapshot diff
 
 `python3 scripts/gui_dev.py semantic-diff --offset 0 --limit 32` accepts exactly one bounded UTF-8 JSON object on stdin: `{"before":[<complete semantic-snapshot CLI pages>],"after":[<complete semantic-snapshot CLI pages>]}`. There are no output-root, file path, live query or server-history arguments. Input cap16 MiB, up to4096 compact rows per sequence, complete contiguous offset/total, one exact instance/generation and each sequence's exact frame/fingerprint. Independently validate every compact receipt, duplicate keys, global unique canonical per-ID ordinals in paint order, complete parent references and acyclic links. Empty is one terminal empty page; incomplete, redundant, mixed or contradictory same-frame receipts refuse. Frame order must be nondecreasing.

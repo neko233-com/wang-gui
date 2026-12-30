@@ -887,23 +887,27 @@ def diff_json_bytes(value):
     return len((json.dumps(value,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8",errors="strict"))
 
 
-def read_diff_input(stream):
-    data=stream.read(MAX_DIFF_INPUT+1)
-    if len(data)>MAX_DIFF_INPUT:
-        fail("semantic diff input limit")
+def read_semantic_input(stream,cap,label,keys,shape_message):
+    data=stream.read(cap+1)
+    if len(data)>cap:
+        fail(label+" input limit")
     def unique(pairs):
         result={}
         for k,v in pairs:
-            if k in result:fail("duplicate semantic diff JSON key")
+            if k in result:fail("duplicate "+label+" JSON key")
             result[k]=v
         return result
     try:
-        value=json.loads(data.decode("utf-8",errors="strict"),object_pairs_hook=unique,parse_constant=lambda _:fail("nonfinite semantic diff JSON"))
+        value=json.loads(data.decode("utf-8",errors="strict"),object_pairs_hook=unique,parse_constant=lambda _:fail("nonfinite "+label+" JSON"))
     except (ValueError,RecursionError):
-        fail("invalid semantic diff JSON")
-    if not isinstance(value,dict) or value.keys()!={"before","after"}:
-        fail("semantic diff requires before and after page sequences")
+        fail("invalid "+label+" JSON")
+    if not isinstance(value,dict) or value.keys()!=keys:
+        fail(shape_message)
     return value
+
+
+def read_diff_input(stream):
+    return read_semantic_input(stream,MAX_DIFF_INPUT,"semantic diff",{"before","after"},"semantic diff requires before and after page sequences")
 
 
 def snapshot_sequence(pages):
@@ -1001,6 +1005,97 @@ def semantic_diff(value,offset=0,limit=32):
     if diff_json_bytes({**result,"schema":SCHEMA})>MAX_DIFF_PAGE_BYTES:fail("semantic diff response limit")
     return result
 
+
+MAX_ASSERT_INPUT=8<<20
+MAX_ASSERTIONS=16
+
+
+def read_assert_input(stream):
+    return read_semantic_input(stream,MAX_ASSERT_INPUT,"semantic assert",{"snapshot","expected","assertions"},"semantic assert requires snapshot, expected stamp and assertions")
+
+
+def valid_assert_states(values):
+    return isinstance(values,list) and len(values)<=8 and all(isinstance(x,str) and x in SEMANTIC_STATES for x in values) and len(set(values))==len(values)
+
+
+def validate_assertions(assertions):
+    if not isinstance(assertions,list) or not 1<=len(assertions)<=MAX_ASSERTIONS:
+        fail("invalid semantic assertion count")
+    for rule in assertions:
+        if not isinstance(rule,dict) or not isinstance(rule.get("kind"),str):
+            fail("invalid semantic assertion")
+        kind=rule["kind"]
+        if kind in ("present","absent"):
+            required={"kind","id","ordinal"}
+            allowed=required|{"role","statesAll","statesNone","parent"} if kind=="present" else required
+            if not required<=rule.keys()<=allowed or not valid_ancestor_identity({"id":rule["id"],"ordinal":rule["ordinal"]}):
+                fail("invalid semantic assertion identity")
+            if "role" in rule and (not isinstance(rule["role"],str) or rule["role"] not in BATCH_ROLES):
+                fail("invalid semantic assertion role")
+            required_states=rule.get("statesAll",[]);forbidden_states=rule.get("statesNone",[])
+            if not valid_assert_states(required_states) or not valid_assert_states(forbidden_states) or set(required_states)&set(forbidden_states) or any(a in required_states and b in required_states for a,b in (("enabled","disabled"),("expanded","collapsed"),("checked","unchecked"))):
+                fail("invalid semantic assertion state flags")
+            if "parent" in rule and rule["parent"] is not None and (not valid_ancestor_identity(rule["parent"]) or rule["parent"]=={"id":rule["id"],"ordinal":rule["ordinal"]}):
+                fail("invalid semantic assertion parent")
+        elif kind=="count":
+            required={"kind","expected"}
+            if not required<=rule.keys()<=required|{"role","state"} or not ({"role","state"}&rule.keys()) or not exact_integer(rule["expected"],0,MAX_DIFF_ROWS):
+                fail("invalid semantic count assertion")
+            if "role" in rule and (not isinstance(rule["role"],str) or rule["role"] not in BATCH_ROLES):
+                fail("invalid semantic count role")
+            if "state" in rule and (not isinstance(rule["state"],str) or rule["state"] not in SEMANTIC_STATES):
+                fail("invalid semantic count state")
+        elif kind=="order":
+            if rule.keys()!={"kind","first","second"} or not valid_ancestor_identity(rule["first"]) or not valid_ancestor_identity(rule["second"]) or rule["first"]==rule["second"]:
+                fail("invalid semantic order assertion")
+        else:
+            fail("unsupported semantic assertion kind")
+
+
+def semantic_assert(value):
+    if not isinstance(value,dict) or value.keys()!={"snapshot","expected","assertions"}:
+        fail("invalid semantic assertion input")
+    expected=value["expected"];rules=value["assertions"]
+    if not isinstance(expected,dict) or expected.keys()!={"instance","generation","frame","fingerprint"} or not isinstance(expected["instance"],str) or not NAME.fullmatch(expected["instance"]):
+        fail("invalid expected snapshot identity")
+    validate_stamp(expected,required=True)
+    # Validate whole rule list and complete compact receipt before evaluating.
+    validate_assertions(rules)
+    identity,rows=snapshot_sequence(value["snapshot"])
+    if identity!=(expected["instance"],expected["generation"],expected["frame"],expected["fingerprint"]):
+        fail("snapshot assertion stamp mismatch")
+    index={(r["id"],r["ordinal"]):(i,r) for i,r in enumerate(rows)}
+    results=[]
+    for i,rule in enumerate(rules):
+        kind=rule["kind"];result={"index":i,"kind":kind,"passed":False,"reason":"unknown"}
+        if kind in ("present","absent"):
+            item=index.get((rule["id"],rule["ordinal"]))
+            if kind=="absent":reason="matched" if item is None else "unexpected-presence"
+            elif item is None:reason="missing"
+            else:
+                row=item[1];flags=set(row["states"])
+                if "role" in rule and row["role"]!=rule["role"]:reason="role-mismatch"
+                elif not set(rule.get("statesAll",[]))<=flags:reason="required-state-missing"
+                elif set(rule.get("statesNone",[]))&flags:reason="forbidden-state-present"
+                elif "parent" in rule and row["parent"]!=rule["parent"]:reason="parent-mismatch"
+                else:reason="matched"
+        elif kind=="count":
+            observed=sum(1 for r in rows if ("role" not in rule or r["role"]==rule["role"]) and ("state" not in rule or rule["state"] in r["states"]))
+            result["observedCount"]=observed
+            reason="matched" if observed==rule["expected"] else "count-mismatch"
+        else:
+            first=index.get((rule["first"]["id"],rule["first"]["ordinal"]));second=index.get((rule["second"]["id"],rule["second"]["ordinal"]))
+            if first is None or second is None:reason="order-identity-missing"
+            else:
+                result["firstPosition"]=first[0];result["secondPosition"]=second[0]
+                reason="matched" if first[0]<second[0] else "order-mismatch"
+        result["reason"]=reason;result["passed"]=reason=="matched";results.append(result)
+    passed=sum(r["passed"] for r in results)
+    ok=passed==len(results)
+    result={"ok":ok,"code":"ok" if ok else "assertion-failed","instance":identity[0],"generation":identity[1],"frame":identity[2],"fingerprint":identity[3],"assertionCount":len(results),"passedCount":passed,"failedCount":len(results)-passed,"results":results}
+    if diff_json_bytes({**result,"schema":SCHEMA})>MAX_DIFF_PAGE_BYTES:
+        fail("semantic assertion receipt limit")
+    return result
 
 EVENT_SEQ_MAX=9007199254740990
 EVENT_OUTCOMES={"publication":{"advanced"},"action":{"admitted","queued-ok","queued-error","aborted"},"capture":{"admitted","queued-ok","queued-error","aborted"}}
@@ -1802,6 +1897,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     build_options(commands.add_parser("build", help="build and publish one exact isolated profile"))
+    commands.add_parser("semantic-assert",help="offline assert one complete compact snapshot against bounded declarative rules from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -1853,6 +1949,8 @@ def main():
             result=supervise(args)
         elif args.command=="semantic-diff":
             result=semantic_diff(read_diff_input(sys.stdin.buffer),args.offset,args.limit)
+        elif args.command=="semantic-assert":
+            result=semantic_assert(read_assert_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
