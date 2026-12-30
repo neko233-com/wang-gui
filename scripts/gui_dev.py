@@ -1993,7 +1993,44 @@ def supervise(args):
         lock.rmdir()
 
 
+
+def validate_capture_expectation(args):
+    expected=getattr(args,"expect_sha256",None)
+    if expected is None:
+        return None
+    if args.command!="capture" or getattr(args,"verified",False) is not True or not isinstance(expected,str) or not SHA.fullmatch(expected):
+        fail("capture expectation requires --verified and 64 lowercase hexadecimal SHA-256")
+    return expected
+
+
+def compare_capture_expectation(expected,fields,instance,result):
+    if not isinstance(result,dict) or type(result.get("ok")) is not bool:
+        return {"ok":False,"code":"capture-expectation-unverified","captureExpectation":"unverified","captureMayHaveOccurred":True}
+    if not result["ok"]:
+        return result
+    receipt=result.get("captureReceipt")
+    # The supervisor has already checked the owned file and streamed its hash.
+    # Only compare that exact frame-bound receipt; do not reopen or redispatch.
+    keys={"schema","name","width","height","byteLength","frame","fingerprint","sha256"}
+    if (result.get("code")!="captured" or result.get("captureVerified") is not True or result.get("instance")!=instance or
+        result.get("generation")!=fields["generation"] or not exact_integer(result.get("frame"),fields["frame"],fields["frame"]) or result.get("fingerprint")!=fields["fingerprint"] or
+        not isinstance(receipt,dict) or receipt.keys()!=keys or receipt["schema"]!="wang-gui-capture/v1" or
+        not exact_integer(receipt["frame"],fields["frame"],fields["frame"]) or receipt["fingerprint"]!=fields["fingerprint"] or
+        not isinstance(receipt["name"],str) or not re.fullmatch(r"[A-Za-z0-9_-]{1,64}\.bmp",receipt["name"]) or
+        not exact_integer(receipt["width"],1,2048) or not exact_integer(receipt["height"],1,1536) or receipt["width"]*receipt["height"]>2097152 or
+        not exact_integer(receipt["byteLength"],54+receipt["width"]*receipt["height"]*4,54+receipt["width"]*receipt["height"]*4) or
+        not isinstance(receipt["sha256"],str) or not SHA.fullmatch(receipt["sha256"])):
+        return {"ok":False,"code":"capture-expectation-unverified","captureExpectation":"unverified","captureMayHaveOccurred":True}
+    base=receipt["name"][:-4].upper()
+    if base in {"CON","PRN","AUX","NUL"} or re.fullmatch(r"(?:COM|LPT)[1-9]",base):
+        return {"ok":False,"code":"capture-expectation-unverified","captureExpectation":"unverified","captureMayHaveOccurred":True}
+    if receipt["sha256"]==expected:
+        return {**result,"captureExpectation":"matched"}
+    return {**result,"ok":False,"code":"capture-sha256-mismatch","captureExpectation":"mismatch"}
+
+
 def command(args):
+    expected_capture_sha=validate_capture_expectation(args)
     root=private_dir(Path(args.output_root).expanduser().absolute())
     info=json_read(root/"control.json",4096)
     if info.get("schema")!=SCHEMA:
@@ -2049,7 +2086,10 @@ def command(args):
             return verify_test_sequence_receipt(fields,info["instance"],result)
         except (Refused,OSError,ValueError,KeyError,RecursionError,TypeError):
             return {"ok":False,"code":"sequence-transport-unknown","dispatchMayHaveOccurred":True}
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state","events","semantic-snapshot") else 2_200_000),secret)
+    result=sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state","events","semantic-snapshot") else 2_200_000),secret)
+    if expected_capture_sha is not None:
+        return compare_capture_expectation(expected_capture_sha,fields,info["instance"],result)
+    return result
 
 
 def main():
@@ -2088,6 +2128,7 @@ def main():
             control.add_argument("--limit",type=int,default=32)
         if name=="capture":
             control.add_argument("--verified",action="store_true",help="require exact frame-bound BMP receipt and streamed SHA-256")
+            control.add_argument("--expect-sha256",help="with --verified, compare exact already-streamed BMP SHA-256; mismatch is nonpassing, capture may exist")
         if name=="events":
             control.add_argument("--after",type=int,default=0)
             control.add_argument("--through",type=int)
