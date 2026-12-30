@@ -12,6 +12,33 @@ pub fn HintNativeNormal()->int32{return 0;}pub fn HintAutoNormal()->int32{return
 pub fn DirectionLeftToRight()->int32{return 1;}pub fn DirectionRightToLeft()->int32{return 2;}
 pub fn ScriptTag(tag:string)->int32{const b=tag.AsBytes();if(b.Len()!=4){return 0;}var value:int64=0;for i in 0..4{const c=b[i];if(!((c>=65&&c<=90)||(c>=97&&c<=122))){return 0;}value=value*256+c as int64;}return value as int32;}
 pub fn PhysicalPpemQuarter(logicalPixels:int32,dpiPercent:int32)->int32{if(logicalPixels<8||logicalPixels>64||dpiPercent<100||dpiPercent>400){return 0;}const n=logicalPixels*dpiPercent*4;if(n%100!=0){return 0;}const q=n/100;if(q<32||q>256){return 0;}return q;}
+// Destination scale in physical quarter-pixels. Logical size is Q6,
+// DPI and zoom are percentages. Round once, ties upward; never scale a mask.
+// The current typed provider admits physical 8..64 px, including exact endpoints.
+pub fn DestinationPpemQuarter(logicalQ6:int32,dpiPercent:int32,zoomPercent:int32)->int32{
+    if(logicalQ6<512||logicalQ6>4096||dpiPercent<100||dpiPercent>400||zoomPercent<25||zoomPercent>800){return 0;}
+    const n=(logicalQ6 as int64)*(dpiPercent as int64)*(zoomPercent as int64);
+    const den:int64=160000;
+    if(n<32*den||n>256*den){return 0;}
+    return ((n+den/2)/den) as int32;
+}
+// Design-unit metrics rounded outward in physical Q6. These are baseline
+// planning metrics, not a promise that every outline fits its design box.
+pub class LineMetrics {readonly Ok:bool;readonly AscentQ6:int64;readonly DescentQ6:int64;readonly HeightQ6:int64;}
+fn BadLine()->LineMetrics{return new LineMetrics{Ok:false,AscentQ6:0,DescentQ6:0,HeightQ6:0};}
+fn MetricCeil(units:int32,ppem:int32,design:int64)->int64{return (design*(ppem as int64)*16+(units as int64)-1)/(units as int64);}
+pub fn FaceLineMetrics(info:FontInfo,ppem:int32)->LineMetrics{
+    if(!info.Ok||ppem<32||ppem>256||info.Units<16||info.Units>16384){return BadLine();}
+    const a=info.Ascender as int64;const d=0-(info.Descender as int64);const h=info.Height as int64;const limit=(info.Units as int64)*8;
+    if(a<0||d<0||h<=0||a>limit||d>limit||h>limit){return BadLine();}
+    const rise=MetricCeil(info.Units,ppem,a);const fall=MetricCeil(info.Units,ppem,d);const line=MetricCeil(info.Units,ppem,h);
+    return new LineMetrics{Ok:true,AscentQ6:rise,DescentQ6:fall,HeightQ6:Math.Imax(line,rise+fall)};
+}
+pub fn CombinedLineMetrics(primary:FontInfo,fallback:FontInfo,ppem:int32)->LineMetrics{
+    const p=FaceLineMetrics(primary,ppem);const f=FaceLineMetrics(fallback,ppem);if(!p.Ok||!f.Ok){return BadLine();}
+    const rise=Math.Imax(p.AscentQ6,f.AscentQ6);const fall=Math.Imax(p.DescentQ6,f.DescentQ6);
+    return new LineMetrics{Ok:true,AscentQ6:rise,DescentQ6:fall,HeightQ6:Math.Imax(Math.Imax(p.HeightQ6,f.HeightQ6),rise+fall)};
+}
 pub fn PositionFromQ6(position:int64)->DevicePosition{if(position< -268435456||position>268435456){return new DevicePosition{Ok:false,Pixel:0,Phase:0};}var q=position/16;var r=position%16;if(r<0){q-=1;r+=16;}if(r>=8){q+=1;}var pixel=q/4;var phase=q%4;if(phase<0){pixel-=1;phase+=4;}return new DevicePosition{Ok:true,Pixel:pixel,Phase:phase as int32};}
 fn U16(b:bytes,at:int32)->int32{return b[at]+b[at+1]*256;}
 fn U32(b:bytes,at:int32)->int64{return b[at] as int64+(b[at+1] as int64)*256+(b[at+2] as int64)*65536+(b[at+3] as int64)*16777216;}

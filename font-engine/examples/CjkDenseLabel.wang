@@ -3,6 +3,7 @@
 import "../src/FontEngine.wang" as FontEngine;
 import "../src/LabelLayout.wang" as LabelLayout;
 import "../src/LabelAtlas.wang" as LabelAtlas;
+import "../src/LabelSegments.wang" as Segments;
 import "../../drawlist/src/DrawList.wang" as DrawList;
 fn Equal(a:bytes,b:bytes){AssertEq(a.Len(),b.Len());for i in 0..a.Len(){AssertEq(a[i],b[i]);}}
 fn Compare(a:LabelLayout.LabelLayout,b:LabelLayout.LabelLayout){
@@ -54,6 +55,32 @@ fn AtlasDraw(layout:LabelLayout.LabelLayout,owner:int64)->bytes{
     const packet=frame.PacketV2();Assert(packet.Ok);AssertEq(cpu.SubmitV2(packet.Data),"");
     const pixels=cpu.Readback(245760);Assert(pixels.Ok);Assert(cpu.Close());return pixels.Data;
 }
+// Independent direct provider shape/raster without cache, using the same
+// exact signed face bytes. Compare placement, alpha, advance and source cluster.
+fn CompareDirect(a:LabelLayout.LabelLayout,primary:FontEngine.Face,fallback:FontEngine.Face,text:string,pen:int64,baseline:int64){
+    const segment=Segments.SegmentLabel(text,"zh-cn","en");Assert(segment.Ok);
+    var x=pen;var y=baseline;var at:int32=0;
+    for i in 0..segment.Runs.Len(){
+        const r=segment.Runs[i];const script=FontEngine.ScriptTag(r.Script);
+        const first=primary.Shape(r.Text,a.PpemQuarter,1,script,r.Language,Bytes.New(0),0);Assert(first.Ok);
+        const missing=first.Missing>0;
+        var face=primary;var run=first;var faceChoice:int32=0;
+        if(missing){face=fallback;faceChoice=1;run=fallback.Shape(r.Text,a.PpemQuarter,1,script,r.Language,Bytes.New(0),0);}
+        Assert(run.Ok&&run.Missing==0);
+        for j in 0..run.Glyphs.Len(){
+            Assert(at<a.Glyphs.Len());const g=run.Glyphs[j];const q=a.Glyphs[at];
+            const px=FontEngine.PositionFromQ6(x+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(y-g.YOffsetQ6 as int64);Assert(px.Ok&&py.Ok);
+            const m=face.Raster(g.Glyph,a.PpemQuarter,px.Phase,py.Phase,0);Assert(m.Ok);
+            AssertEq(q.Face,faceChoice);AssertEq(q.Glyph,g.Glyph);AssertEq(q.Cluster,r.Start+g.Cluster);AssertEq(q.XAdvanceQ6,g.XAdvanceQ6);AssertEq(q.YAdvanceQ6,g.YAdvanceQ6);
+            if(m.Width==0){AssertEq(q.MaskIndex,-1);AssertEq(m.Alpha.Len(),0);AssertEq(q.ScreenX,px.Pixel);AssertEq(q.ScreenY,py.Pixel);}
+            else{Assert(q.MaskIndex>=0&&q.MaskIndex<a.Masks.Len());const cached=a.Masks[q.MaskIndex];
+                AssertEq(q.ScreenX,px.Pixel+m.OffsetX as int64);AssertEq(q.ScreenY,py.Pixel+m.OffsetY as int64);
+                AssertEq(cached.Width,m.Width);AssertEq(cached.Height,m.Height);AssertEq(cached.PhaseX,px.Phase);AssertEq(cached.PhaseY,py.Phase);Equal(cached.Alpha,m.Alpha);}
+            x+=g.XAdvanceQ6 as int64;y-=g.YAdvanceQ6 as int64;at+=1;
+        }
+    }
+    AssertEq(at,a.Glyphs.Len());AssertEq(x,a.EndPenXQ6);AssertEq(y,a.EndPenYQ6);
+}
 fn main(){
     const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
     const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
@@ -82,6 +109,21 @@ fn main(){
     Assert(!LabelLayout.PrepareLabel(sans,serif,label,"zh-cn","en",12,150,784,3072,1).Ok);
     Assert(!LabelLayout.PrepareLabel(sans,serif,"中文😀","zh-cn","en",12,150,784,3072,2097152).Ok);
     const missing=FontEngine.ShapeWithFallback(sans,serif,"􏿿",48,1,FontEngine.ScriptTag("Hani"),"zh-cn",Bytes.New(0),FontEngine.HintNativeNormal());Assert(!missing.Ok);
+    // Small actual device-scale zoom series, using a separate uncached provider.
+    // 8 px × 800% reaches the current 64 physical px limit; beyond it refuses.
+    const directSans=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sansPin,0);
+    const directSerif=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0);Assert(directSans.Ready()&&directSerif.Ready());
+    const zoom:[int32]=[100,125,150,200,400,800];const sizes:[int32]=[32,40,48,64,128,256];const mixed="AV 骨é";
+    for i in 0..zoom.Len(){
+        const a=LabelLayout.PrepareScaledLabel(sans,serif,mixed,"zh-cn","en",512,100,zoom[i],784,4608,2097152);Assert(a.Ok);AssertEq(a.PpemQuarter,sizes[i]);
+        const b=LabelLayout.PrepareScaledLabel(sans,serif,mixed,"zh-cn","en",512,100,zoom[i],784,4608,2097152);Compare(a,b);
+        CompareDirect(a,directSans,directSerif,mixed,784,4608);
+        const metrics=FontEngine.CombinedLineMetrics(directSans.Info(),directSerif.Info(),a.PpemQuarter);Assert(metrics.Ok&&metrics.HeightQ6>=metrics.AscentQ6+metrics.DescentQ6);
+        const raster=Draw(a);Equal(raster,AtlasDraw(a,950+i as int64));
+        Io.Println("zoom="+ToString(zoom[i])+" ppem_quarter="+ToString(a.PpemQuarter)+" rgba="+Crypto.Sha256Hex(Crypto.HexEncode(raster)));
+    }
+    Assert(!LabelLayout.PrepareScaledLabel(sans,serif,mixed,"zh-cn","en",768,100,800,784,4608,2097152).Ok);
+    Assert(Result.UnwrapOr(FontEngine.Close(directSans),false)&&Result.UnwrapOr(FontEngine.Close(directSerif),false));
     const stats=sans.Stats();Io.Println("mask_hits="+ToString(stats.MaskHits)+" mask_misses="+ToString(stats.MaskMisses)+" alpha_bytes="+ToString(stats.MaskAlphaBytes)+" run_hits="+ToString(stats.ShapeHits));
     Assert(Result.UnwrapOr(FontEngine.CloseCache(sans),false)&&Result.UnwrapOr(FontEngine.CloseCache(serif),false));
 }

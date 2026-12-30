@@ -31,9 +31,21 @@ fn Q6Range(v:int64)->bool{return v>= -268435456&&v<=268435456;}
 pub fn PrepareLabel(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,text:string,
     hanLanguage:string,latinLanguage:string,logicalPixels:int32,dpiPercent:int32,
     penXQ6:int64,baselineYQ6:int64,maxAlphaBytes:int64)->LabelLayout{
-    if(!primary.Ready()||!fallback.Ready()){return Bad("FontNotReady");}
     const ppem=FontEngine.PhysicalPpemQuarter(logicalPixels,dpiPercent);
-    if(ppem==0||!Q6Range(penXQ6)||!Q6Range(baselineYQ6)||maxAlphaBytes<1||maxAlphaBytes>2097152){return Bad("LayoutBudgetOrScale");}
+    return PrepareAtPpem(primary,fallback,text,hanLanguage,latinLanguage,ppem,penXQ6,baselineYQ6,maxAlphaBytes);
+}
+// One canonical evaluator at the actual destination size. The caller's pen
+// and baseline are already expressed in physical Q6; there is no resampling.
+pub fn PrepareScaledLabel(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,text:string,
+    hanLanguage:string,latinLanguage:string,logicalQ6:int32,dpiPercent:int32,zoomPercent:int32,
+    penXQ6:int64,baselineYQ6:int64,maxAlphaBytes:int64)->LabelLayout{
+    const ppem=FontEngine.DestinationPpemQuarter(logicalQ6,dpiPercent,zoomPercent);
+    return PrepareAtPpem(primary,fallback,text,hanLanguage,latinLanguage,ppem,penXQ6,baselineYQ6,maxAlphaBytes);
+}
+fn PrepareAtPpem(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,text:string,
+    hanLanguage:string,latinLanguage:string,ppem:int32,penXQ6:int64,baselineYQ6:int64,maxAlphaBytes:int64)->LabelLayout{
+    if(!primary.Ready()||!fallback.Ready()){return Bad("FontNotReady");}
+    if(ppem<32||ppem>256||!Q6Range(penXQ6)||!Q6Range(baselineYQ6)||maxAlphaBytes<1||maxAlphaBytes>2097152){return Bad("LayoutBudgetOrScale");}
     const segment=Segments.SegmentLabel(text,hanLanguage,latinLanguage);if(!segment.Ok){return Bad(segment.Code);}
     const p=primary.Info();const f=fallback.Info();if(!p.Ok||!f.Ok){return Bad("FontNotReady");}
     var x=penXQ6;var y=baselineYQ6;var alpha:int64=0;

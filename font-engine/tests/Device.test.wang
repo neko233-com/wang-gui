@@ -10,3 +10,20 @@ fn InvalidCacheAndDigestFailBeforeFileAccess(){
     var c=FontEngine.OpenCachedFont("no-evidence-missing-file","bad",0,513,4096);Assert(!c.Ready());AssertEq(c.Code(),"InvalidFontCacheCapacity");Assert(!c.Raster(1,40,0,0,0).Ok);Assert(!Result.IsOk(FontEngine.CloseCache(c)));
     var face=FontEngine.OpenFont("no-evidence-missing-file","bad",0);Assert(!face.Ready());AssertEq(face.Code(),"InvalidFontArgument");Assert(!face.Info().Ok);Assert(!Result.IsOk(FontEngine.Close(face)));
 }
+
+@Test
+fn DestinationZoomQuarterAndMetrics(){
+    const zoom:[int32]=[100,125,150,200,400,800];const expected:[int32]=[32,40,48,64,128,256];
+    for i in 0..zoom.Len(){AssertEq(FontEngine.DestinationPpemQuarter(512,100,zoom[i]),expected[i]);}
+    AssertEq(FontEngine.DestinationPpemQuarter(768,100,800),0);
+    AssertEq(FontEngine.DestinationPpemQuarter(768,200,400),0);
+    AssertEq(FontEngine.DestinationPpemQuarter(641,125,100),50);
+    AssertEq(FontEngine.DestinationPpemQuarter(648,100,100),41); // exact half quarter, rounds up
+    AssertEq(FontEngine.DestinationPpemQuarter(511,100,100),0);
+    AssertEq(FontEngine.DestinationPpemQuarter(512,100,99),0); // physical below 8px
+    AssertEq(FontEngine.DestinationPpemQuarter(2147483647,400,800),0);
+    const p=new FontEngine.FontInfo{Ok:true,Code:"",Digest:"",FaceIndex:0,FaceCount:1,GlyphCount:1,Units:1000,Ascender:801,Descender:-200,Height:1100,Format:1};
+    const f=new FontEngine.FontInfo{Ok:true,Code:"",Digest:"",FaceIndex:0,FaceCount:1,GlyphCount:1,Units:1000,Ascender:700,Descender:-350,Height:1050,Format:1};
+    const m=FontEngine.CombinedLineMetrics(p,f,40);Assert(m.Ok);AssertEq(m.AscentQ6,513);AssertEq(m.DescentQ6,224);AssertEq(m.HeightQ6,737);
+    p.Descender=2147483647;Assert(!FontEngine.CombinedLineMetrics(p,f,40).Ok);
+}

@@ -216,3 +216,47 @@ benchmark stdout SHA256 `e0a55479ed350f7c50ad3f8e3fc1b1888adac7be98a6839b1853a47
 No regional locl parity, visible GPU/CPU/WARP desktop, physical IME, allocation
 measurement, or cross-platform font support claimed until independent actual gates.
 Use the exact declared adjacent wang-toolchain.toml; no legacy version retry.
+
+## Destination-scale typography and actual zoom proof
+
+`DestinationPpemQuarter(logicalQ6, dpiPercent, zoomPercent)` computes one
+checked rational physical quarter-pixel size (ties upward) before shaping
+or rasterization. `PrepareScaledLabel` uses the same layout evaluator,
+exact face/glyph/quarter-phase cache and physical atlas as `PrepareLabel`.
+Pass the pen and baseline in physical Q6. Never magnify an old low-resolution
+mask; rerasterize for the actual destination ppem or refuse. The current
+typed provider admits physical 8..64px, DPI 100..400%, zoom 25..800%, and
+logical font size 8..64px. Combinations outside physical bounds refuse
+without publishing a layout. This is not unlimited bitmap zoom.
+
+`FaceLineMetrics` and `CombinedLineMetrics` calculate outward-rounded
+design-unit ascent, descent and line height in Q6, with an explicit maximum
+of the two admitted face metrics and ascent+descent. These are baseline
+planning metrics, not a guarantee every possible outline fits its design box.
+
+Actual official Wang 1.0.11 Apple arm64 / stock0 native fixture, same exact
+licensed Noto Sans/Serif above. Strict ownership 0 for Device and dense
+example, source VM Device 3/3. All 16 historical dense DPI/size cases rerun
+with exact prior RGBA hashes, plus six actual destinations for mixed label
+`AV 骨é` at logical8px, DPI100%. The direct provider oracle re-shapes each
+explicit run without cache and verifies glyph IDs, source byte clusters,
+quarter-phase, offsets, advances and alpha bytes; CPU atlas output equals
+direct mask CPU pixels (245,760 bytes each), including original ordering.
+
+| Zoom | Physical quarter ppem | RGBA SHA256 |
+|---:|---:|---|
+| 100% | 32 | `864892e5128d906a51403069e7b6e1aab583607be7a2110b0a46acd055d6b5ac` |
+| 125% | 40 | `7a73ff7ce6fcf8533880d3ef8d7d3354e34346693b690205a43bd85a759f4e73` |
+| 150% | 48 | `025d94cca3e0be4e43349703c2e308dbcb0314272261dfc2232a01f22ed66ee4` |
+| 200% | 64 | `2af5303cd7bc268ae386facc92c331268ea1e8b395f4858291b0a2923161c24c` |
+| 400% | 128 | `bb1d92e3c98cf052b8d7d44f180ee19388c492aeb857dd0721b20b63cf531d74` |
+| 800% | 256 | `03d76da10b0dd39cc634e034dc62facdf6f61a3776c4e836a6df201b84e3aa51` |
+
+At logical12px x 800% the desired physical96px is explicitly unsupported;
+no lower-resolution substitute. Whitespace, fallback and missing controls
+remain. Actual combined old+new example: 225 mask hits, 223 misses, 63,469 B
+resident alpha and 35 shape hits. Raw stdout SHA256
+`09f3a410b534c2e7340fb32c62ca70c7799d2fdfe344172c20e7e0ea5d9d045b`.
+This is exact scoped CPU/provider evidence rather than subjective display
+quality, general Unicode shaping, full vector-outline/MSDF, physical
+GPU/desktop, input, cross-platform or unlimited-scale qualification.
