@@ -1,0 +1,27 @@
+{
+  "conformance_cases": 1944,
+  "generated_sha256": {
+    "WordConformance.test.wang": "59f910050bd711a1ff633edeb92eea53069fa9bc6b89052034ca25d54daaafe6",
+    "WordData.wang": "d30ea11a0216b1868e1fe598833449b96f0b5138583f20d62a1b29ad770aa071"
+  },
+  "generator_sha256": "c547a69198260b08faf969344eb885d5f80c0d66560f1c18337d1a09f62cfba4",
+  "oracle_full_official_vectors": "pass",
+  "packed_bytes": 8806,
+  "packed_rows": 1258,
+  "packed_sha256": "83bd6988e33b85a82fb74e6d3b16afa39aaef911fbdca7769ab81a3a6e7a2e25",
+  "reference": "https://www.unicode.org/reports/tr29/tr29-47.html",
+  "source_sha256": {
+    "UNICODE-LICENSE.txt": "e7a93b009565cfce55919a381437ac4db883e9da2126fa28b91d12732bc53d96",
+    "WordBreakProperty.txt": "72274cac1e6b919507db35655c3e175aa27274668a1ece95c28d2069f2ad9852",
+    "WordBreakTest.txt": "1de23a75f37904abc7d206239ee8d34f8fdf0fb4ab32a7174dfbabbde25419b2",
+    "emoji-data.txt": "2cb2bb9455cda83e8481541ecf5b6dfda66a3bb89efa3fa7c5297eccf607b72b"
+  },
+  "source_urls": {
+    "UNICODE-LICENSE.txt": "existing pinned input/UNICODE-LICENSE.txt",
+    "WordBreakProperty.txt": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/WordBreakProperty.txt",
+    "WordBreakTest.txt": "https://www.unicode.org/Public/17.0.0/ucd/auxiliary/WordBreakTest.txt",
+    "emoji-data.txt": "https://www.unicode.org/Public/17.0.0/ucd/emoji/emoji-data.txt"
+  },
+  "uax29_revision": 47,
+  "unicode": "17.0.0"
+}

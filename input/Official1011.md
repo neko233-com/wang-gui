@@ -91,3 +91,26 @@ Private actual receipt SHA256: d1e55940b91a5d59864f49833f3d964b6287122efaf9f16fc
 - KeyboardSelection-Source.json: f78e39172540c4dd08db8d233ac2c8e9f68e6dab20d4a5a7092f0548aa6c9c94
 - KeyboardSelection-Wbc.json: 96041dbf1f73f9f930a4a7134f85b90f166d5bde3be55059eb833aabb399d3af
 - KeyboardSelection-Native.out: cef4a115fdcdc582ee434ddd8b9436660d2e7c9d8337bf41a8c04f6546d38acb
+
+## Separate Unicode17 default word-boundary source checkpoint
+
+Exact pure default UAX29 revision47 word segmentation on hard-line source
+base bc08aa98 using same official compiler SHA above and CWANG=0. Strict root
+276/9, focused278/10, conformance141/4 functions/modules, zero diagnostics.
+Actual focused2 + full81 compact batches containing all1944 official vectors
+=83/83 each Source VM, WBC and native (empty PATH), zero failed/unsupported/skipped.
+Independent maintainer codepoint oracle 1944/1944; compact property table1258
+rows /8806 bytes, exact pinned licensed data. No actual TextDocument word editing,
+locale/dictionary, visual bidi or physical input claim.
+
+Private actual receipt SHA256: c5e96deae5a01b39872c49246ccb817c862e647b578bf37c6cd936bf878f0de7. Exact raw SHA256:
+
+- StrictRoot.out: 7d2a71d45e5e66c19bd37acb13a8cc865765fd56080efb2ef53de323cd795793
+- StrictFocused.out: bc01ad216088ec906a786902445ca68b15335e75924a1cd5de2e745f62f4044d
+- StrictConformance.out: f9c00c3b67798f87c0cb0a5470954ba4e09bfa1c0c234d018dda3796736706dc
+- WordBoundary-Source.out: dacce2c66281ab18df9f89d158465e064737b652fc6efd54d05e17e88b89626c
+- WordBoundary-Wbc.out: 3017f920e7e72d2a7f2aae00528014a2e2531ffb71fe7def77c66a8670600fe3
+- WordBoundary-Native.out: d808e62b7657cf2e93eb41e45392b9b784556a8847428f1745a57d07a17bf061
+- WordConformance-Source.out: 124de6ff9638a9572655853847826f0df38f3276b43a60eb4190388e81207067
+- WordConformance-Wbc.out: 7bcb4b89b4ca5ca1717500783dbaf125b470d4bc3c65bce40cf6da37f8e26351
+- WordConformance-Native.out: 5384930178ce49d4de8964e8a8cf9b3c63e3a8fbf50779efe879e8cb07f4257e

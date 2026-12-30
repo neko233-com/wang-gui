@@ -2,6 +2,7 @@
 import Binary;
 import Utf8;
 import "Grapheme.wang" as Grapheme;
+import "WordBoundary.wang" as WordBoundary;
 import "TextSelection.wang" as TextSelection;
 import "ScrollMotion.wang" as ScrollMotion;
 @Version("1")
@@ -352,6 +353,7 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
 // Reusable text-editing facade. Other UI frameworks may own layout/shaping
 // and route only exact admitted semantic actions through this model.
 pub fn CreateGraphemeSegmenter()->Grapheme.Segmenter{return Grapheme.Create();}
+pub fn CreateWordSegmenter()->WordBoundary.Segmenter{return WordBoundary.Create();}
 pub fn CreateGraphemeBoundaryMap(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32)->TextSelection.BoundaryMap{
     return TextSelection.CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
 }

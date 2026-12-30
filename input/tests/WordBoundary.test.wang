@@ -1,0 +1,17 @@
+import "../src/Input.wang" as Input;
+@Test
+fn PublicWordBoundaryFactoryAndExactOffsets(){
+    const seg=Input.CreateWordSegmenter();
+    const a=seg.SegmentText("can't 3.14",32,32);Assert(a.IsValid());AssertEq(a.BoundaryCount(),4);AssertEq(a.ByteAt(0),0);AssertEq(a.ByteAt(1),5);AssertEq(a.ByteAt(2),6);AssertEq(a.ByteAt(3),10);
+    const e=seg.SegmentText("👩‍💻汉",64,64);Assert(e.IsValid());AssertEq(e.BoundaryCount(),3);AssertEq(e.ByteAt(1),11);AssertEq(e.Utf16At(1),5);AssertEq(e.ByteAt(2),14);AssertEq(e.Utf16At(2),6);
+    AssertEq(e.ByteAt(-1), -1);AssertEq(e.Utf16At(3), -1);
+}
+@Test
+fn EmptyLimitsMalformedAndIgnoredRun(){
+    const seg=Input.CreateWordSegmenter();
+    const empty=seg.SegmentText("",0,1);Assert(empty.IsValid());AssertEq(empty.BoundaryCount(),1);AssertEq(empty.ByteAt(0),0);AssertEq(empty.SegmentCount(),0);
+    Assert(!seg.SegmentText("A",0,2).IsValid());Assert(!seg.SegmentText("A",1,1).IsValid());Assert(!seg.SegmentText("",0,0).IsValid());
+    Assert(!seg.SegmentBytes(Crypto.HexDecodeBytes("c0af"),2,3).IsValid());
+    const ignored=seg.SegmentText("a'\u{301}\u{301}b",32,32);Assert(ignored.IsValid());AssertEq(ignored.BoundaryCount(),2);AssertEq(ignored.ByteAt(1),7);
+    const br=seg.SegmentText("\r\nA",8,8);Assert(br.IsValid());AssertEq(br.BoundaryCount(),3);AssertEq(br.ByteAt(1),2);
+}

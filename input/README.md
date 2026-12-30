@@ -118,6 +118,12 @@ VM, WBC and native; physical provider input remains unqualified. The package dec
 exact `wang-toolchain.toml` for external release verification; do not use old
 compiler compatibility or treat metadata as native compiler enforcement.
 
+## Unicode17 default word boundaries
+
+See [UnicodeWord.md](UnicodeWord.md) for the pure word segmenter, exact
+UTF8/UTF16 offsets, pinned licensed data and full official conformance.
+This is not dictionary segmentation or physical keyboard/IME support.
+
 ## Grapheme selection
 
 See [UnicodeSelection.md](UnicodeSelection.md) for the pinned Unicode 17

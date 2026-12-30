@@ -1,0 +1,120 @@
+// Unicode17 UAX29 revision47 default word boundaries. Raw UTF8 unchanged;
+// this is not dictionary segmentation, locale tailoring, visual movement or OS input.
+import Utf8;
+import "WordData.wang" as WordData;
+
+pub class Segmentation {
+    private Valid:bool;private Error:string;private ByteOffsets:List<int32>;private Utf16Offsets:List<int32>;
+    pub fn IsValid()->bool{return self.Valid;}
+    pub fn Code()->string{return self.Error;}
+    pub fn BoundaryCount()->int32{if(!self.Valid){return 0;}return self.ByteOffsets.Len();}
+    pub fn SegmentCount()->int32{if(!self.Valid){return -1;}return self.ByteOffsets.Len()-1;}
+    pub fn ByteAt(index:int32)->int32{if(!self.Valid||index<0||index>=self.ByteOffsets.Len()){return -1;}return self.ByteOffsets.Get(index);}
+    pub fn Utf16At(index:int32)->int32{if(!self.Valid||index<0||index>=self.Utf16Offsets.Len()){return -1;}return self.Utf16Offsets.Get(index);}
+}
+fn Failure(code:string)->Segmentation{return new Segmentation{Valid:false,Error:code,ByteOffsets:List.New(),Utf16Offsets:List.New()};}
+fn U24(data:bytes,at:int32)->int32{return (data[at] as int32)+(data[at+1] as int32)*256+(data[at+2] as int32)*65536;}
+fn Ignore(k:int32)->bool{return k==4||k==5||k==6;}
+fn Newline(k:int32)->bool{return k==1||k==2||k==3;}
+fn Ah(k:int32)->bool{return k==8||k==9;}
+fn MidLetter(k:int32)->bool{return k==13||k==15||k==16;}
+fn MidNumber(k:int32)->bool{return k==14||k==15||k==16;}
+fn ExtendedGroup(k:int32)->bool{return Ah(k)||k==10||k==11;}
+// Scalar is packed with byte size in low3 after one canonical UTF8 validation.
+// Maximum valid scalar*8+4 is safely int32.
+fn DecodeAt(raw:bytes,pos:int32)->int32{
+    const lead=raw[pos] as int32;var size:int32=1;var point=lead;
+    if(lead>=240){size=4;point=lead-240;}else if(lead>=224){size=3;point=lead-224;}else if(lead>=192){size=2;point=lead-192;}
+    for i in 1..size{point=point*64+(raw[pos+i] as int32)-128;}
+    return point*8+size;
+}
+// Raw-neighbor precedence WB3..3d before ignored context. Significant
+// context for WB4..16, previous two nonignored classes, lookahead only
+// for punctuation and odd RI run parity. Unknown defaults to break.
+fn NoBreak(prev:int32,current:int32,currentEp:bool,sig:int32,older:int32,next:int32,riOdd:bool)->bool{
+    if(prev==1&&current==2){return true;}
+    if(Newline(prev)||Newline(current)){return false;}
+    if(prev==6&&currentEp){return true;}
+    if(prev==7&&current==7){return true;}
+    if(Ignore(current)){return true;}
+    if(Ah(sig)&&Ah(current)){return true;}
+    if(Ah(sig)&&MidLetter(current)&&Ah(next)){return true;}
+    if(Ah(older)&&MidLetter(sig)&&Ah(current)){return true;}
+    if(sig==9&&current==16){return true;}
+    if(sig==9&&current==17&&next==9){return true;}
+    if(older==9&&sig==17&&current==9){return true;}
+    if(sig==10&&current==10){return true;}
+    if(Ah(sig)&&current==10){return true;}
+    if(sig==10&&Ah(current)){return true;}
+    if(older==10&&MidNumber(sig)&&current==10){return true;}
+    if(sig==10&&MidNumber(current)&&next==10){return true;}
+    if(sig==11&&current==11){return true;}
+    if((ExtendedGroup(sig)||sig==12)&&current==12){return true;}
+    if(sig==12&&ExtendedGroup(current)){return true;}
+    return sig==18&&current==18&&riOdd;
+}
+pub class Segmenter {
+    private Valid:bool;private Ranges:bytes;private Count:int32;
+    fn Property(point:int32)->int32{
+        var lo:int32=0;var hi=self.Count;
+        while(lo<hi){const mid=lo+(hi-lo)/2;const at=mid*7;const start=U24(self.Ranges,at);const end=U24(self.Ranges,at+3);
+            if(point<start){hi=mid;}else if(point>end){lo=mid+1;}else{return self.Ranges[at+6] as int32;}}
+        return 0;
+    }
+    // Punctuation lookahead scans only the following ignored run and its
+    // first significant scalar. Such runs are disjoint between punctuation
+    // sites, so total additional scans are linear (no repeated long lookbehind).
+    fn NextSignificant(raw:bytes,start:int32)->int32{
+        var pos=start;
+        while(pos<raw.Len()){
+            const packed=DecodeAt(raw,pos);const kind=self.Property(packed/8)%32;
+            if(!Ignore(kind)){return kind;}pos+=packed%8;
+        }
+        return -1;
+    }
+    pub fn SegmentBytes(raw:bytes,maxInputBytes:int32,maxBoundaries:int32)->Segmentation{
+        if(!self.Valid||maxInputBytes<0||maxBoundaries<1||raw.Len()>maxInputBytes||raw.Len()>1048576){return Failure("invalid_limits");}
+        if(Utf8.first_error(raw)>=0){return Failure("invalid_utf8");}
+        const bytes:List<int32> = List.New();const units:List<int32> = List.New();bytes.Push(0);units.Push(0);
+        var pos:int32=0;var utf16:int32=0;var prev:int32= -1;var sig:int32= -1;var older:int32= -1;var odd=false;
+        while(pos<raw.Len()){
+            const packed=DecodeAt(raw,pos);const point=packed/8;const size=packed%8;
+            const property=self.Property(point);const current=property%32;const ep=(property/32)%2==1;
+            var next:int32= -1;
+            if(current==13||current==14||current==15||current==16||current==17){next=self.NextSignificant(raw,pos+size);}
+            if(pos>0&&!NoBreak(prev,current,ep,sig,older,next,odd)){
+                if(bytes.Len()>=maxBoundaries){return Failure("boundary_limit");}
+                bytes.Push(pos);units.Push(utf16);
+            }
+            if(Ignore(current)){
+                // WB4 exception after start or newline: first ignored scalar
+                // begins its own context instead of reaching across a hard break.
+                if(pos==0||Newline(prev)){older= -1;sig=0;odd=false;}
+            }else{
+                if(current==18&&sig==18){odd=!odd;}else{odd=current==18;}
+                older=sig;sig=current;
+            }
+            prev=current;pos+=size;if(point>65535){utf16+=2;}else{utf16+=1;}
+        }
+        if(raw.Len()>0){
+            if(bytes.Len()>=maxBoundaries){return Failure("boundary_limit");}
+            bytes.Push(raw.Len());units.Push(utf16);
+        }
+        return new Segmentation{Valid:true,Error:"",ByteOffsets:bytes,Utf16Offsets:units};
+    }
+    pub fn SegmentText(text:string,maxInputBytes:int32,maxBoundaries:int32)->Segmentation{
+        if(maxInputBytes<0||text.Len()>maxInputBytes||text.Len()>1048576){return Failure("input_limit");}
+        return self.SegmentBytes(text.AsBytes(),maxInputBytes,maxBoundaries);
+    }
+}
+// Create once per consumer. Exact immutable 7-byte property-row table.
+pub fn Create()->Segmenter{
+    const data=WordData.PackedRanges();const count=WordData.RangeCount();var valid=count>0&&count<=4096&&data.Len()==count*7;
+    if(valid){var last:int32= -1;
+        for i in 0..count{const at=i*7;const start=U24(data,at);const end=U24(data,at+3);const property=data[at+6] as int32;
+            if(start<=last||end<start||end>1114111||property<1||property>63||property%32>18){valid=false;break;}
+            last=end;
+        }
+    }
+    return new Segmenter{Valid:valid,Ranges:data,Count:count};
+}

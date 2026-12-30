@@ -287,6 +287,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   unchanged selection7 and keyboard-selection1 =11/11 each Source/WBC/native
   empty PATH. [Logical scope](input/UnicodeSelection.md), [receipt](input/Official1011.md).
   No visual wrap/bidi or physical keyboard/provider claim.
+- [x] Pure Unicode17 default word boundaries (UAX29 revision47): exact pinned
+  Word_Break/EP property table, full1944 official vectors in81 batches plus
+  focused2 =83/83 each actual Wang1.0.11 Source/WBC/native, independent maintainer
+  oracle1944/1944. [Word API](input/UnicodeWord.md), [receipt](input/Official1011.md).
+  TextDocument EGC-safe word editing integration separate; no dictionary/locale
+  tailoring, visual movement or physical keyboard claim.
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,
   actual resize160×96→176×100, nonkey/closed; present scheduled/completed
