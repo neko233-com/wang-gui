@@ -30,8 +30,38 @@ codepoint oracle. Unicode data license is already included in
 `UNICODE-LICENSE.txt`; no reproduction of the annex text. The existing
 Unicode17 grapheme table and selection contract are unchanged.
 
-Next editing integration is separate: intersect certified raw word boundaries
-with the exact owned EGC map so caret movement/selection never splits a
-grapheme, bind cache to exact document and segmentation revisions, refuse
-stale/pending/preedit, and explicitly specify separator selection behavior.
-No physical key binding or visual bidi movement is implied by this segmenter.
+## EGC-safe logical editing
+
+Use a reusable word segmenter to prepare the exact owned document cache:
+
+- `doc.PrepareWordBoundaries(segmenter,revision,maxRawBoundaries)` computes
+  default raw word boundaries and linearly intersects them with the exact
+  current EGC map. Only accepted editing ordinals and map identity are
+  cached; no raw text/segmenter retention, no resegmentation per key, and
+  never an interior grapheme caret. The raw boundary budget applies before
+  intersection (1..1,048,577; input cap remains 1MiB). A smaller later budget
+  may refuse without replacing existing cache. Successful text replacement
+  invalidates cache; prepare again for new revision.
+- `doc.WordPosition(revision,preferPrevious)` returns a detached default
+  segment location (zero-based segment, count, raw boundary count, exact
+  byte/UTF16 start/end). At a shared boundary explicitly choose preceding
+  segment or following (clamp at absolute document beginning/end).
+  Empty document is valid, count0 and span0.
+- `doc.MoveWordBoundaries(revision,delta,extend)` moves from actual caret
+  to previous/next **accepted boundary**, including separators, clamped
+  at document endpoints. Inside a segment one step moves to the adjacent
+  boundary; at a boundary one step moves to adjacent boundary. Extending
+  keeps anchor; otherwise destination becomes both anchor and caret.
+- `doc.SelectWordSegment(revision,exactByteOffset,preferPrevious)` selects
+  the segment at an exact EGC hit offset (same explicit affinity). No
+  snapping interior bytes, no implicit skip-whitespace or platform key
+  policy. Successful movement/selection clears preferred hard-line column.
+  All reject stale revision, pending edit or active preedit before caret
+  mutation; no automatic commit/injection.
+
+Default word boundaries are not dictionary tokens. Some raw boundaries fall
+inside a grapheme (for example the pinned Prepend + Han fixture); the editor
+intersection deliberately removes that boundary rather than splitting the
+EGC. This policy is distinct from the conformant raw segmenter. App-owned
+routing can bind these commands, but no actual physical key/IME, locale
+dictionary or bidi visual movement is claimed.

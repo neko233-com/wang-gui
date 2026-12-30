@@ -114,3 +114,35 @@ Private actual receipt SHA256: c5e96deae5a01b39872c49246ccb817c862e647b578bf37c6
 - WordConformance-Source.out: 124de6ff9638a9572655853847826f0df38f3276b43a60eb4190388e81207067
 - WordConformance-Wbc.out: 7bcb4b89b4ca5ca1717500783dbaf125b470d4bc3c65bce40cf6da37f8e26351
 - WordConformance-Native.out: 5384930178ce49d4de8964e8a8cf9b3c63e3a8fbf50779efe879e8cb07f4257e
+
+## Separate EGC-aligned word editing source checkpoint
+
+Pure TextDocument logical word navigation on exact prior source f8504560,
+raw WordBoundary segmenter/data unchanged. Official Wang1.0.11 CWANG=0 strict
+root288 functions/9 modules and new291/10 zero diagnostics. Actual new3 plus
+unchanged TextSelection7, KeyboardSelection1, HardLineNavigation3 and
+WordBoundary focused2 =16/16 each Source VM, WBC, native (empty PATH); no
+failed/unsupported/skipped. Actual U+0600 + U+4E00 raw UTF8 boundaries [0,2,5],
+EGC [0,5]; editor intersection refuses interior byte2. No locale dictionary,
+visual bidi/wrap or physical keyboard claim. Raw default conformance remains
+the prior exact1944 vectors, unchanged and not repeated here.
+
+Private actual receipt SHA256: 843c89bb3ff08337751ec976c384a62e2028044a8fbd95ee5f0b370d3726f4fd. Exact raw reports (SHA256):
+
+- StrictRoot.out: 49b86fecd36407b0da18f6a0fe9ca680df6e5f73be6d7d3e3d69743421ea3686
+- StrictNew.out: 2c996e32711d6005f4993c05885cc78f7683990bf7cd777cd2597ff47f60a60b
+- WordSelection-Source.out: 8d8d52804994c927bb72d5588643d24537a49848dfa07b33a28edbc0a282d622
+- WordSelection-Wbc.out: 7929b7688f325de18aad90200d5c449852946b37f920a3d985b3e7e2c58e92c2
+- WordSelection-Native.out: 50ed4ada1a0adf05cf421519ea91190c77a77e7d73c0b68dcad16a73a6dfddf4
+- TextSelection-Source.out: 4945ba8e0263a8a6989e0b7740386ccd2eb35ac88c0118752385fef5214c92c4
+- TextSelection-Wbc.out: c370ae5bab84ef71114266d468b1beeb5b5a3a858978fa726548ded25421936d
+- TextSelection-Native.out: 933a4a873de4c80d15340240cbeeb4d7fd67b0bec01c484fb95cdb7e380d1a71
+- KeyboardSelection-Source.out: 27ced2cf03521f81ae49885a919528cc16f278be9fe734505a12b7c96b3a60ae
+- KeyboardSelection-Wbc.out: d8e3ce4cdd0339b62824273c0de591f4693b4d606d06378731d52c129010e656
+- KeyboardSelection-Native.out: cef4a115fdcdc582ee434ddd8b9436660d2e7c9d8337bf41a8c04f6546d38acb
+- HardLineNavigation-Source.out: 3958cd127ceaad5f2d3e152d63c2a79a1ab35d826d8fbd0941d4ae328852ad6a
+- HardLineNavigation-Wbc.out: 8bf8c6d3a9221206b95bf6ef470a8b877a4b6589e28a4685a98af5a2444d488b
+- HardLineNavigation-Native.out: 0a6f7712c177304b69842df6738bae18455ed12ba958222fdc73999bc3d92af4
+- WordBoundary-Source.out: 84757453df1e4ec494b4f1ebfb74d3fb3c641f8348e3d343cd6c14efd5946d95
+- WordBoundary-Wbc.out: 7b6d008f68d86184b8e85cb28fdad2faa1aaabadb047dddc7093af73d4a929b7
+- WordBoundary-Native.out: d808e62b7657cf2e93eb41e45392b9b784556a8847428f1745a57d07a17bf061

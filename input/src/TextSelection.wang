@@ -4,6 +4,7 @@
 import Utf8;
 import Binary;
 import "Grapheme.wang" as Grapheme;
+import "WordBoundary.wang" as WordBoundary;
 
 pub class BoundaryMap {
     private Valid:bool;private Error:string;private Kind:string;private Identity:string;
@@ -135,6 +136,11 @@ pub class Selection {
     fn SetExactOrdinal(map:BoundaryMap,revision:int64,at:int32,extend:bool)->bool{
         if(!self.Available(map,revision)||at<0||at>=map.Offsets.Len()){return false;}
         self.Caret=at;if(!extend){self.Anchor=at;}return true;
+    }
+    // Atomic range from already matched exact editing ordinals.
+    fn SetExactRange(map:BoundaryMap,revision:int64,anchor:int32,caret:int32)->bool{
+        if(!self.Available(map,revision)||anchor<0||caret<0||anchor>=map.Offsets.Len()||caret>=map.Offsets.Len()){return false;}
+        self.Anchor=anchor;self.Caret=caret;return true;
     }
     // Logical movement only; bidi visual left/right must be resolved by
     // the layout engine, not incorrectly treated as document ordering.
@@ -302,12 +308,58 @@ pub class HardLineLocation {
 }
 fn BadHardLine()->HardLineLocation{return new HardLineLocation{Ok:false,Line:-1,Count:0,Column:-1,PreferredColumn:-1,StartByte:0,EndByte:0};}
 
+// Editor word boundaries are the INTERSECTION of certified raw Unicode17
+// default word boundaries and the exact owned EGC map, not a second
+// segmentation authority. Interior raw boundaries are never caret targets.
+class WordIndex {
+    Valid:bool;Owner:int64;Revision:int64;SegmentationRevision:int64;Identity:string;
+    RawCount:int32;Ordinals:List<int32>;
+}
+fn EmptyWordIndex()->WordIndex{return new WordIndex{Valid:false,Owner:0,Revision:0,SegmentationRevision:0,Identity:"",RawCount:0,Ordinals:List.New()};}
+fn WordIndexMatches(words:WordIndex,map:BoundaryMap)->bool{
+    return words.Valid&&map.Valid&&words.Owner==map.Owner&&words.Revision==map.Revision&&words.SegmentationRevision==map.SegmentationRevision&&words.Identity==map.Identity;
+}
+fn BuildWordIndex(segmenter:WordBoundary.Segmenter,map:BoundaryMap,maxRaw:int32)->WordIndex{
+    if(!map.Valid||map.Kind!="unicode17-default-egc"||map.Offsets.Len()<1||map.Offsets.Len()>1048577||maxRaw<1||maxRaw>1048577){return EmptyWordIndex();}
+    const raw=segmenter.SegmentBytes(map.Text,1048576,maxRaw);if(!raw.IsValid()){return EmptyWordIndex();}
+    const count=raw.BoundaryCount();const points:List<int32> = List.New();var i:int32=0;var j:int32=0;
+    // Both arrays strictly ordered by exact UTF8 byte offsets. Linear
+    // intersection, retaining only editing ordinals and identity.
+    while(i<count&&j<map.Offsets.Len()){
+        const a=raw.ByteAt(i);const b=map.Offsets.Get(j);
+        if(a==b){points.Push(j);i+=1;j+=1;}
+        else{if(a<b){i+=1;}else{j+=1;}}
+    }
+    if(points.Len()<1||points.Get(0)!=0||points.Get(points.Len()-1)!=map.Offsets.Len()-1){return EmptyWordIndex();}
+    return new WordIndex{Valid:true,Owner:map.Owner,Revision:map.Revision,SegmentationRevision:map.SegmentationRevision,Identity:map.Identity,RawCount:count,Ordinals:points};
+}
+fn WordLowerBound(words:WordIndex,at:int32)->int32{
+    var lo:int32=0;var hi=words.Ordinals.Len();
+    while(lo<hi){const mid=lo+(hi-lo)/2;if(words.Ordinals.Get(mid)<at){lo=mid+1;}else{hi=mid;}}
+    return lo;
+}
+fn WordSegmentAt(words:WordIndex,at:int32,preferPrevious:bool)->int32{
+    const last=words.Ordinals.Len()-1;
+    if(last<1||at<0||at>words.Ordinals.Get(last)){return -1;}
+    const index=WordLowerBound(words,at);
+    if(index==0){return 0;}if(index==last){return last-1;}
+    if(words.Ordinals.Get(index)!=at||preferPrevious){return index-1;}return index;
+}
+fn ClampOrdinal(at:int32,delta:int64,last:int32)->int32{
+    if(delta>0){if(delta>=(last-at) as int64){return last;}return at+(delta as int32);}
+    if(delta<= -(at as int64)){return 0;}return at+(delta as int32);
+}
+pub class WordLocation{
+    Ok:bool;Segment:int32;Count:int32;RawBoundaries:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;
+}
+fn BadWordLocation()->WordLocation{return new WordLocation{Ok:false,Segment:-1,Count:0,RawBoundaries:0,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0};}
+
 // Convenient editor document owner. Only locally constructed maps are stored;
 // Selection itself never retains one. A new candidate is built once, proved
 // against the old owned map, then swapped on success.
 pub class TextDocument {
     private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
-    private HardLines:HardLineIndex;private PreferredColumn:int32;
+    private HardLines:HardLineIndex;private PreferredColumn:int32;private Words:WordIndex;
     pub fn Span()->SelectionSpan{return self.State.Span(self.Map);}
     pub fn Preedit()->PreeditView{return self.State.Preedit(self.Map);}
     pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{const ok=self.State.SetCaretByte(self.Map,revision,offset,extend);if(ok){self.PreferredColumn= -1;}return ok;}
@@ -346,6 +398,45 @@ pub class TextDocument {
         const ok=self.State.SetExactOrdinal(self.Map,revision,start+column,extend);
         if(ok){self.PreferredColumn=preferred;}return ok;
     }
+    // Explicit reusable Unicode17 word segmenter; editing index is cached
+    // only against the exact owned EGC map. No allocation on boundary moves.
+    pub fn PrepareWordBoundaries(segmenter:WordBoundary.Segmenter,revision:int64,maxRawBoundaries:int32)->bool{
+        if(!self.State.Available(self.Map,revision)||maxRawBoundaries<1||maxRawBoundaries>1048577){return false;}
+        if(WordIndexMatches(self.Words,self.Map)){return self.Words.RawCount<=maxRawBoundaries;}
+        const next=BuildWordIndex(segmenter,self.Map,maxRawBoundaries);if(!next.Valid){return false;}
+        self.Words=next;return true;
+    }
+    pub fn WordPosition(revision:int64,preferPrevious:bool)->WordLocation{
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
+        if(caret<0||!WordIndexMatches(self.Words,self.Map)){return BadWordLocation();}
+        const count=self.Words.Ordinals.Len()-1;
+        if(count==0){return new WordLocation{Ok:true,Segment:-1,Count:0,RawBoundaries:self.Words.RawCount,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0};}
+        const row=WordSegmentAt(self.Words,caret,preferPrevious);if(row<0){return BadWordLocation();}
+        const a=self.Words.Ordinals.Get(row);const b=self.Words.Ordinals.Get(row+1);
+        return new WordLocation{Ok:true,Segment:row,Count:count,RawBoundaries:self.Words.RawCount,
+            StartByte:self.Map.Offsets.Get(a),EndByte:self.Map.Offsets.Get(b),StartUtf16:self.Map.Utf16Offsets.Get(a),EndUtf16:self.Map.Utf16Offsets.Get(b)};
+    }
+    // Logical default-segment boundaries, including separators. Start
+    // from actual caret; no locale-dependent skip-space or visual policy.
+    pub fn MoveWordBoundaries(revision:int64,delta:int64,extend:bool)->bool{
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
+        if(caret<0||!WordIndexMatches(self.Words,self.Map)){return false;}if(delta==0){return true;}
+        const last=self.Words.Ordinals.Len()-1;const index=WordLowerBound(self.Words,caret);
+        if(index<0||index>last){return false;}var target=index;
+        if(self.Words.Ordinals.Get(index)==caret){target=ClampOrdinal(index,delta,last);}
+        else{if(delta>0){target=ClampOrdinal(index,delta-1,last);}else{if(index==0){return false;}target=ClampOrdinal(index-1,delta+1,last);}}
+        const ok=self.State.SetExactOrdinal(self.Map,revision,self.Words.Ordinals.Get(target),extend);
+        if(ok){self.PreferredColumn= -1;}return ok;
+    }
+    // Exact EGC hit offset, and deterministic affinity at shared boundaries.
+    // No snapping forged interior byte offsets into a grapheme.
+    pub fn SelectWordSegment(revision:int64,offset:int32,preferPrevious:bool)->bool{
+        if(!self.State.Available(self.Map,revision)||!WordIndexMatches(self.Words,self.Map)){return false;}
+        const at=ResolveExact(self.Map,offset);if(at<0){return false;}
+        const count=self.Words.Ordinals.Len()-1;var a:int32=0;var b:int32=0;
+        if(count>0){const row=WordSegmentAt(self.Words,at,preferPrevious);if(row<0){return false;}a=self.Words.Ordinals.Get(row);b=self.Words.Ordinals.Get(row+1);}
+        const ok=self.State.SetExactRange(self.Map,revision,a,b);if(ok){self.PreferredColumn= -1;}return ok;
+    }
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
@@ -357,13 +448,13 @@ pub class TextDocument {
         if(!self.State.CanBind(revision,segmentationRevision)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.BindDocument(self.Map,next,caretByte)){return false;}
-        self.Map=next;self.HardLines=EmptyHardLines();self.PreferredColumn= -1;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
     }
     pub fn CompleteEdit(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,serial:int64)->bool{
         if(!self.State.CanComplete(revision,segmentationRevision,serial)){return false;}
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
-        self.Map=next;self.HardLines=EmptyHardLines();self.PreferredColumn= -1;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
     }
     pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{const ok=self.State.BindInput(surface,targetRevision,drainedSequence);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{const ok=self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);if(ok){self.PreferredColumn= -1;}return ok;}
@@ -381,5 +472,5 @@ pub class TextDocument {
 pub fn CreateDocument(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32,caretByte:int32)->TextDocument{
     const map=CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
     const state=CreateSelection(map,caretByte);
-    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1};
+    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1,Words:EmptyWordIndex()};
 }

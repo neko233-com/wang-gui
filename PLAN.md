@@ -293,6 +293,12 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   oracle1944/1944. [Word API](input/UnicodeWord.md), [receipt](input/Official1011.md).
   TextDocument EGC-safe word editing integration separate; no dictionary/locale
   tailoring, visual movement or physical keyboard claim.
+- [x] EGC-aligned TextDocument logical word navigation/selection (exact raw
+  boundary intersection, explicit segment affinity, bounded revision cache).
+  Actual U+0600+Han raw boundary2 inside EGC removed; stale/preedit/pending
+  refusal and atomic range, desired hard-line column reset. Official1.0.11
+  strict0, new3 plus affected unchanged13=16/16 each Source/WBC/native.
+  [Word editing API](input/UnicodeWord.md); no dictionary or physical input claim.
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,
   actual resize160×96→176×100, nonkey/closed; present scheduled/completed

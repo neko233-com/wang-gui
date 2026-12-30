@@ -41,8 +41,9 @@ keyboard façade accepts this document directly. Advanced editors can use
 explicitly; they may provide externally certified editing boundaries.
 Stale revision/serial is refused before the document builds a new candidate.
 
-Selection remains a logical model, not native text input. Fractional visual layout, bidirectional text, word/line
-breaks, shaping, clipboard and OS input remain separate. External certified
+Selection remains a logical model, not native text input. Fractional visual layout, bidirectional text, visual wrapping, locale-tailored
+word segmentation, shaping, clipboard and OS input remain separate. Default
+EGC-aligned word editing is described in [UnicodeWord.md](UnicodeWord.md). External certified
 boundary maps are accepted only as caller-supplied cluster boundaries;
 scalar-boundary checks alone do not establish UAX #29 conformance. Map kinds
 cannot be silently substituted within an existing selection.
@@ -88,9 +89,9 @@ The owned TextDocument exposes these pure semantic operations:
   replacement, or input focus/composition transition resets desired column.
 - CRLF is one break; lone CR and LF also break. Empty and trailing lines
   are preserved. Other Unicode separators, visual wrapping, bidi visual
-  movement, glyph metrics, word segmentation and physical keyboard bindings
-  are separate. Stale revisions, preedit and pending edits fail before caret
-  mutation. Successful document replacement invalidates only the old index.
+  movement, glyph metrics and physical keyboard bindings are separate. This hard-line
+  index does not implement word segmentation; see [UnicodeWord.md](UnicodeWord.md). Stale revisions, preedit and pending edits fail before caret
+  mutation. Successful document replacement invalidates the old hard-line index.
 
 For example, on three hard lines with lengths 4/1/4, moving down from column 3
 lands at column 1 and then restores column 3; no provider key injection or
