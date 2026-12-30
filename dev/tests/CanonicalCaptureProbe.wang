@@ -1,0 +1,56 @@
+// Own synthetic no-window CPU framebuffer. No desktop, GPU, device, or user pixels.
+import GuiDev;
+import FileSystem;
+import OperatingSystem;
+fn Render(seed:int32)->bytes{
+    const pixels=Bytes.New(48);
+    for y in 0..3{for x in 0..4{
+        const i=(y*4+x)*4;
+        pixels[i]=(seed+x*13+y*17)%256;
+        pixels[i+1]=(seed*2+x*7+y*19)%256;
+        pixels[i+2]=(seed*3+x*11+y*23)%256;
+        pixels[i+3]=255;
+    }}return pixels;
+}
+fn Bitmap(pixels:bytes)->bytes{
+    AssertEq(pixels.Len(),48);
+    const out=Bytes.New(102);
+    out[0]=66;out[1]=77;out[2]=102;out[10]=54;out[14]=40;out[18]=4;out[22]=3;out[26]=1;out[28]=32;out[34]=48;
+    for y in 0..3{for x in 0..4{for c in 0..4{out[54+((2-y)*4+x)*4+c]=pixels[(y*4+x)*4+c];}}}
+    return out;
+}
+fn Publish(s:GuiDev.Session,seed:int32,mode:string)->bool{
+    const controls:List<GuiDev.Control> = List.New();
+    const names:List<string> = List.New();names.Push("change");names.Push("invalidate");names.Push("legacy");names.Push("unsafe");names.Push("reuse");names.Push("badfile");names.Push("badheader");
+    for i in 0..7{controls.Push(new GuiDev.Control{Id:names.Get(i),X:i%4,Y:i/4,Width:1,Height:1});}
+    return s.PublishStableContext(4,3,controls,"synthetic-cpu-frame:"+ToString(seed)+":"+mode);
+}
+fn main(){
+    const args=OperatingSystem.args();AssertEq(args.Len(),7);AssertEq(args.Get(0),"--session-root");AssertEq(args.Get(2),"--instance");AssertEq(args.Get(4),"--address");AssertEq(args.Get(6),"--offscreen");
+    const instance=args.Get(3);const session=GuiDev.Open(instance,FileSystem.read_text("token"),args.Get(5));Assert(session.IsOpen());Assert(session.EnableEventReceipts());
+    if(instance!="no-capture"){Assert(session.EnableVerifiedCapture());}
+    var seed:int32=11;if(instance=="B"){seed=53;}var mode="normal";var captures:int32=0;
+    var pixels=Render(seed);Assert(Publish(session,seed,mode));
+    const ready=Json.Object();ready.Put("schema",Json.FromString("canonical-cpu-capture-probe"));ready.Put("surface",Json.FromString("offscreen"));ready.Put("instance",Json.FromString(instance));ready.Put("address",Json.FromString(session.Address()));Assert(Json.AsBool(Json.Get(Sys.FsWriteTextNewAtomic("ready.json",Json.Stringify(ready)),"ok")));
+    const deadline=Time.NowUs()+120000000;
+    while(Time.NowUs()<deadline){const request=session.Poll();if(request.Ready){
+        if(request.Operation=="action"){
+            if(request.Id=="change"){seed=97;mode="normal";}else{mode=request.Id;}
+            pixels=Render(seed);Assert(Publish(session,seed,mode));Assert(session.Reply(true,"ok","updated"));
+        }else if(request.Operation=="capture"){
+            Assert(instance!="no-capture");Assert(session.CaptureCurrent());
+            if(mode=="invalidate"){
+                seed=71;mode="normal";pixels=Render(seed);Assert(Publish(session,seed,mode));Assert(!session.CaptureCurrent());Assert(session.ReplyCapture("Never.bmp",""));
+            }else if(mode=="legacy"){Assert(session.Reply(true,"captured",""));}
+            else if(mode=="unsafe"){Assert(!session.CaptureNameAvailable("NUL.bmp"));Assert(!session.CaptureNameAvailable("../escape.bmp"));Assert(session.ReplyCapture("../escape.bmp",""));}
+            else if(mode=="reuse"){Assert(!session.CaptureNameAvailable("capture1.bmp"));Assert(session.ReplyCapture("capture1.bmp",""));}
+            else if(mode=="badfile"){Assert(Json.AsBool(Json.Get(FileSystem.write_byte_buf_new_atomic_result("Bad.bmp",Bytes.New(5)),"ok")));Assert(session.ReplyCapture("Bad.bmp",""));}
+            else if(mode=="badheader"){Assert(Json.AsBool(Json.Get(FileSystem.write_byte_buf_new_atomic_result("BadHeader.bmp",Bytes.New(102)),"ok")));Assert(session.ReplyCapture("BadHeader.bmp",""));}
+            else{
+                Assert(Publish(session,seed,mode));Assert(session.CaptureCurrent());captures+=1;const name="Capture"+ToString(captures)+".bmp";
+                Assert(session.CaptureNameAvailable(name));const bmp=Bitmap(pixels);Assert(Json.AsBool(Json.Get(FileSystem.write_byte_buf_new_atomic_result(name,bmp),"ok")));Assert(!Json.AsBool(Json.Get(FileSystem.write_byte_buf_new_atomic_result(name,bmp),"ok")));
+                Assert(session.CaptureCurrent());Assert(session.ReplyCapture(name,""));
+            }
+        }else if(request.Operation=="close"){Assert(session.Reply(true,"ok","closed"));while(!session.Flush()){Time.SleepMs(1);}session.Close();return;}else{Assert(false);}
+    }Time.SleepMs(1);}session.Close();Assert(false);
+}
