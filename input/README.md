@@ -108,28 +108,31 @@ uses stock0 Wang CPU tiles and isolated AppKit/CoreGraphics exact own-view
 readback, no GPU API; Windows DIB/BitBlt explicit design and typed native
 provider still separate.
 
-## Keyboard and text composition (development source)
+## Keyboard and text composition
 
 `CreateKeyboard` and sequential keyboard reducer in this same WGIE/1 entry
 consume only admitted observations. See [KeyboardReducer.md](KeyboardReducer.md)
 for bounded held state, explicit target revisions, reset/focus/visibility,
-repeat clock policy and required native text retarget barrier. Pure source
-and five sequence test cases independently statically reviewed; actual latest
-Wang 1.0.11 and native provider input remain unqualified. The package declares
+repeat clock policy and required native text retarget barrier. Pure reducer and five sequence test cases passed actual official 1.0.11
+VM, WBC and native; physical provider input remains unqualified. The package declares
 exact `wang-toolchain.toml` for external release verification; do not use old
 compiler compatibility or treat metadata as native compiler enforcement.
 
-## Grapheme selection (development source)
+## Grapheme selection
 
 See [UnicodeSelection.md](UnicodeSelection.md) for the pinned Unicode 17
 segmenter, exact UTF-8/UTF-16 cluster offsets, revisioned selection and
-IME observation routing, plus 766 official conformance vectors. Static
-review only; latest Wang conformance and native provider acceptance pending.
+IME observation routing, plus 766 official conformance vectors. All 766 vectors passed actual official 1.0.11 VM, WBC and native; physical
+provider acceptance remains pending.
 
-## Scroll motion (development source)
+## Scroll motion
 
 See [ScrollMotion.md](ScrollMotion.md) for deterministic Q8 motion, exact
 nested residuals, explicitly captured drag and bounded constant-deceleration
 inertia. Routed WGIE observations use a lifetime surface binding and observed
-cancellation high-water; reduced motion is explicit. Static review only;
-latest Wang runtime and physical touch/capture acceptance remain pending.
+cancellation high-water; reduced motion is explicit. Actual official 1.0.11 VM, WBC and native pure tests pass; physical
+touch/capture acceptance remains pending.
+
+[Official Wang 1.0.11 input qualification](Official1011.md): exact Mac ARM64
+stock compiler, 61/61 each VM/WBC/native across eight files, including one
+ordered interaction fixture and all 766 Unicode vectors. No physical input.

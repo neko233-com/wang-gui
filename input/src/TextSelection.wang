@@ -2,14 +2,44 @@
 // The model validates byte offsets and UTF8, not UAX29 conformance of the
 // supplied segmentation. No OS input, clipboard, or text mutation authority.
 import Utf8;
+import Binary;
 import "Grapheme.wang" as Grapheme;
 
 pub class BoundaryMap {
-    private Valid:bool;private Error:string;private Kind:string;
+    private Valid:bool;private Error:string;private Kind:string;private Identity:string;
     private Owner:int64;private Revision:int64;private SegmentationRevision:int64;
     private Text:bytes;private Offsets:List<int32>;private Utf16Offsets:List<int32>;
 }
-fn BadMap(code:string)->BoundaryMap{return new BoundaryMap{Valid:false,Error:code,Kind:"",Owner:0,Revision:0,SegmentationRevision:0,Text:Bytes.New(0),Offsets:List.New(),Utf16Offsets:List.New()};}
+fn BadMap(code:string)->BoundaryMap{return new BoundaryMap{Valid:false,Error:code,Kind:"",Identity:"",Owner:0,Revision:0,SegmentationRevision:0,Text:Bytes.New(0),Offsets:List.New(),Utf16Offsets:List.New()};}
+// The exact map identity is computed once at construction, from a framed
+// byte stream and both boundary arrays. Only bounded chunks are allocated;
+// selection reads compare the resulting fixed-size identity, never rehash.
+fn MapDigest(raw:bytes,offsets:ReadOnlyList<int32>,utf16:ReadOnlyList<int32>)->string{
+    if(offsets.Len()!=utf16.Len()){return "";}
+    const total:int64=16+(raw.Len() as int64)+(offsets.Len() as int64)*8;
+    const opened=Crypto.Sha256Begin(total);if(!Result.IsOk(opened)){return "";}
+    const handle=Result.UnwrapOr(opened,0 as int64);const header=Bytes.New(16);
+    Binary.write_le(header,0,8,raw.Len());Binary.write_le(header,8,8,offsets.Len());
+    const started=Crypto.Sha256Append(handle,0,header);if(!Result.IsOk(started)||Result.UnwrapOr(started,-1 as int64)!=16){Crypto.Sha256Abort(handle);return "";}
+    var cursor:int64=16;var at:int32=0;
+    while(at<raw.Len()){
+        var count=raw.Len()-at;if(count>1048576){count=1048576;}
+        const chunk=raw.Slice(at,at+count);const result=Crypto.Sha256Append(handle,cursor,chunk);
+        if(!Result.IsOk(result)||Result.UnwrapOr(result,-1 as int64)!=cursor+(count as int64)){Crypto.Sha256Abort(handle);return "";}
+        at+=count;cursor+=count as int64;
+    }
+    at=0;
+    while(at<offsets.Len()){
+        var count=offsets.Len()-at;if(count>8192){count=8192;}
+        const chunk=Bytes.New(count*8);
+        for j in 0..count{Binary.write_le(chunk,j*8,4,offsets[at+j]);Binary.write_le(chunk,j*8+4,4,utf16[at+j]);}
+        const result=Crypto.Sha256Append(handle,cursor,chunk);
+        if(!Result.IsOk(result)||Result.UnwrapOr(result,-1 as int64)!=cursor+(count as int64)*8){Crypto.Sha256Abort(handle);return "";}
+        at+=count;cursor+=(count as int64)*8;
+    }
+    if(cursor!=total){Crypto.Sha256Abort(handle);return "";}
+    const finished=Crypto.Sha256Finish(handle);return Result.UnwrapOr(finished,"");
+}
 fn ByteBoundary(raw:bytes,offset:int32)->bool{return offset>=0&&offset<=raw.Len()&&(offset==raw.Len()||raw[offset]<128||raw[offset]>=192);}
 // offsets must include0 and exact byte length, strictly increasing; empty
 // document has one offset0. Copy only the bounded input map once, no per-read
@@ -18,14 +48,15 @@ pub fn CreateBoundaryMap(owner:int64,revision:int64,segmentationRevision:int64,t
     if(owner<=0||revision<1||segmentationRevision<1||maxTextBytes<0||maxBoundaries<1||text.Len()>maxTextBytes||offsets.Len()<1||offsets.Len()>maxBoundaries){return BadMap("invalid_map_limit");}
     const raw=text.AsBytes();if(raw.Len()>maxTextBytes||Utf8.first_error(raw)>=0){return BadMap("invalid_utf8_or_limit");}
     if(offsets[0]!=0||offsets[offsets.Len()-1]!=raw.Len()||offsets.Len() as int64>(raw.Len() as int64)+1){return BadMap("invalid_endpoints");}
-    const owned:List<int32>=List.New();const utf16:List<int32>=List.New();var before:int32= -1;var units:int32=0;var cursor:int32=0;
+    const owned:List<int32> = List.New();const utf16:List<int32> = List.New();var before:int32= -1;var units:int32=0;var cursor:int32=0;
     for i in 0..offsets.Len(){
         const at=offsets[i];if(at<=before||!ByteBoundary(raw,at)){return BadMap("invalid_boundary");}
         while(cursor<at){const lead=raw[cursor];var size:int32=1;if(lead>=240){size=4;}else if(lead>=224){size=3;}else if(lead>=192){size=2;}
             cursor+=size;if(size==4){units+=2;}else{units+=1;}}
         owned.Push(at);utf16.Push(units);before=at;
     }
-    return new BoundaryMap{Valid:true,Error:"",Kind:"external-certified",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,Text:raw,Offsets:owned,Utf16Offsets:utf16};
+    const identity=MapDigest(raw,owned,utf16);if(identity.Len()!=64){return BadMap("map_identity_failed");}
+    return new BoundaryMap{Valid:true,Error:"",Kind:"external-certified",Identity:identity,Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,Text:raw,Offsets:owned,Utf16Offsets:utf16};
 }
 // Wang-owned Unicode17 default EGC map. Its actual conformance remains a
 // release gate; never mark arbitrary externally supplied offsets as this kind.
@@ -33,9 +64,10 @@ pub fn CreateGraphemeMap(segmenter:Grapheme.Segmenter,owner:int64,revision:int64
     if(owner<=0||revision<1||segmentationRevision<1||maxTextBytes<0||maxBoundaries<1||text.Len()>maxTextBytes){return BadMap("invalid_map_limit");}
     const raw=text.AsBytes();const segmented=segmenter.SegmentBytes(raw,maxTextBytes,maxBoundaries);
     if(!segmented.IsValid()){return BadMap(segmented.Code());}
-    const offsets:List<int32>=List.New();const utf16:List<int32>=List.New();
+    const offsets:List<int32> = List.New();const utf16:List<int32> = List.New();
     for i in 0..segmented.BoundaryCount(){offsets.Push(segmented.ByteAt(i));utf16.Push(segmented.Utf16At(i));}
-    return new BoundaryMap{Valid:true,Error:"",Kind:"unicode17-default-egc",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,Text:raw,Offsets:offsets,Utf16Offsets:utf16};
+    const identity=MapDigest(raw,offsets,utf16);if(identity.Len()!=64){return BadMap("map_identity_failed");}
+    return new BoundaryMap{Valid:true,Error:"",Kind:"unicode17-default-egc",Identity:identity,Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,Text:raw,Offsets:offsets,Utf16Offsets:utf16};
 }
 pub fn MapKind(map:BoundaryMap)->string{return map.Kind;}
 pub fn MapUtf16At(map:BoundaryMap,index:int32)->int32{if(!map.Valid||index<0||index>=map.Utf16Offsets.Len()){return -1;}return map.Utf16Offsets.Get(index);}
@@ -69,73 +101,78 @@ pub class PreeditView {
     ReplaceStartByte:int32;ReplaceEndByte:int32;
 }
 pub class Selection {
-    private Valid:bool;private Map:BoundaryMap;private Anchor:int32;private Caret:int32;
+    private Valid:bool;private Owner:int64;private Revision:int64;private SegmentationRevision:int64;private MapKind:string;private MapIdentity:string;private Anchor:int32;private Caret:int32;
     private PreeditActive:bool;private PreeditText:string;private PreeditStart:int32;private PreeditLength:int32;
     private LastSerial:int64;private Pending:bool;private PlanSerial:int64;
     private InputSurface:int64;private InputTargetRevision:int64;private InputLastSequence:int64;private InputArmed:bool;
     private PlanStart:int32;private PlanEnd:int32;private PlanReplacement:bytes;private ExpectedBytes:int32;
 
-    fn Available(revision:int64)->bool{return self.Valid&&!self.Pending&&!self.PreeditActive&&self.Map.Revision==revision;}
+    pub fn MatchesMap(map:BoundaryMap)->bool{return self.Valid&&map.Valid&&self.Owner==map.Owner&&self.Revision==map.Revision&&self.SegmentationRevision==map.SegmentationRevision&&self.MapKind==map.Kind&&self.MapIdentity==map.Identity;}
+    fn Available(map:BoundaryMap,revision:int64)->bool{return self.MatchesMap(map)&&!self.Pending&&!self.PreeditActive&&self.Revision==revision;}
+    fn Adopt(map:BoundaryMap){self.Owner=map.Owner;self.Revision=map.Revision;self.SegmentationRevision=map.SegmentationRevision;self.MapKind=map.Kind;self.MapIdentity=map.Identity;}
     fn ClearPreedit(){self.PreeditActive=false;self.PreeditText="";self.PreeditStart=0;self.PreeditLength=0;}
     fn ClearPlan(){self.Pending=false;self.PlanSerial=0;self.PlanStart=0;self.PlanEnd=0;self.PlanReplacement=Bytes.New(0);self.ExpectedBytes=0;}
     fn Minimum()->int32{if(self.Anchor<self.Caret){return self.Anchor;}return self.Caret;}
     fn Maximum()->int32{if(self.Anchor>self.Caret){return self.Anchor;}return self.Caret;}
-    pub fn Span()->SelectionSpan{
-        if(!self.Valid){return new SelectionSpan{Ok:false,Owner:0,Revision:0,SegmentationRevision:0,Anchor:0,Caret:0,StartByte:0,EndByte:0,AnchorByte:0,CaretByte:0,StartUtf16:0,EndUtf16:0,AnchorUtf16:0,CaretUtf16:0,PreeditActive:false,PendingEdit:false};}
-        return new SelectionSpan{Ok:true,Owner:self.Map.Owner,Revision:self.Map.Revision,SegmentationRevision:self.Map.SegmentationRevision,
-            Anchor:self.Anchor,Caret:self.Caret,StartByte:self.Map.Offsets.Get(self.Minimum()),EndByte:self.Map.Offsets.Get(self.Maximum()),
-            AnchorByte:self.Map.Offsets.Get(self.Anchor),CaretByte:self.Map.Offsets.Get(self.Caret),StartUtf16:self.Map.Utf16Offsets.Get(self.Minimum()),EndUtf16:self.Map.Utf16Offsets.Get(self.Maximum()),AnchorUtf16:self.Map.Utf16Offsets.Get(self.Anchor),CaretUtf16:self.Map.Utf16Offsets.Get(self.Caret),PreeditActive:self.PreeditActive,PendingEdit:self.Pending};
+    pub fn Span(map:BoundaryMap)->SelectionSpan{
+        if(!self.MatchesMap(map)){return new SelectionSpan{Ok:false,Owner:0,Revision:0,SegmentationRevision:0,Anchor:0,Caret:0,StartByte:0,EndByte:0,AnchorByte:0,CaretByte:0,StartUtf16:0,EndUtf16:0,AnchorUtf16:0,CaretUtf16:0,PreeditActive:false,PendingEdit:false};}
+        return new SelectionSpan{Ok:true,Owner:self.Owner,Revision:self.Revision,SegmentationRevision:self.SegmentationRevision,
+            Anchor:self.Anchor,Caret:self.Caret,StartByte:map.Offsets.Get(self.Minimum()),EndByte:map.Offsets.Get(self.Maximum()),
+            AnchorByte:map.Offsets.Get(self.Anchor),CaretByte:map.Offsets.Get(self.Caret),StartUtf16:map.Utf16Offsets.Get(self.Minimum()),EndUtf16:map.Utf16Offsets.Get(self.Maximum()),AnchorUtf16:map.Utf16Offsets.Get(self.Anchor),CaretUtf16:map.Utf16Offsets.Get(self.Caret),PreeditActive:self.PreeditActive,PendingEdit:self.Pending};
     }
     // Hit-testing/layout may supply an exact logical editing boundary. Never
     // silently snap an untrusted offset inside a certified cluster.
-    pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{
-        if(!self.Available(revision)){return false;}
-        const at=ResolveExact(self.Map,offset);if(at<0){return false;}
+    pub fn SetCaretByte(map:BoundaryMap,revision:int64,offset:int32,extend:bool)->bool{
+        if(!self.Available(map,revision)){return false;}
+        const at=ResolveExact(map,offset);if(at<0){return false;}
         self.Caret=at;if(!extend){self.Anchor=at;}return true;
     }
     // Logical movement only; bidi visual left/right must be resolved by
     // the layout engine, not incorrectly treated as document ordering.
     // Without extend, a noncollapsed selection first collapses to direction.
-    pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{
-        if(!self.Available(revision)){return false;}if(delta==0){return true;}
+    pub fn MoveLogical(map:BoundaryMap,revision:int64,delta:int64,extend:bool)->bool{
+        if(!self.Available(map,revision)){return false;}if(delta==0){return true;}
         var next=self.Caret;
         if(!extend&&self.Anchor!=self.Caret){if(delta<0){next=self.Minimum();}else{next=self.Maximum();}}
         else{
-            const max=self.Map.Offsets.Len()-1;
+            const max=map.Offsets.Len()-1;
             if(delta>0){const remain=(max-next) as int64;if(delta>=remain){next=max;}else{next+=delta as int32;}}
             else{if(delta<= -(next as int64)){next=0;}else{next+=delta as int32;}}
         }
         self.Caret=next;if(!extend){self.Anchor=next;}return true;
     }
-    pub fn SelectAll(revision:int64)->bool{
-        if(!self.Available(revision)){return false;}self.Anchor=0;self.Caret=self.Map.Offsets.Len()-1;return true;
+    pub fn SelectAll(map:BoundaryMap,revision:int64)->bool{
+        if(!self.Available(map,revision)){return false;}self.Anchor=0;self.Caret=map.Offsets.Len()-1;return true;
     }
-    pub fn MoveDocumentEdge(revision:int64,end:bool,extend:bool)->bool{
-        if(!self.Available(revision)){return false;}var at:int32=0;if(end){at=self.Map.Offsets.Len()-1;}
+    pub fn MoveDocumentEdge(map:BoundaryMap,revision:int64,end:bool,extend:bool)->bool{
+        if(!self.Available(map,revision)){return false;}var at:int32=0;if(end){at=map.Offsets.Len()-1;}
         self.Caret=at;if(!extend){self.Anchor=at;}return true;
     }
     // Stable document replacement by owner, explicit caret and strictly
     // newer text revision and segmentation revision. No pending old effect.
-    pub fn BindDocument(next:BoundaryMap,caretByte:int32)->bool{
-        if(!self.Valid||self.Pending||self.PreeditActive||!next.Valid||next.Owner!=self.Map.Owner||next.Kind!=self.Map.Kind||next.Revision<=self.Map.Revision||next.SegmentationRevision<=self.Map.SegmentationRevision){return false;}
+    // Caller owns both exact immutable snapshots; rejection preserves both
+    // the caller-owned candidate and current selection state.
+    fn CanBind(revision:int64,segmentationRevision:int64)->bool{return self.Valid&&!self.Pending&&!self.PreeditActive&&revision>self.Revision&&segmentationRevision>self.SegmentationRevision;}
+    pub fn BindDocument(map:BoundaryMap,next:BoundaryMap,caretByte:int32)->bool{
+        if(!self.MatchesMap(map)||self.Pending||self.PreeditActive||!next.Valid||next.Owner!=self.Owner||next.Kind!=self.MapKind||next.Revision<=self.Revision||next.SegmentationRevision<=self.SegmentationRevision){return false;}
         const at=ResolveExact(next,caretByte);if(at<0){return false;}
-        self.Map=next;self.Anchor=at;self.Caret=at;return true;
+        self.Adopt(next);self.Anchor=at;self.Caret=at;return true;
     }
     // Composition preview never changes committed content or selection.
     // The provider's observed preedit selection is scalar byte boundaries,
     // not an invented grapheme range. Cancel discards preview only.
     pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxPreeditBytes:int32)->bool{
-        if(!self.Valid||self.Map.Revision!=revision||self.Pending||serial<=self.LastSerial||maxPreeditBytes<0||text.Len()>maxPreeditBytes){return false;}
+        if(!self.Valid||self.Revision!=revision||self.Pending||serial<=self.LastSerial||maxPreeditBytes<0||text.Len()>maxPreeditBytes){return false;}
         const raw=text.AsBytes();if(raw.Len()>maxPreeditBytes||Utf8.first_error(raw)>=0||start<0||length<0||start>raw.Len()||length>raw.Len()-start||!ByteBoundary(raw,start)||!ByteBoundary(raw,start+length)){return false;}
         self.PreeditActive=true;self.PreeditText=text;self.PreeditStart=start;self.PreeditLength=length;self.LastSerial=serial;return true;
     }
-    pub fn Preedit()->PreeditView{
-        if(!self.Valid){return new PreeditView{Ok:false,Active:false,Text:"",SelectionStartByte:0,SelectionLengthBytes:0,ReplaceStartByte:0,ReplaceEndByte:0};}
+    pub fn Preedit(map:BoundaryMap)->PreeditView{
+        if(!self.MatchesMap(map)){return new PreeditView{Ok:false,Active:false,Text:"",SelectionStartByte:0,SelectionLengthBytes:0,ReplaceStartByte:0,ReplaceEndByte:0};}
         return new PreeditView{Ok:true,Active:self.PreeditActive,Text:self.PreeditText,SelectionStartByte:self.PreeditStart,SelectionLengthBytes:self.PreeditLength,
-            ReplaceStartByte:self.Map.Offsets.Get(self.Minimum()),ReplaceEndByte:self.Map.Offsets.Get(self.Maximum())};
+            ReplaceStartByte:map.Offsets.Get(self.Minimum()),ReplaceEndByte:map.Offsets.Get(self.Maximum())};
     }
     pub fn CancelPreedit(revision:int64,serial:int64)->bool{
-        if(!self.Valid||self.Map.Revision!=revision||self.Pending||serial<=self.LastSerial||!self.PreeditActive){return false;}
+        if(!self.Valid||self.Revision!=revision||self.Pending||serial<=self.LastSerial||!self.PreeditActive){return false;}
         self.ClearPreedit();self.LastSerial=serial;return true;
     }
     // One surface-generation identity per selection lifetime. A new native
@@ -163,16 +200,16 @@ pub class Selection {
         if(!self.InputMatches(surface,targetRevision,sequence)||!self.CancelPreedit(revision,serial)){return false;}
         self.InputLastSequence=sequence;return true;
     }
-    pub fn RoutedCommit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,maxBytes:int32)->EditPlan{
+    pub fn RoutedCommit(map:BoundaryMap,surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,maxBytes:int32)->EditPlan{
         if(!self.InputMatches(surface,targetRevision,sequence)){return BadPlan("stale_commit_sequence");}
         var kind="Replace";if(self.PreeditActive){kind="CommitPreedit";}
-        const plan=self.PlanEdit(revision,serial,kind,text,maxBytes);if(plan.Ok){self.InputLastSequence=sequence;}return plan;
+        const plan=self.PlanEdit(map,revision,serial,kind,text,maxBytes);if(plan.Ok){self.InputLastSequence=sequence;}return plan;
     }
     // One caller-assigned monotonic action serial per consumed semantic
     // edit, not a forged wire receipt. Only actual app-routed commit or
     // explicit delete/replace command can request this pure plan.
-    pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
-        if(!self.Valid||self.Pending||self.Map.Revision!=revision||serial<=self.LastSerial||maxResultBytes<0||revision==9223372036854775807||self.Map.SegmentationRevision==9223372036854775807){return BadPlan("stale_or_pending");}
+    pub fn PlanEdit(map:BoundaryMap,revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
+        if(!self.MatchesMap(map)||self.Pending||self.Revision!=revision||serial<=self.LastSerial||maxResultBytes<0||revision==9223372036854775807||self.SegmentationRevision==9223372036854775807){return BadPlan("stale_or_pending");}
         if(action!="Replace"&&action!="Backspace"&&action!="Delete"&&action!="CommitPreedit"){return BadPlan("invalid_action");}
         if(self.PreeditActive!=(action=="CommitPreedit")){return BadPlan("composition_state");}
         if((action=="Backspace"||action=="Delete")&&replacement!=""){return BadPlan("invalid_delete_text");}
@@ -181,15 +218,15 @@ pub class Selection {
         var first=self.Minimum();var last=self.Maximum();
         if(first==last){
             if(action=="Backspace"&&first>0){first-=1;}
-            if(action=="Delete"&&last<self.Map.Offsets.Len()-1){last+=1;}
+            if(action=="Delete"&&last<map.Offsets.Len()-1){last+=1;}
         }
-        const start=self.Map.Offsets.Get(first);const end=self.Map.Offsets.Get(last);
+        const start=map.Offsets.Get(first);const end=map.Offsets.Get(last);
         if(start==end&&raw.Len()==0){return BadPlan("no_change");}
-        const bytes:int64=(self.Map.Text.Len() as int64)-((end as int64)-(start as int64))+(raw.Len() as int64);
+        const bytes:int64=(map.Text.Len() as int64)-((end as int64)-(start as int64))+(raw.Len() as int64);
         if(bytes>maxResultBytes as int64||bytes>2147483647){return BadPlan("output_limit");}
         self.Pending=true;self.PlanSerial=serial;self.PlanStart=start;self.PlanEnd=end;self.PlanReplacement=raw;self.ExpectedBytes=bytes as int32;
         self.LastSerial=serial;self.ClearPreedit();
-        return new EditPlan{Ok:true,Code:"",Owner:self.Map.Owner,Revision:revision,Serial:serial,StartByte:start,EndByte:end,Replacement:replacement,ExpectedBytes:self.ExpectedBytes};
+        return new EditPlan{Ok:true,Code:"",Owner:self.Owner,Revision:revision,Serial:serial,StartByte:start,EndByte:end,Replacement:replacement,ExpectedBytes:self.ExpectedBytes};
     }
     // Before the app writes actual text. If effect already happened, use
     // CompleteEdit or explicit newer BindDocument recovery after reconcile.
@@ -198,22 +235,73 @@ pub class Selection {
     }
     // The owner supplies an actual newly segmented committed document.
     // Verify byte-for-byte exact prefix/replacement/suffix without building
-    // another full candidate string. Rejection preserves current snapshot.
-    pub fn CompleteEdit(next:BoundaryMap,serial:int64)->bool{
-        if(!self.Valid||!self.Pending||serial!=self.PlanSerial||!next.Valid||next.Owner!=self.Map.Owner||next.Kind!=self.Map.Kind||
-            next.Revision<=self.Map.Revision||next.SegmentationRevision<=self.Map.SegmentationRevision||next.Text.Len()!=self.ExpectedBytes){return false;}
-        for i in 0..self.PlanStart{if(next.Text[i]!=self.Map.Text[i]){return false;}}
+    // another full candidate string. Rejection preserves both caller-owned
+    // snapshots and current selection state; no reference is retained.
+    fn CanComplete(revision:int64,segmentationRevision:int64,serial:int64)->bool{return self.Valid&&self.Pending&&serial==self.PlanSerial&&revision>self.Revision&&segmentationRevision>self.SegmentationRevision;}
+    pub fn CompleteEdit(map:BoundaryMap,next:BoundaryMap,serial:int64)->bool{
+        if(!self.MatchesMap(map)||!self.Pending||serial!=self.PlanSerial||!next.Valid||next.Owner!=self.Owner||next.Kind!=self.MapKind||
+            next.Revision<=self.Revision||next.SegmentationRevision<=self.SegmentationRevision||next.Text.Len()!=self.ExpectedBytes){return false;}
+        for i in 0..self.PlanStart{if(next.Text[i]!=map.Text[i]){return false;}}
         for i in 0..self.PlanReplacement.Len(){if(next.Text[self.PlanStart+i]!=self.PlanReplacement[i]){return false;}}
-        const after=self.PlanStart+self.PlanReplacement.Len();const oldRemain=self.Map.Text.Len()-self.PlanEnd;
-        for i in 0..oldRemain{if(next.Text[after+i]!=self.Map.Text[self.PlanEnd+i]){return false;}}
+        const after=self.PlanStart+self.PlanReplacement.Len();const oldRemain=map.Text.Len()-self.PlanEnd;
+        for i in 0..oldRemain{if(next.Text[after+i]!=map.Text[self.PlanEnd+i]){return false;}}
         // Inserting a combining sequence can merge clusters across a splice.
         // Use first actual certified editing boundary at/after insertion end.
         const caret=LowerBound(next,after);if(caret>=next.Offsets.Len()){return false;}
-        self.Map=next;self.Anchor=caret;self.Caret=caret;self.ClearPlan();return true;
+        self.Adopt(next);self.Anchor=caret;self.Caret=caret;self.ClearPlan();return true;
     }
 }
 pub fn CreateSelection(map:BoundaryMap,caretByte:int32)->Selection{
     const at=ResolveExact(map,caretByte);var index:int32=0;if(at>=0){index=at;}
-    return new Selection{Valid:map.Valid&&at>=0,Map:map,Anchor:index,Caret:index,PreeditActive:false,PreeditText:"",PreeditStart:0,PreeditLength:0,
+    return new Selection{Valid:map.Valid&&at>=0,Owner:map.Owner,Revision:map.Revision,SegmentationRevision:map.SegmentationRevision,MapKind:map.Kind,MapIdentity:map.Identity,Anchor:index,Caret:index,PreeditActive:false,PreeditText:"",PreeditStart:0,PreeditLength:0,
         LastSerial:0,Pending:false,PlanSerial:0,InputSurface:0,InputTargetRevision:0,InputLastSequence:0,InputArmed:false,PlanStart:0,PlanEnd:0,PlanReplacement:Bytes.New(0),ExpectedBytes:0};
+}
+
+// Convenient editor document owner. Only locally constructed maps are stored;
+// Selection itself never retains one. A new candidate is built once, proved
+// against the old owned map, then swapped on success.
+pub class TextDocument {
+    private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
+    pub fn Span()->SelectionSpan{return self.State.Span(self.Map);}
+    pub fn Preedit()->PreeditView{return self.State.Preedit(self.Map);}
+    pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{return self.State.SetCaretByte(self.Map,revision,offset,extend);}
+    pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{return self.State.MoveLogical(self.Map,revision,delta,extend);}
+    pub fn SelectAll(revision:int64)->bool{return self.State.SelectAll(self.Map,revision);}
+    pub fn MoveDocumentEdge(revision:int64,end:bool,extend:bool)->bool{return self.State.MoveDocumentEdge(self.Map,revision,end,extend);}
+    pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
+        var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
+    }
+    pub fn AbortPlan(serial:int64)->bool{return self.State.AbortPlan(serial);}
+    pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{return self.State.UpdatePreedit(revision,serial,text,start,length,maxBytes);}
+    pub fn CancelPreedit(revision:int64,serial:int64)->bool{return self.State.CancelPreedit(revision,serial);}
+    pub fn BindDocument(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,caretByte:int32)->bool{
+        if(!self.State.CanBind(revision,segmentationRevision)){return false;}
+        const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
+        if(!self.State.BindDocument(self.Map,next,caretByte)){return false;}
+        self.Map=next;return true;
+    }
+    pub fn CompleteEdit(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,serial:int64)->bool{
+        if(!self.State.CanComplete(revision,segmentationRevision,serial)){return false;}
+        const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
+        if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
+        self.Map=next;return true;
+    }
+    pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{return self.State.BindInput(surface,targetRevision,drainedSequence);}
+    pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{return self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);}
+    pub fn RoutedPreedit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{
+        return self.State.RoutedPreedit(surface,targetRevision,sequence,revision,serial,text,start,length,maxBytes);
+    }
+    pub fn RoutedCancel(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64)->bool{
+        return self.State.RoutedCancel(surface,targetRevision,sequence,revision,serial);
+    }
+    pub fn RoutedCommit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,maxBytes:int32)->EditPlan{
+        var limit=maxBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        return self.State.RoutedCommit(self.Map,surface,targetRevision,sequence,revision,serial,text,limit);
+    }
+}
+pub fn CreateDocument(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32,caretByte:int32)->TextDocument{
+    const map=CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
+    const state=CreateSelection(map,caretByte);
+    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries};
 }

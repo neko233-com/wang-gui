@@ -6,6 +6,8 @@
 
 PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全局安装的最新 Wang，显式 `-WangExe` 优先于 `WANG_EXE`，指定无效时终止。使用 `const` / `var` 和 PascalCase 注解（如 `@Version`、`@Test`）。 新增代码可见模块和导入别名必须使用 PascalCase（如 `OperatingSystem`、`Drawing`）；Git 分发 ID 和既有锁定来源不是代码别名，不能大小写折叠或隐式重写。执行 README 的解释器和 --native 检查。渲染改动必须通过独立窗口验证真实 GPU 回读。按授权直接在 main 开发和提交，不新建 worktree 或开发分支，不推送生成目录和用户数据。
 
+- 泛型闭合符与赋值必须留空格，例如 `const rows:List<int32> = List.New();`；不要写成 `List<int32>=...`（当前正式 Wang 1.0.11 会解析为 `>=`）。这是正式版本的规范写法，不是旧版兼容回退。
+
 - tests/Source.test.wang 是纯 Wang 源码边界的回归检查，须在库根目录用解释器及 --native 运行。新增平台只接受 Wang 编写的宿主，先评审绑定清单和硬件证据；不得将辅助语言代码移到构建阶段规避检查。
 
 ## Agent 协作与交付

@@ -39,5 +39,6 @@ The reducer stores a fixed amount of per-owner state, with detached result
 and status objects; frame allocation/performance has not been measured.
 Tests cover extreme virtual coordinates without large memory, stale events and
 sessions, residual, captured drag, frame partition, edges, reduced motion and
-near-maximum clock. Independent static review precedes latest official
-CWANG=0 runtime validation. No older compiler fallback.
+near-maximum clock. Independent static review and actual official Mac ARM64 Wang 1.0.11 CWANG=0
+VM/WBC/native passed; see [Official1011.md](Official1011.md). No older
+compiler fallback.

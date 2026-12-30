@@ -145,3 +145,18 @@ Stable publication validates complete input first, then compares the exact order
 - Shared native WGIE queue candidate canonical20,016B, ASan/UBSan and actual Mac owned CPU host lifecycle/pixels same, exact WGW1, no duplicate OS event wire policy. Isolated Windows C adapter reuses WGCP/tile/WGIE, thread DPI, bounded reusable top-down BGRA tile DIB/BitBlt1:1 + GdiFlush, no app GPU/StretchBlt; Win x64 test PE9b2fd8a7 cross-link only, no transfer/actual Windows execution or bundled Sys API. [Receipt](../../../input/WindowProvider.md#shared-portable-native-wgie-queue-and-windows-adapter-cross-link).
 
 - `input.PrepareTextInput`: explicit focused editable session + exact current resize epoch, fully contained physical Q8 caret, disabled all-zero rect, no native authority from pure app preflight. Native candidate requires actual own focus, preserves key edges, only routes text/preedit while enabled, resize/focus loss cancels; placement0 local only or1 own native geometry registered, not candidate visible. Actual Mac nonkey deny + direct synthetic physical caret/resize cancel, stock0 VM/native1/1; Win test cross-link only. No physical Pinyin or global IME setting. [Receipt](../../../input/WindowProvider.md#explicit-editable-focus-and-native-ime-caret-boundary).
+
+
+- Official Wang 1.0.11 input: [scoped receipt](../../../input/Official1011.md)
+  actual 61/61 each source VM, WBC and native CWANG=0 on Mac ARM64, strict
+  ownership zero, all 766 Unicode17 grapheme vectors. Use one
+  `CreateKeyboard` ordered cursor, explicit surface/target revisions and
+  verified provider retarget barrier. Route `CreateTextDocument` selection
+  with the document owner; low-level `CreateTextSelection` accepts the
+  exact immutable app-owned map at geometry/edit operations. Map identity
+  is precomputed once, not a per-read hash. Do not retain borrowed map
+  references, replace this with unsupported Rc collection ownership, or
+  infer native IME/capture/touch from synthetic WGIE. Scroll motion uses
+  `BindSurface`, exact observed cancellation and nested residual once,
+  no synthetic extra wheel momentum. For reproducibility use exact 1.0.11,
+  no fallback; write `List<T> = ...` (space separates generic close/assignment).

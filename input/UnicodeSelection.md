@@ -1,8 +1,8 @@
 # Unicode 17 grapheme and selection foundation
 
-Development source targeting Wang 1.0.11 only. Independent static review is
-complete; the actual current Wang compiler and full conformance execution have
-not yet qualified this stage. No native input/IME provider claim.
+Targets Wang 1.0.11 only. Independent static review and actual official Mac
+ARM64 VM/WBC/native input tests passed, including all 766 conformance vectors.
+See [Official1011.md](Official1011.md). No native input/IME provider claim.
 
 The pure Wang segmenter uses Unicode 17.0 extended grapheme clusters, UAX #29
 revision 47, GB3–GB13 and default break. It validates UTF-8 before scanning and
@@ -15,15 +15,40 @@ maintainer generator uses already acquired, exact pinned Unicode data;
 it is not a consumer build/runtime dependency. See
 [UAX #29](https://www.unicode.org/reports/tr29/tr29-47.html).
 
-Selection holds an explicit owner, document revision, segmentation revision,
-anchor and caret. Fractional visual layout, bidirectional text, word/line
+The application/document owns the authoritative immutable boundary map.
+Selection retains only owner, document/segmentation revisions, map kind,
+fixed identity, anchor/caret and bounded edit/composition state. Low-level
+operations that read geometry or complete an edit explicitly accept the
+old exact map; no borrowed map escapes or deep copy is made on selection
+movement. Same owner/revision with different text or boundaries is refused.
+
+A map computes its identity once from framed UTF-8 bytes and both boundary
+arrays, using bounded SHA-256 streaming (up to 1 MiB text chunks and 64 KiB
+offset chunks). The accepted next offset and final total are verified.
+Owner/revisions/kind are checked separately. The digest is content identity,
+not authentication of an arbitrary native provider. This costs O(text bytes
++ boundary count) at map creation, not on each selection read; exact offset
+lookup is binary search and movement uses existing indices. Full map
+resegmentation on document replacement is explicit, not an incremental
+editing performance claim.
+
+For ergonomic ordinary editors, `Input.CreateTextDocument(...)` owns the
+initial map and selection, exposes `Span`, `MoveLogical`, `PlanEdit`,
+`CompleteEdit` and other operations, and builds a new map once from the
+caller-supplied committed document before a validated swap. The ordered
+keyboard façade accepts this document directly. Advanced editors can use
+`CreateTextSelection(map, caret)` with their own retained map and pass it
+explicitly; they may provide externally certified editing boundaries.
+Stale revision/serial is refused before the document builds a new candidate.
+
+Selection remains a logical model, not native text input. Fractional visual layout, bidirectional text, word/line
 breaks, shaping, clipboard and OS input remain separate. External certified
 boundary maps are accepted only as caller-supplied cluster boundaries;
 scalar-boundary checks alone do not establish UAX #29 conformance. Map kinds
 cannot be silently substituted within an existing selection.
 
 The application plans one bounded edit, performs its own storage update,
-then completes with the exact resulting newer map. Wrong revision,
+then completes with the exact resulting newer map or committed document. Wrong revision,
 ambiguous/replayed or tampered edit completion cannot mutate selection.
 The resulting caret snaps to the next cluster boundary when new text joins
 a cluster. Composition preview is distinct from committing an edit.
@@ -39,6 +64,5 @@ Native provider cancellation/retarget barriers and authentic observation
 custody are still external. This model is not authentication of fabricated
 caller objects or authority to inject system input.
 
-Actual qualification: run the input package tests with the exact official
-1.0.11 and CWANG=0 on approved free runners; report compiler/runtime failures
-rather than using an older fallback.
+Reproduce qualification with exact official 1.0.11 and CWANG=0; report
+compiler/runtime failures rather than using an older fallback.

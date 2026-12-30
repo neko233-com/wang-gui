@@ -1,0 +1,50 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,seq:int64,time:int64,x:int32,y:int32,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:0,Modifiers:0,Sequence:seq,TimeMicros:time,XQ8:x,YQ8:y,A:a,B:b,C:0,D:0,Text:text};
+}
+@Test
+fn OneAdmittedStreamRoutesTextPointerAndResidualWithoutInventingInput(){
+    const k=Input.CreateKeyboard(17,0,0,0,0);const rows:List<Input.InputEvent> = List.New();
+    const child=Input.CreateScrollMotion(1,100,200,100000,100000,1000000,200000,false);
+    const parent=Input.CreateScrollMotion(1,1000,1000,100000,100000,1000000,200000,false);
+    Assert(child.BindSurface(17));Assert(parent.BindSurface(17));
+    rows.Push(Event(10,1,0,0,0,1,0,""));Assert(k.Begin(Input.Encode(17,0,0,rows).Data));AssertEq(k.Next().Action,"FocusGained");
+    Assert(k.SetTarget(42,0,1));Assert(k.ArmText(1,1));
+    const segmenter=Input.CreateGraphemeSegmenter();
+    const selection=Input.CreateTextDocument(segmenter,42,1,1,"A字",32,32,1);
+    Assert(Input.BindKeyboardSelection(selection,k));
+    rows.Clear();
+    rows.Push(Event(8,2,1,0,0,0,3,"拼音"));
+    rows.Push(Event(4,3,2,4,4,140,230,""));
+    rows.Push(Event(2,4,3,100,100,1,0,""));
+    rows.Push(Event(1,5,10003,50,60,0,0,""));
+    rows.Push(Event(14,6,10004,0,0,0,0,""));
+    rows.Push(Event(5,7,10005,0,0,40,13,""));
+    rows.Push(Event(10,8,10006,0,0,0,0,""));
+    rows.Push(Event(7,9,10007,0,0,0,0,"late"));
+    Assert(k.Begin(Input.Encode(17,1,0,rows).Data));
+    const pre=k.Next();Assert(Input.UpdateKeyboardPreedit(selection,pre,17,1,1,1,32));Assert(selection.Preedit().Active);
+    const wheel=k.Next();const partial=Input.RouteScrollObservation(child,wheel,17,1);Assert(partial.Ok);
+    AssertEq(partial.X,100);AssertEq(partial.Y,200);AssertEq(partial.ResidualX,40);AssertEq(partial.ResidualY,30);
+    const remainder=parent.Wheel(1,wheel.Observation.Sequence,wheel.Observation.TimeMicros,partial.ResidualX,partial.ResidualY);
+    Assert(remainder.Ok);AssertEq(remainder.X,40);AssertEq(remainder.Y,30);Assert(!parent.Wheel(1,3,2,40,30).Ok);
+    const down=k.Next();AssertEq(down.Observation.Kind,2);
+    // The fixture supplies an explicit app capture state, not an OS claim.
+    Assert(parent.BeginDrag(1,1,down.Observation.Sequence,down.TimeMicros,down.Observation.XQ8 as int64,down.Observation.YQ8 as int64,true));
+    const move=k.Next();AssertEq(move.Observation.Kind,1);
+    const moved=parent.MoveDrag(1,1,move.Observation.Sequence,move.TimeMicros,move.Observation.XQ8 as int64,move.Observation.YQ8 as int64,true);
+    Assert(moved.Ok);AssertEq(moved.X,90);AssertEq(moved.Y,70);
+    const cancel=k.Next();Assert(Input.CancelScrollObservation(parent,cancel,17,1));Assert(!parent.State().Dragging);Assert(!parent.State().Inertial);
+    const key=k.Next();AssertEq(key.Action,"KeyPress");Assert(!key.ShortcutEligible);
+    const lost=k.Next();AssertEq(lost.Action,"FocusLost");AssertEq(lost.CancelledKeys,1);Assert(lost.CancelledPreedit);
+    Assert(Input.CancelScrollObservation(child,lost,17,1));Assert(Input.CancelScrollObservation(parent,lost,17,1));
+    Assert(selection.ReleaseInput(17,1,lost.Observation.Sequence));Assert(!selection.Preedit().Active);
+    AssertEq(selection.Span().Revision,1);AssertEq(selection.Span().CaretByte,1);
+    const late=k.Next();AssertEq(late.Action,"IgnoredInactive");Assert(!Input.PlanKeyboardCommit(selection,late,17,1,1,2,32).Ok);
+    Assert(!Input.RouteScrollObservation(child,wheel,17,1).Ok);
+    AssertEq(parent.Tick(1,20000).X,90);AssertEq(parent.State().Y,70);
+    Assert(k.Begin(Input.EncodeReset(17,9,20).Data));Assert(k.Status().ResetPending);
+    // Reset header explicitly permits skipped sequence, preserving timestamp.
+    Assert(child.CancelObserved(1,20,10007));Assert(parent.CancelObserved(1,20,10007));
+    Assert(!parent.Wheel(1,19,10008,9,9).Ok);Assert(k.AcknowledgeReset(20));
+}

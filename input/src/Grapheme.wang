@@ -66,7 +66,7 @@ pub class Segmenter {
     pub fn SegmentBytes(raw:bytes,maxInputBytes:int32,maxBoundaries:int32)->Segmentation{
         if(!self.Valid||maxInputBytes<0||maxBoundaries<1||raw.Len()>maxInputBytes){return Failure("invalid_limits");}
         if(Utf8.first_error(raw)>=0){return Failure("invalid_utf8");}
-        const byteOffsets:List<int32>=List.New();const utf16Offsets:List<int32>=List.New();byteOffsets.Push(0);utf16Offsets.Push(0);
+        const byteOffsets:List<int32> = List.New();const utf16Offsets:List<int32> = List.New();byteOffsets.Push(0);utf16Offsets.Push(0);
         var pos:int32=0;var units:int32=0;var prev:int32=0;var incbTail:int32=0;var epTail:int32=0;var riOdd=false;
         while(pos<raw.Len()){
             const lead=raw[pos] as int32;var size:int32=1;var point=lead;
