@@ -1555,6 +1555,86 @@ def test_suite_report(value):
     return result
 
 
+
+MAX_SHARD_INPUT=2<<20
+MAX_SHARDS=32
+SUITE_SEQUENCE_UNCERTAIN=frozenset(("pre-unavailable","pre-state-refused","pre-stale-frame","deadline","dispatch-unknown","reply-invalid","post-unavailable","post-state-refused","post-stale-frame"))
+SUITE_SEQUENCE_FAILED=frozenset(("pre-state-mismatch","action-refused","post-state-mismatch"))
+SUITE_ASSERTION_FAILED=frozenset(("missing","role-mismatch","required-state-missing","forbidden-state-present","parent-mismatch","unexpected-presence","count-mismatch","order-mismatch","order-identity-missing"))
+
+
+def read_shard_input(stream):
+    return read_semantic_input(stream,MAX_SHARD_INPUT,"test shards",{"shards"},"test shards require shards")
+
+
+def suite_report_digest(report):
+    # Closed ASCII JSON shape, sorted keys, compact separators, no newline.
+    return digest(json.dumps(report,sort_keys=True,ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii"))
+
+
+def verify_compact_suite_report(expected,report):
+    keys={"ok","code","caseCount","passedCases","failedCases","indeterminateCases","cases","schema"}
+    if not isinstance(report,dict) or report.keys()!=keys or report["schema"]!=SCHEMA or type(report["ok"]) is not bool:
+        fail("invalid compact suite report shape")
+    count=expected["caseCount"];rows=report["cases"]
+    if not exact_integer(report["caseCount"],count,count) or not isinstance(rows,list) or len(rows)!=count:
+        fail("compact suite report case count mismatch")
+    rows_keys={"case","kind","status","reason","receiptBound","requestedCount","passedCount"}
+    counts={"passed":0,"failed":0,"indeterminate":0}
+    for name,row in zip(expected["cases"],rows):
+        if not isinstance(row,dict) or row.keys()!=rows_keys or row["case"]!=name or not isinstance(row["kind"],str) or row["kind"] not in ("sequence","assertion") or not isinstance(row["status"],str) or row["status"] not in counts or not isinstance(row["reason"],str) or type(row["receiptBound"]) is not bool:
+            fail("invalid compact suite row")
+        kind=row["kind"];status=row["status"];reason=row["reason"];bound=row["receiptBound"];n=row["requestedCount"];passed=row["passedCount"]
+        if not exact_integer(n,1,MAX_TEST_SEQUENCE_STEPS if kind=="sequence" else MAX_ASSERTIONS):
+            fail("invalid compact suite requested count")
+        if not bound:
+            if not (kind=="sequence" and status=="indeterminate" and reason=="transport-unknown-unbound" and passed is None):
+                fail("invalid unbound compact suite row")
+        elif status=="passed":
+            if reason!="passed" or not exact_integer(passed,n,n):
+                fail("invalid passed compact suite row")
+        else:
+            if not exact_integer(passed,0,n-1):
+                fail("invalid nonpassing compact suite count")
+            if kind=="assertion":
+                if status!="failed" or reason not in SUITE_ASSERTION_FAILED:
+                    fail("invalid assertion compact suite outcome")
+            elif (status=="failed" and reason not in SUITE_SEQUENCE_FAILED) or (status=="indeterminate" and reason not in SUITE_SEQUENCE_UNCERTAIN):
+                fail("invalid sequence compact suite outcome")
+        counts[status]+=1
+    ok=counts["passed"]==count
+    if report["ok"] is not ok or report["code"]!=("ok" if ok else "suite-not-passed") or any(not exact_integer(report[k],counts[v],counts[v]) for k,v in (("passedCases","passed"),("failedCases","failed"),("indeterminateCases","indeterminate"))):
+        fail("invalid compact suite report totals")
+    if diff_json_bytes(report)>MAX_DIFF_PAGE_BYTES or suite_report_digest(report)!=expected["sha256"]:
+        fail("compact suite report digest or size mismatch")
+    return counts
+
+
+def test_shard_report(value):
+    if not isinstance(value,dict) or value.keys()!={"shards"} or not isinstance(value["shards"],list) or not 1<=len(value["shards"])<=MAX_SHARDS:
+        fail("invalid test shard count")
+    shards=set();cases=set();results=[];totals={"passed":0,"failed":0,"indeterminate":0}
+    for entry in value["shards"]:
+        if not isinstance(entry,dict) or entry.keys()!={"shard","expected","report"} or not isinstance(entry["shard"],str) or not NAME.fullmatch(entry["shard"]) or entry["shard"] in shards:
+            fail("invalid or duplicate test shard")
+        expected=entry["expected"]
+        if not isinstance(expected,dict) or expected.keys()!={"sha256","caseCount","cases"} or not isinstance(expected["sha256"],str) or not SHA.fullmatch(expected["sha256"]) or not exact_integer(expected["caseCount"],1,MAX_SUITE_CASES) or not isinstance(expected["cases"],list) or len(expected["cases"])!=expected["caseCount"]:
+            fail("invalid expected shard authority")
+        for name in expected["cases"]:
+            if not isinstance(name,str) or not NAME.fullmatch(name) or name in cases:
+                fail("invalid or duplicate expected shard case")
+            cases.add(name)
+        counts=verify_compact_suite_report(expected,entry["report"])
+        shards.add(entry["shard"])
+        for status in totals:totals[status]+=counts[status]
+        status="passed" if counts["passed"]==expected["caseCount"] else "indeterminate" if counts["indeterminate"] else "failed"
+        results.append({"shard":entry["shard"],"status":status,"caseCount":expected["caseCount"],"passedCases":counts["passed"],"failedCases":counts["failed"],"indeterminateCases":counts["indeterminate"]})
+    ok=totals["passed"]==len(cases)
+    result={"ok":ok,"code":"ok" if ok else "shards-not-passed","shardCount":len(results),"caseCount":len(cases),"passedCases":totals["passed"],"failedCases":totals["failed"],"indeterminateCases":totals["indeterminate"],"shards":results}
+    if diff_json_bytes({**result,"schema":SCHEMA})>MAX_DIFF_PAGE_BYTES:fail("test shard report limit")
+    return result
+
+
 def verify_capture_response(active, request, result):
     if result.get("ok") is not True:
         return result
@@ -1978,6 +2058,7 @@ def main():
     build_options(commands.add_parser("build", help="build and publish one exact isolated profile"))
     commands.add_parser("semantic-assert",help="offline assert one complete compact snapshot against bounded declarative rules from stdin only")
     commands.add_parser("test-suite-report",help="offline aggregate bounded compact sequence and assertion receipts from stdin only")
+    commands.add_parser("test-shard-report",help="offline aggregate bounded compact suite reports from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -2033,6 +2114,8 @@ def main():
             result=semantic_assert(read_assert_input(sys.stdin.buffer))
         elif args.command=="test-suite-report":
             result=test_suite_report(read_suite_input(sys.stdin.buffer))
+        elif args.command=="test-shard-report":
+            result=test_shard_report(read_shard_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
