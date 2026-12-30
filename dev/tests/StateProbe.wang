@@ -1,0 +1,19 @@
+// Synthetic own Dev semantic states; no OS focus or real content.
+import "../src/Dev.wang" as Dev;
+import FileSystem;
+import OperatingSystem;
+fn main(){
+    const args=OperatingSystem.args();AssertEq(args.Len(),2);const token=FileSystem.read_text("token");const s=Dev.Open(args.Get(0),token,args.Get(1));Assert(s.IsOpen());
+    const controls:List<Dev.Control> = List.New();const meta:List<Dev.Semantic> = List.New();const links:List<Dev.SemanticLink> = List.New();controls.Push(new Dev.Control{Id:"root",X:0,Y:0,Width:1,Height:1});
+    for i in 0..70{
+        controls.Push(new Dev.Control{Id:"row",X:(i as int64)+1,Y:1,Width:1,Height:1});const states:List<string> = List.New();if(i==1){states.Push("disabled");}else{states.Push("enabled");}
+        if(i%2==0){states.Push("selected");}if(i==0||i==2){states.Push("focused");}if(i==3){states.Push("busy");}if(i==4){states.Push("sensitive");}
+        var role="treeitem";if(i%2==1){role="listitem";}
+        meta.Push(new Dev.Semantic{Id:"row",Ordinal:i,Role:role,Label:"synthetic-state-label-excluded",States:states,CanActivate:false});links.Push(new Dev.SemanticLink{ChildId:"row",ChildOrdinal:i,ParentId:"root",ParentOrdinal:0});
+    }
+    controls.Push(new Dev.Control{Id:"bump",X:79,Y:0,Width:1,Height:1});var count:int64=0;Assert(s.PublishTreeContext(80,3,controls,meta,links,"synthetic-state-context-excluded:0"));Io.Println("ready "+s.Address());const deadline=Time.NowUs()+30000000;
+    while(Time.NowUs()<deadline){const request=s.Poll();if(request.Ready){
+        if(request.Operation=="action"){AssertEq(request.Id,"bump");count+=1;Assert(s.PublishTreeContext(80,3,controls,meta,links,"synthetic-state-context-excluded:"+ToString(count)));Assert(s.Reply(true,"ok","changed"));}
+        else if(request.Operation=="close"){Assert(s.Reply(true,"ok","closed"));while(!s.Flush()){Time.SleepMs(1);}s.Close();return;}else{Assert(false);}
+    }Time.SleepMs(1);}s.Close();Assert(false);
+}

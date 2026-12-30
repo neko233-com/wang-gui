@@ -510,7 +510,7 @@ def app_request(active, operation, fields=None):
     payload = {"instance": active["instance"], "token": active["token"], "op": operation}
     if fields:
         payload.update(fields)
-    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors","hit") else 2_200_000)
+    result = rpc(active["address"], payload, 5, cap=65536 if operation in ("query-batch","ancestors","hit","query-state") else 2_200_000)
     return sanitized(result, active["token"])
 
 
@@ -557,6 +557,7 @@ def validate_query_fields(op, fields):
 
 
 BATCH_ROLES={"control","button","tab","treeitem","menuitem","slider","textfield","checkbox","link","canvas","splitter","listitem","label"}
+SEMANTIC_STATES={"enabled","disabled","readonly","selected","expanded","collapsed","checked","unchecked","focused","busy","sensitive"}
 
 
 def validate_ancestor_fields(fields):
@@ -583,7 +584,7 @@ def valid_ancestor_row(row):
         return False
     if not isinstance(row["role"],str) or row["role"] not in BATCH_ROLES:
         return False
-    valid_states={"enabled","disabled","readonly","selected","expanded","collapsed","checked","unchecked","focused","busy","sensitive"}
+    valid_states=SEMANTIC_STATES
     states=row["states"]
     if not isinstance(states,list) or len(states)>8 or not all(isinstance(x,str) and x in valid_states for x in states) or len(set(states))!=len(states):
         return False
@@ -688,6 +689,67 @@ def hit_request(active,fields):
         fail("stale generation")
     query={k:v for k,v in fields.items() if k!="generation"}
     answer=verify_hit_response(active,query,app_request(active,"hit",query))
+    return {**answer,"generation":active["receipt"]["generation"]}
+
+
+def validate_state_fields(fields):
+    required={"generation","frame","fingerprint","state"}
+    if not required<=fields.keys() or not fields.keys()<=required|{"id","ordinal","role","offset","limit"}:
+        fail("invalid state query fields")
+    validate_stamp(fields,required=True)
+    if not isinstance(fields["state"],str) or fields["state"] not in SEMANTIC_STATES:
+        fail("invalid semantic state")
+    if "id" in fields and not bounded_semantic_text(fields["id"],256):
+        fail("invalid semantic identity")
+    if "ordinal" in fields and ("id" not in fields or not exact_integer(fields["ordinal"],0,4095)):
+        fail("ordinal requires exact ID")
+    if "role" in fields and (not isinstance(fields["role"],str) or fields["role"] not in BATCH_ROLES):
+        fail("invalid semantic role")
+    if not exact_integer(fields.get("offset",0),0,4096) or not exact_integer(fields.get("limit",32),1,32):
+        fail("state offset/limit out of range")
+
+
+def verify_state_response(active,fields,result):
+    common={"ok","code","instance","frame","fingerprint"}
+    if not isinstance(result,dict):
+        fail("invalid state response")
+    if result.get("ok") is False and result.keys()=={"ok","code"} and result.get("code") in ("invalid-request","unauthorized"):
+        return result
+    if result.get("instance")!=active["instance"] or not exact_integer(result.get("frame"),0,9007199254740990) or not isinstance(result.get("fingerprint"),str) or (result["frame"]==0 and result["fingerprint"]!="") or (result["frame"]>0 and not SHA.fullmatch(result["fingerprint"])):
+        fail("invalid state response identity")
+    if result.get("ok") is False:
+        if result.keys()!=common or result.get("code") not in ("invalid-request","frame-unavailable","stale-frame","offset-out-of-range","state-response-limit"):
+            fail("invalid state refusal")
+        if result["code"] in ("offset-out-of-range","state-response-limit") and (result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"]):
+            fail("state refusal stamp mismatch")
+        return result
+    allowed=common|{"state","matches","total","offset","nextOffset","truncated","budgetLimited","rowLimit","byteLimit"}
+    if result.get("ok") is not True or result.keys()!=allowed or result.get("code")!="ok" or result["frame"]!=fields["frame"] or result["fingerprint"]!=fields["fingerprint"] or result.get("state")!=fields["state"] or not exact_integer(result.get("rowLimit"),32,32) or not exact_integer(result.get("byteLimit"),65536,65536):
+        fail("invalid state frame receipt")
+    rows=result["matches"];total=result["total"];offset=result["offset"];limit=fields.get("limit",32)
+    if not isinstance(rows,list) or not exact_integer(total,0,4096) or not exact_integer(offset,fields.get("offset",0),fields.get("offset",0)) or offset>total or len(rows)>min(limit,total-offset):
+        fail("invalid state page bounds")
+    identities=set()
+    for row in rows:
+        if not valid_ancestor_row(row) or fields["state"] not in row["states"] or ("id" in fields and row["id"]!=fields["id"]) or ("ordinal" in fields and row["ordinal"]!=fields["ordinal"]) or ("role" in fields and row["role"]!=fields["role"]) or row["parent"]==ancestor_identity(row):
+            fail("state row does not match selector")
+        identity=(row["id"],row["ordinal"])
+        if identity in identities:fail("duplicate state row")
+        identities.add(identity)
+    more=offset+len(rows)<total
+    if result.get("truncated") is not more or not exact_integer(result.get("nextOffset"),offset+len(rows) if more else -1,offset+len(rows) if more else -1) or type(result.get("budgetLimited")) is not bool or (result["budgetLimited"] and not more) or (more and not rows) or (len(rows)<min(limit,total-offset) and not result["budgetLimited"]):
+        fail("invalid state continuation")
+    if len((json.dumps(result,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8"))>65536:
+        fail("state response limit")
+    return result
+
+
+def state_request(active,fields):
+    validate_state_fields(fields)
+    if fields["generation"]!=active["receipt"]["generation"]:
+        fail("stale generation")
+    query={k:v for k,v in fields.items() if k!="generation"}
+    answer=verify_state_response(active,query,app_request(active,"query-state",query))
     return {**answer,"generation":active["receipt"]["generation"]}
 
 
@@ -1114,6 +1176,8 @@ def supervise(args):
                         result=ancestor_request(active,req)
                     elif op=="hit":
                         result=hit_request(active,req)
+                    elif op=="query-state":
+                        result=state_request(active,req)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -1205,6 +1269,9 @@ def command(args):
     if args.command=="hit":
         fields={key:getattr(args,key) for key in ("x","y","generation","frame","fingerprint")}
         validate_hit_fields(fields);payload.update(fields)
+    if args.command=="query-state":
+        fields={key:getattr(args,key) for key in ("state","id","ordinal","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
+        validate_state_fields(fields);payload.update(fields)
     if args.command in ("query","children"):
         fields={key:getattr(args,key) for key in ("id","role","offset","limit","generation","frame","fingerprint") if getattr(args,key) is not None}
         if args.command=="children" and args.ordinal is not None:
@@ -1224,7 +1291,7 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit") else 2_200_000),secret)
+    return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state") else 2_200_000),secret)
 
 
 def main():
@@ -1235,27 +1302,29 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","ancestors","hit","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","hit","query-state","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","ancestors","hit","query-batch"):
-            required=name in ("action","capture","ancestors","hit","query-batch")
+        if name in ("action","capture","query","children","ancestors","hit","query-state","query-batch"):
+            required=name in ("action","capture","ancestors","hit","query-state","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
         if name=="query-batch":
             control.add_argument("--selectors",required=True,help="bounded JSON array of exact read-only selectors")
-        if name in ("action","query","children","ancestors"):
+        if name in ("action","query","children","ancestors","query-state"):
             control.add_argument("--id",required=name in ("action","ancestors"))
-        if name in ("action","children","ancestors"):
+        if name in ("action","children","ancestors","query-state"):
             control.add_argument("--ordinal",type=int)
-        if name in ("query","children"):
+        if name in ("query","children","query-state"):
             control.add_argument("--role")
-        if name in ("query","children","ancestors"):
+        if name in ("query","children","ancestors","query-state"):
             control.add_argument("--offset",type=int,default=0)
             control.add_argument("--limit",type=int,default=32)
         if name=="capture":
             control.add_argument("--verified",action="store_true",help="require exact frame-bound BMP receipt and streamed SHA-256")
+        if name=="query-state":
+            control.add_argument("--state",required=True)
         if name=="hit":
             control.add_argument("--x",required=True,type=int)
             control.add_argument("--y",required=True,type=int)
