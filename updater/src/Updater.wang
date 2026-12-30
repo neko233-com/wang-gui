@@ -1,8 +1,8 @@
 // GUI-facing read-only update model over the installer manifest/plan.
 // No signature-verification boolean admission, downloading, staging, install,
 // filesystem mutation, loaded native patch, or actual restart.
-import installer;
-import trust;
+import Installer;
+import Trust;
 @Version("2")
 pub class Installed {
     readonly ProductId:string; readonly Version:string; readonly Target:string; readonly Scope:string; readonly Kind:string; readonly ManifestSha:string;
@@ -40,7 +40,7 @@ fn CheckMode(s:string)->bool{return s=="manual"||s=="on-launch"||s=="periodic";}
 fn EmptyInstalled()->Installed{return new Installed{ProductId:"",Version:"",Target:"",Scope:"",Kind:"",ManifestSha:"",AbiSha:"",SchemaSha:"",Revision:-1};}
 fn EmptyOffer()->Offer{return new Offer{Version:"",ManifestSha:"",Kind:"",AbiSha:"",SchemaSha:"",Size:0,VerificationStatus:"unverified",TranscriptSha:"",KeyId:"",VersionOrder:-2,PolicySha:"",PolicyRevision:0};}
 fn EmptyPlan()->PlanReview{return new PlanReview{Ok:false,Operation:"",PlanSha:"",ObservationSha:"",NextRevision:-1,Keep:0,WriteNew:0,ReplaceOwned:0,RemoveOwned:0,AlreadyAbsent:0,Conflicts:0,RollbackConditional:0,StopRequired:false,RestartRequired:false,WbcMetadataCompatible:false,RootPlanSha:"",GenerationId:"",NextReceiptSha:"",AnchorSha:"",ExecutionSupported:false,ProtectedCommitSupported:false,StageRequired:false,ActivationCasRequired:false,RetainPriorGeneration:false};}
-fn CopyInstalled(receipt:installer.InstalledReceipt)->Installed{
+fn CopyInstalled(receipt:Installer.InstalledReceipt)->Installed{
     const m=receipt.Package;return new Installed{ProductId:m.ProductId.AsBytes().AsString(),Version:m.Version.AsBytes().AsString(),Target:m.Target.AsBytes().AsString(),Scope:m.Scope.AsBytes().AsString(),Kind:m.ArtifactKind.AsBytes().AsString(),ManifestSha:m.Sha256.AsBytes().AsString(),AbiSha:m.RuntimeAbiSha256.AsBytes().AsString(),SchemaSha:m.SchemaSha256.AsBytes().AsString(),Revision:receipt.Revision};
 }
 fn RequestFor(m:Installed,channel:string,sequence:int64,ok:bool,code:string)->CheckRequest{
@@ -90,22 +90,22 @@ pub class Updater {
     // Verify actual pinned publisher authority and exact immutable generation
     // dry-run before publishing any available/current state. Observations are
     // concrete input, never a caller-provided trusted/verified plan.
-    pub fn ObserveOffer(sequence:int64,revision:int64,channel:string,manifest:installer.Manifest,claimedKeyId:string,signatureHex:string,operation:string,observations:List<installer.FileObservation>,currentAnchorSha256:string)->bool{
+    pub fn ObserveOffer(sequence:int64,revision:int64,channel:string,manifest:Installer.Manifest,claimedKeyId:string,signatureHex:string,operation:string,observations:List<Installer.FileObservation>,currentAnchorSha256:string)->bool{
         if(self.State!="Checking"||sequence!=self.Sequence||revision!=self.Installed.Revision){return false;}
         if(!self.CheckCurrentAnchor(currentAnchorSha256)){return false;}
-        if(channel!=self.Channel||!installer.IsManifestShape(manifest)||manifest.ProductId!=self.Installed.ProductId||manifest.Target!=self.Installed.Target||manifest.Scope!=self.Installed.Scope||manifest.ArtifactKind!=self.Installed.Kind){return self.RejectOffer("ReleaseIdentityMismatch");}
-        const candidate=installer.ParseCanonicalManifest(manifest.Canonical);if(!candidate.Ok||candidate.Sha256!=manifest.Sha256){return self.RejectOffer("ReleaseIdentityMismatch");}
-        const order=installer.CompareVersions(candidate.Version,self.Installed.Version);if(order<0){return self.RejectOffer("ReleaseNotNewer");}
+        if(channel!=self.Channel||!Installer.IsManifestShape(manifest)||manifest.ProductId!=self.Installed.ProductId||manifest.Target!=self.Installed.Target||manifest.Scope!=self.Installed.Scope||manifest.ArtifactKind!=self.Installed.Kind){return self.RejectOffer("ReleaseIdentityMismatch");}
+        const candidate=Installer.ParseCanonicalManifest(manifest.Canonical);if(!candidate.Ok||candidate.Sha256!=manifest.Sha256){return self.RejectOffer("ReleaseIdentityMismatch");}
+        const order=Installer.CompareVersions(candidate.Version,self.Installed.Version);if(order<0){return self.RejectOffer("ReleaseNotNewer");}
         if(order==0&&candidate.Sha256!=self.Installed.ManifestSha){return self.RejectOffer("SameVersionDifferentManifest");}
         if((order==1&&operation!="update")||(order==0&&operation!="repair"&&operation!="install"&&operation!="update")){return self.RejectOffer("OperationMismatch");}
-        const policy=trust.ParsePublisherTrustPolicy(self.PolicyCanonical);
-        const checked=trust.VerifyManifestSignature(candidate,policy,policy.Revision,claimedKeyId,signatureHex);
+        const policy=Trust.ParsePublisherTrustPolicy(self.PolicyCanonical);
+        const checked=Trust.VerifyManifestSignature(candidate,policy,policy.Revision,claimedKeyId,signatureHex);
         if(!checked.Verified||checked.ExecutionSupported||checked.Status!="verified"||checked.PolicyRevision!=policy.Revision||!Hex64(checked.TranscriptSha256)||checked.ManifestSha256!=candidate.Sha256||checked.PolicySha256!=policy.Sha256||checked.KeyId!=policy.KeyId){return self.RejectOffer("SignatureRejected:"+checked.Error);}
-        const generation=trust.PrepareGenerationPlan(operation,self.ReceiptCanonical,self.ReceiptSha,revision,self.AnchorCanonical,self.AnchorSha,candidate.Canonical,claimedKeyId,signatureHex,observations);
+        const generation=Trust.PrepareGenerationPlan(operation,self.ReceiptCanonical,self.ReceiptSha,revision,self.AnchorCanonical,self.AnchorSha,candidate.Canonical,claimedKeyId,signatureHex,observations);
         if(!generation.Ok){return self.RejectOffer("GenerationRejected:"+generation.Error);}
         if(!generation.DryRun||generation.ExecutionSupported||generation.ProtectedCommitSupported||generation.ExpectedRevision!=revision||generation.ExpectedReceiptSha256!=self.ReceiptSha||generation.AnchorSha256!=self.AnchorSha||generation.ManifestSha256!=candidate.Sha256||generation.VerificationTranscriptSha256!=checked.TranscriptSha256||!Hex64(generation.Sha256)){return self.RejectOffer("GenerationCustodyMismatch");}
-        const receipt=installer.ParseReceiptText(self.ReceiptCanonical);if(!receipt.Ok){return self.RejectOffer("GenerationCustodyMismatch");}
-        const plan=installer.PlanInstaller(operation,receipt.Receipt,candidate,revision,observations,false);
+        const receipt=Installer.ParseReceiptText(self.ReceiptCanonical);if(!receipt.Ok){return self.RejectOffer("GenerationCustodyMismatch");}
+        const plan=Installer.PlanInstaller(operation,receipt.Receipt,candidate,revision,observations,false);
         if(!plan.Ok||!plan.DryRun||plan.ExecutionSupported||plan.PlanSha256!=generation.RootPlanSha256||plan.NextRevision!=generation.NextRevision||plan.ReceiptRevision!=revision||plan.PriorManifestSha256!=self.Installed.ManifestSha||plan.CandidateManifestSha256!=candidate.Sha256||plan.Actions.Len()>1024){return self.RejectOffer("GenerationPlanMismatch");}
         var keep:int32=0;var write:int32=0;var replace:int32=0;var remove:int32=0;var absent:int32=0;var rollback:int32=0;
         for i in 0..plan.Actions.Len(){const a=plan.Actions.Get(i);if(a.Action=="Keep"){keep+=1;}else if(a.Action=="WriteNew"){write+=1;}else if(a.Action=="ReplaceOwned"){replace+=1;}else if(a.Action=="RemoveOwned"){remove+=1;}else if(a.Action=="AlreadyAbsent"){absent+=1;}else{return self.RejectOffer("GenerationPlanMismatch");}
@@ -180,13 +180,13 @@ pub class Updater {
 // the caller. Canonical snapshots are retained; no protected store or commit
 // authority is inferred from their self-consistency. Initial generation
 // planner supports only user-scope AOT; WBC/system explicitly unavailable.
-pub fn Create(receipt:installer.InstalledReceipt,expectedReceiptSha256:string,protectedAnchorCanonical:string,expectedAnchorSha256:string,channel:string)->Updater{
+pub fn Create(receipt:Installer.InstalledReceipt,expectedReceiptSha256:string,protectedAnchorCanonical:string,expectedAnchorSha256:string,channel:string)->Updater{
     var installed=EmptyInstalled();var state="Invalid";var code="InvalidInstalledReceipt";var receiptCanonical="";var anchorCanonical="";var policyCanonical="";
-    const canonical=installer.ReceiptPreviewText(receipt);const anchor=trust.ParseTrustAnchor(protectedAnchorCanonical);
+    const canonical=Installer.ReceiptPreviewText(receipt);const anchor=Trust.ParseTrustAnchor(protectedAnchorCanonical);
     if(receipt.Present&&receipt.Revision>0&&receipt.Revision<2147483646&&canonical!=""&&Hex64(expectedReceiptSha256)&&Crypto.Sha256(canonical)==expectedReceiptSha256&&Channel(channel)){
         code="InvalidProtectedPublisherAnchor";
         if(anchor.Ok&&Hex64(expectedAnchorSha256)&&anchor.Sha256==expectedAnchorSha256){
-            const policy=trust.ParsePublisherTrustPolicy(anchor.PolicyCanonical);const copied=installer.ParseReceiptText(canonical);
+            const policy=Trust.ParsePublisherTrustPolicy(anchor.PolicyCanonical);const copied=Installer.ParseReceiptText(canonical);
             if(policy.Ok&&copied.Ok&&policy.ProductId==copied.Receipt.Package.ProductId&&policy.Target==copied.Receipt.Package.Target&&policy.Scope==copied.Receipt.Package.Scope&&policy.ArtifactKind==copied.Receipt.Package.ArtifactKind){
                 code="GenerationScopeUnsupported";
                 if(policy.Scope=="user"&&policy.ArtifactKind=="AOT"){installed=CopyInstalled(copied.Receipt);receiptCanonical=canonical.AsBytes().AsString();anchorCanonical=anchor.Canonical.AsBytes().AsString();policyCanonical=policy.Canonical.AsBytes().AsString();state="Idle";code="";}

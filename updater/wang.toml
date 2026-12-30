@@ -5,5 +5,5 @@ entry = "src/Updater.wang"
 description = "Installed desktop update review and dry-run UI; no installer execution"
 
 [dependencies]
-installer = { git = "https://github.com/neko233-com/wang-pc-installer", branch = "main" }
-trust = { git_package = { origin = "https://github.com/neko233-com/wang-pc-installer", branch = "main", subdir = "trust" } }
+Installer = { git = "https://github.com/neko233-com/wang-pc-installer", branch = "main" }
+Trust = { git_package = { origin = "https://github.com/neko233-com/wang-pc-installer", branch = "main", subdir = "trust" } }

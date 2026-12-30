@@ -38,3 +38,5 @@ enabled semantic hits and no Stage/Apply. The original legacy unverified
 example is historical at exact prior GUI commit, not a current example.
 Only Git cache custody permitted during build, network and all other
 external tools blocked. No real install or protected authority.
+
+Current package uses canonical `Installer`/`Trust` dependency aliases locked together at `4afd967f11e4e2925ed4823790a93b60479dfa34`. Consumer alias `Updater`; source strict ownership0, VM/native6/6 b7c9 stock0. Do not infer execution authority.

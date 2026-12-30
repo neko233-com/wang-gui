@@ -2,7 +2,7 @@
 
 v0.2 migrates the declaring package through a newly generated exact v3
 lock: installer root and trust child both at public
-`2e9fbad59a489474a26ab77343110fdab73f80b9`. No caller-set verified flag,
+`4afd967f11e4e2925ed4823790a93b60479dfa34` (canonical `Installer`/`Trust`). No caller-set verified flag,
 shape-only signature acceptance, forged installer plan, download, stage,
 install, replacement, restart, rollback execution or protected commit.
 The underlying actual publisher verifier is the installer trust package;
@@ -25,7 +25,7 @@ mutating the current check. Call `RefreshCustody` before a redraw when the
 independent authority may have changed.
 
 ```wang
-const model = updater.Create(receipt, expectedReceiptSha256,
+const model = Updater.Create(receipt, expectedReceiptSha256,
     anchorCanonical, expectedAnchorSha256, "stable");
 const request = model.BeginCheck("manual", receipt.Revision, currentAnchorSha256);
 // Obtain the release, claimed key/signature and exact owned-file observations
@@ -264,3 +264,5 @@ dialog `4a1a0be928a665a6c6600751a335643e9afdf2be2560982ecab7362b538fee21`,
 `ReplacementOnRestart 4`. Focused updater native5/5, no unsupported tests.
 This is actual pure dry-run model/command packet, not a trusted offer or
 installed GUI/update. No real install, restart, mutation or download.
+
+Canonical package source/lock migration: exact Installer/Trust `4afd967f11e4e2925ed4823790a93b60479dfa34`, no generation authority change. Current strict ownership 5 modules/188 functions/46 structs; focused VM/native each 6/6 on exact primary stock0 compiler b7c9c8a6. Earlier signed evidence remains historical.

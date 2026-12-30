@@ -1,74 +1,74 @@
-import installer;
-import trust;
-import "../src/Updater.wang" as guiUpdate;
-import "../fixtures/GenerationGolden.wang" as golden;
+import Installer;
+import Trust;
+import "../src/Updater.wang" as GuiUpdate;
+import "../fixtures/GenerationGolden.wang" as GenerationGolden;
 @Version("2")
-fn Receipt()->installer.InstalledReceipt{const read=installer.ParseReceiptText(golden.Receipt1);Assert(read.Ok&&read.Receipt.Revision==1);return read.Receipt;}
-fn Model(floorAdvanced:bool)->guiUpdate.Updater{
-    if(floorAdvanced){return guiUpdate.Create(Receipt(),golden.Receipt1Sha,golden.Anchor2,golden.Anchor2Sha,"stable");}
-    return guiUpdate.Create(Receipt(),golden.Receipt1Sha,golden.Anchor1,golden.Anchor1Sha,"stable");
+fn Receipt()->Installer.InstalledReceipt{const read=Installer.ParseReceiptText(GenerationGolden.Receipt1);Assert(read.Ok&&read.Receipt.Revision==1);return read.Receipt;}
+fn Model(floorAdvanced:bool)->GuiUpdate.Updater{
+    if(floorAdvanced){return GuiUpdate.Create(Receipt(),GenerationGolden.Receipt1Sha,GenerationGolden.Anchor2,GenerationGolden.Anchor2Sha,"stable");}
+    return GuiUpdate.Create(Receipt(),GenerationGolden.Receipt1Sha,GenerationGolden.Anchor1,GenerationGolden.Anchor1Sha,"stable");
 }
-fn Observations(mode:string)->List<installer.FileObservation>{
-    const m=installer.ParseCanonicalManifest(golden.Manifest1);
-    const rows:List<installer.FileObservation> = List.New();
-    for i in 0..m.Files.Len(){const f=m.Files.Get(i);if(mode=="missing"){rows.Push(new installer.FileObservation{Path:f.Path,Kind:"missing",Size:0,Sha256:""});}else{var sha=f.Sha256;if(mode=="conflict"&&i==0){sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";}rows.Push(new installer.FileObservation{Path:f.Path,Kind:"file",Size:f.Size,Sha256:sha});}}return rows;
+fn Observations(mode:string)->List<Installer.FileObservation>{
+    const m=Installer.ParseCanonicalManifest(GenerationGolden.Manifest1);
+    const rows:List<Installer.FileObservation> = List.New();
+    for i in 0..m.Files.Len(){const f=m.Files.Get(i);if(mode=="missing"){rows.Push(new Installer.FileObservation{Path:f.Path,Kind:"missing",Size:0,Sha256:""});}else{var sha=f.Sha256;if(mode=="conflict"&&i==0){sha="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";}rows.Push(new Installer.FileObservation{Path:f.Path,Kind:"file",Size:f.Size,Sha256:sha});}}return rows;
 }
-fn Candidate()->installer.Manifest{return installer.ParseCanonicalManifest(golden.Manifest2);}
-fn Observe(u:guiUpdate.Updater,signature:string,observations:List<installer.FileObservation>,anchor:string)->bool{
+fn Candidate()->Installer.Manifest{return Installer.ParseCanonicalManifest(GenerationGolden.Manifest2);}
+fn Observe(u:GuiUpdate.Updater,signature:string,observations:List<Installer.FileObservation>,anchor:string)->bool{
     const r=u.BeginCheck("manual",1,anchor);Assert(r.Ok&&!r.ExecutionSupported);
-    return u.ObserveOffer(r.Sequence,1,"stable",Candidate(),golden.KeyId,signature,"update",observations,anchor);
+    return u.ObserveOffer(r.Sequence,1,"stable",Candidate(),GenerationGolden.KeyId,signature,"update",observations,anchor);
 }
 @Test
 fn VerifiedUpdateIsImmutableGenerationDryRunAndRestartOnly(){
     var u=Model(true);AssertEq(u.GetState(),"Idle");AssertEq(u.GetCheckMode(),"manual");Assert(!u.EffectiveAutomaticApply());
-    Assert(u.SetPolicy("on-launch",true,1,golden.Anchor2Sha));Assert(u.IsAutoUpdatePreferred()&&!u.EffectiveAutomaticApply());const r=u.BeginCheck("on-launch",1,golden.Anchor2Sha);Assert(r.Ok);
-    Assert(!u.ObserveOffer(r.Sequence,2,"stable",Candidate(),golden.KeyId,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));
-    Assert(u.ObserveOffer(r.Sequence,1,"stable",Candidate(),golden.KeyId,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));
-    AssertEq(u.GetState(),"UpdateAvailable");AssertEq(u.GetCode(),"VerifiedDryRunOnly");const offer=u.GetAvailableOffer();AssertEq(offer.VerificationStatus,"verified");AssertEq(offer.TranscriptSha,golden.Transcript2Sha);AssertEq(offer.ManifestSha,golden.Manifest2Sha);
+    Assert(u.SetPolicy("on-launch",true,1,GenerationGolden.Anchor2Sha));Assert(u.IsAutoUpdatePreferred()&&!u.EffectiveAutomaticApply());const r=u.BeginCheck("on-launch",1,GenerationGolden.Anchor2Sha);Assert(r.Ok);
+    Assert(!u.ObserveOffer(r.Sequence,2,"stable",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));
+    Assert(u.ObserveOffer(r.Sequence,1,"stable",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));
+    AssertEq(u.GetState(),"UpdateAvailable");AssertEq(u.GetCode(),"VerifiedDryRunOnly");const offer=u.GetAvailableOffer();AssertEq(offer.VerificationStatus,"verified");AssertEq(offer.TranscriptSha,GenerationGolden.Transcript2Sha);AssertEq(offer.ManifestSha,GenerationGolden.Manifest2Sha);
     const review=u.GetPlanReview();Assert(review.Ok&&!review.ExecutionSupported&&!review.ProtectedCommitSupported&&review.StageRequired&&review.ActivationCasRequired&&review.RetainPriorGeneration&&review.StopRequired&&review.RestartRequired);
-    AssertEq(review.ReplaceOwned,2);AssertEq(review.GenerationId,"generation-2-"+golden.Manifest2Sha);AssertEq(review.NextReceiptSha,golden.Receipt2Sha);AssertEq(review.AnchorSha,golden.Anchor2Sha);
-    const independent=trust.PrepareGenerationPlan("update",golden.Receipt1,golden.Receipt1Sha,1,golden.Anchor2,golden.Anchor2Sha,golden.Manifest2,golden.KeyId,golden.Sig2,Observations("exact"));Assert(independent.Ok&&independent.Sha256==review.PlanSha&&independent.RootPlanSha256==review.RootPlanSha);
-    Assert(!u.Preview(review.PlanSha,1,false,golden.Anchor2Sha).Ok&&!u.ReviewPlan(2,golden.Anchor2Sha));Assert(u.ReviewPlan(1,golden.Anchor2Sha));
-    const preview=u.Preview(review.PlanSha,1,false,golden.Anchor2Sha);Assert(preview.Ok&&preview.DryRunOnly&&!preview.ExecutionSupported&&preview.Route=="ReplacementOnRestart");
-    const rollback=u.Preview(review.PlanSha,1,true,golden.Anchor2Sha);Assert(rollback.Ok&&!rollback.ExecutionSupported&&rollback.Route=="ConditionalRollbackPreview");
-    Assert(u.Cancel(1,golden.Anchor2Sha));Assert(!u.Preview(review.PlanSha,1,false,golden.Anchor2Sha).Ok&&!u.EffectiveAutomaticApply());
+    AssertEq(review.ReplaceOwned,2);AssertEq(review.GenerationId,"generation-2-"+GenerationGolden.Manifest2Sha);AssertEq(review.NextReceiptSha,GenerationGolden.Receipt2Sha);AssertEq(review.AnchorSha,GenerationGolden.Anchor2Sha);
+    const independent=Trust.PrepareGenerationPlan("update",GenerationGolden.Receipt1,GenerationGolden.Receipt1Sha,1,GenerationGolden.Anchor2,GenerationGolden.Anchor2Sha,GenerationGolden.Manifest2,GenerationGolden.KeyId,GenerationGolden.Sig2,Observations("exact"));Assert(independent.Ok&&independent.Sha256==review.PlanSha&&independent.RootPlanSha256==review.RootPlanSha);
+    Assert(!u.Preview(review.PlanSha,1,false,GenerationGolden.Anchor2Sha).Ok&&!u.ReviewPlan(2,GenerationGolden.Anchor2Sha));Assert(u.ReviewPlan(1,GenerationGolden.Anchor2Sha));
+    const preview=u.Preview(review.PlanSha,1,false,GenerationGolden.Anchor2Sha);Assert(preview.Ok&&preview.DryRunOnly&&!preview.ExecutionSupported&&preview.Route=="ReplacementOnRestart");
+    const rollback=u.Preview(review.PlanSha,1,true,GenerationGolden.Anchor2Sha);Assert(rollback.Ok&&!rollback.ExecutionSupported&&rollback.Route=="ConditionalRollbackPreview");
+    Assert(u.Cancel(1,GenerationGolden.Anchor2Sha));Assert(!u.Preview(review.PlanSha,1,false,GenerationGolden.Anchor2Sha).Ok&&!u.EffectiveAutomaticApply());
 }
 @Test
 fn WrongSignatureStaleChannelAndFloorNeverPublishOffer(){
-    var u=Model(true);Assert(!Observe(u,golden.Sig1,Observations("exact"),golden.Anchor2Sha));AssertEq(u.GetState(),"Rejected");AssertEq(u.GetCode(),"SignatureRejected:signature_mismatch");AssertEq(u.GetAvailableOffer().VerificationStatus,"unverified");Assert(!u.GetPlanReview().Ok&&!u.ReviewPlan(1,golden.Anchor2Sha));
-    const r=u.BeginCheck("manual",1,golden.Anchor2Sha);Assert(r.Ok);Assert(!u.ObserveOffer(r.Sequence+1,1,"stable",Candidate(),golden.KeyId,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));AssertEq(u.GetState(),"Checking");
-    Assert(!u.ObserveOffer(r.Sequence,1,"beta",Candidate(),golden.KeyId,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));AssertEq(u.GetCode(),"ReleaseIdentityMismatch");
-    const next=u.BeginCheck("manual",1,golden.Anchor2Sha);Assert(!u.ObserveOffer(next.Sequence,1,"stable",Candidate(),golden.Receipt1Sha,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));AssertEq(u.GetCode(),"SignatureRejected:wrong_signer");
-    var oldFloor=Model(false);Assert(!Observe(oldFloor,golden.Sig2,Observations("exact"),golden.Anchor1Sha));AssertEq(oldFloor.GetCode(),"GenerationRejected:advance_protected_floor_first");Assert(!oldFloor.GetPlanReview().Ok&&oldFloor.GetAvailableOffer().ManifestSha=="");
+    var u=Model(true);Assert(!Observe(u,GenerationGolden.Sig1,Observations("exact"),GenerationGolden.Anchor2Sha));AssertEq(u.GetState(),"Rejected");AssertEq(u.GetCode(),"SignatureRejected:signature_mismatch");AssertEq(u.GetAvailableOffer().VerificationStatus,"unverified");Assert(!u.GetPlanReview().Ok&&!u.ReviewPlan(1,GenerationGolden.Anchor2Sha));
+    const r=u.BeginCheck("manual",1,GenerationGolden.Anchor2Sha);Assert(r.Ok);Assert(!u.ObserveOffer(r.Sequence+1,1,"stable",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));AssertEq(u.GetState(),"Checking");
+    Assert(!u.ObserveOffer(r.Sequence,1,"beta",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));AssertEq(u.GetCode(),"ReleaseIdentityMismatch");
+    const next=u.BeginCheck("manual",1,GenerationGolden.Anchor2Sha);Assert(!u.ObserveOffer(next.Sequence,1,"stable",Candidate(),GenerationGolden.Receipt1Sha,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));AssertEq(u.GetCode(),"SignatureRejected:wrong_signer");
+    var oldFloor=Model(false);Assert(!Observe(oldFloor,GenerationGolden.Sig2,Observations("exact"),GenerationGolden.Anchor1Sha));AssertEq(oldFloor.GetCode(),"GenerationRejected:advance_protected_floor_first");Assert(!oldFloor.GetPlanReview().Ok&&oldFloor.GetAvailableOffer().ManifestSha=="");
 }
 @Test
 fn OwnershipConflictAndOperationMismatchDoNotExposeVerifiedPlan(){
-    var mismatch=Model(true);const r=mismatch.BeginCheck("manual",1,golden.Anchor2Sha);Assert(!mismatch.ObserveOffer(r.Sequence,1,"stable",Candidate(),golden.KeyId,golden.Sig2,"repair",Observations("exact"),golden.Anchor2Sha));AssertEq(mismatch.GetCode(),"OperationMismatch");
-    var conflict=Model(true);Assert(!Observe(conflict,golden.Sig2,Observations("conflict"),golden.Anchor2Sha));AssertEq(conflict.GetCode(),"GenerationRejected:ownership_conflict");Assert(!conflict.ReviewPlan(1,golden.Anchor2Sha)&&conflict.GetAvailableOffer().VerificationStatus=="unverified"&&!conflict.GetPlanReview().Ok);
+    var mismatch=Model(true);const r=mismatch.BeginCheck("manual",1,GenerationGolden.Anchor2Sha);Assert(!mismatch.ObserveOffer(r.Sequence,1,"stable",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"repair",Observations("exact"),GenerationGolden.Anchor2Sha));AssertEq(mismatch.GetCode(),"OperationMismatch");
+    var conflict=Model(true);Assert(!Observe(conflict,GenerationGolden.Sig2,Observations("conflict"),GenerationGolden.Anchor2Sha));AssertEq(conflict.GetCode(),"GenerationRejected:ownership_conflict");Assert(!conflict.ReviewPlan(1,GenerationGolden.Anchor2Sha)&&conflict.GetAvailableOffer().VerificationStatus=="unverified"&&!conflict.GetPlanReview().Ok);
     const dialog=conflict.Layout(480,360);for i in 0..dialog.Rows.Len(){const row=dialog.Rows.Get(i);if(row.Id=="update:preview"||row.Id=="update:review"||row.Id=="update:stage"||row.Id=="update:apply"){Assert(!row.Enabled);}}
 }
 @Test
 fn EqualVersionExplicitRepairAndIdempotentNoop(){
-    var u=Model(false);const manifest=installer.ParseCanonicalManifest(golden.Manifest1);var r=u.BeginCheck("manual",1,golden.Anchor1Sha);Assert(u.ObserveOffer(r.Sequence,1,"stable",manifest,golden.KeyId,golden.Sig1,"repair",Observations("missing"),golden.Anchor1Sha));AssertEq(u.GetState(),"Current");Assert(u.ReviewPlan(1,golden.Anchor1Sha));const p=u.GetPlanReview();AssertEq(p.WriteNew,2);Assert(p.StageRequired);AssertEq(u.Preview(p.PlanSha,1,false,golden.Anchor1Sha).Route,"ReplacementOnRestart");
-    Assert(u.Cancel(1,golden.Anchor1Sha));r=u.BeginCheck("manual",1,golden.Anchor1Sha);Assert(u.ObserveOffer(r.Sequence,1,"stable",manifest,golden.KeyId,golden.Sig1,"install",Observations("exact"),golden.Anchor1Sha));Assert(u.ReviewPlan(1,golden.Anchor1Sha));const noChange=u.GetPlanReview();Assert(!noChange.StageRequired&&!noChange.ActivationCasRequired);AssertEq(u.Preview(noChange.PlanSha,1,false,golden.Anchor1Sha).Route,"AlreadyCurrentNoChanges");
+    var u=Model(false);const manifest=Installer.ParseCanonicalManifest(GenerationGolden.Manifest1);var r=u.BeginCheck("manual",1,GenerationGolden.Anchor1Sha);Assert(u.ObserveOffer(r.Sequence,1,"stable",manifest,GenerationGolden.KeyId,GenerationGolden.Sig1,"repair",Observations("missing"),GenerationGolden.Anchor1Sha));AssertEq(u.GetState(),"Current");Assert(u.ReviewPlan(1,GenerationGolden.Anchor1Sha));const p=u.GetPlanReview();AssertEq(p.WriteNew,2);Assert(p.StageRequired);AssertEq(u.Preview(p.PlanSha,1,false,GenerationGolden.Anchor1Sha).Route,"ReplacementOnRestart");
+    Assert(u.Cancel(1,GenerationGolden.Anchor1Sha));r=u.BeginCheck("manual",1,GenerationGolden.Anchor1Sha);Assert(u.ObserveOffer(r.Sequence,1,"stable",manifest,GenerationGolden.KeyId,GenerationGolden.Sig1,"install",Observations("exact"),GenerationGolden.Anchor1Sha));Assert(u.ReviewPlan(1,GenerationGolden.Anchor1Sha));const noChange=u.GetPlanReview();Assert(!noChange.StageRequired&&!noChange.ActivationCasRequired);AssertEq(u.Preview(noChange.PlanSha,1,false,GenerationGolden.Anchor1Sha).Route,"AlreadyCurrentNoChanges");
 }
 @Test
 fn ExactAnchorReceiptAndDialogFingerprintNeverExecute(){
-    AssertEq(guiUpdate.Create(Receipt(),golden.Receipt2Sha,golden.Anchor2,golden.Anchor2Sha,"stable").GetState(),"Invalid");
-    AssertEq(guiUpdate.Create(Receipt(),golden.Receipt1Sha,golden.Anchor2,golden.Anchor1Sha,"stable").GetState(),"Invalid");
-    var u=Model(true);const first=u.Layout(480,360);Assert(first.Ok&&!u.Layout(200,100).Ok);const r=u.Action("update:check",first.Fingerprint,1,golden.Anchor2Sha);Assert(r.Ok&&r.DryRunOnly&&!r.ExecutionSupported);Assert(!u.Action("update:check",first.Fingerprint,1,golden.Anchor2Sha).Ok);
-    Assert(u.ObserveOffer(r.Sequence,1,"stable",Candidate(),golden.KeyId,golden.Sig2,"update",Observations("exact"),golden.Anchor2Sha));const offered=u.Layout(480,360);Assert(offered.Fingerprint!=first.Fingerprint);
-    Assert(!u.Action("update:stage",offered.Fingerprint,1,golden.Anchor2Sha).Ok&&!u.Action("update:apply",offered.Fingerprint,1,golden.Anchor2Sha).Ok&&!u.Action("shell",offered.Fingerprint,1,golden.Anchor2Sha).Ok);
-    const review=u.Action("update:review",offered.Fingerprint,1,golden.Anchor2Sha);Assert(review.Ok&&!review.ExecutionSupported&&review.ManifestSha==golden.Manifest2Sha);Assert(u.ReviewPlan(1,golden.Anchor2Sha));
-    const ui=u.Layout(480,360);Assert(ui.Fingerprint!=offered.Fingerprint);Assert(!u.Action("update:preview",offered.Fingerprint,1,golden.Anchor2Sha).Ok&&!u.Action("update:preview",ui.Fingerprint,2,golden.Anchor2Sha).Ok);
-    const preview=u.Action("update:preview",ui.Fingerprint,1,golden.Anchor2Sha);Assert(preview.Ok&&preview.DryRunOnly&&!preview.ExecutionSupported);Assert(!u.RefreshCustody(1,golden.Anchor1Sha));AssertEq(u.GetState(),"Invalid");AssertEq(u.GetCode(),"ProtectedAnchorChangedRecreateReview");Assert(u.GetAvailableOffer().ManifestSha==""&&!u.GetPlanReview().Ok);
-    Assert(!u.Action("update:preview",ui.Fingerprint,1,golden.Anchor2Sha).Ok);
+    AssertEq(GuiUpdate.Create(Receipt(),GenerationGolden.Receipt2Sha,GenerationGolden.Anchor2,GenerationGolden.Anchor2Sha,"stable").GetState(),"Invalid");
+    AssertEq(GuiUpdate.Create(Receipt(),GenerationGolden.Receipt1Sha,GenerationGolden.Anchor2,GenerationGolden.Anchor1Sha,"stable").GetState(),"Invalid");
+    var u=Model(true);const first=u.Layout(480,360);Assert(first.Ok&&!u.Layout(200,100).Ok);const r=u.Action("update:check",first.Fingerprint,1,GenerationGolden.Anchor2Sha);Assert(r.Ok&&r.DryRunOnly&&!r.ExecutionSupported);Assert(!u.Action("update:check",first.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok);
+    Assert(u.ObserveOffer(r.Sequence,1,"stable",Candidate(),GenerationGolden.KeyId,GenerationGolden.Sig2,"update",Observations("exact"),GenerationGolden.Anchor2Sha));const offered=u.Layout(480,360);Assert(offered.Fingerprint!=first.Fingerprint);
+    Assert(!u.Action("update:stage",offered.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok&&!u.Action("update:apply",offered.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok&&!u.Action("shell",offered.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok);
+    const review=u.Action("update:review",offered.Fingerprint,1,GenerationGolden.Anchor2Sha);Assert(review.Ok&&!review.ExecutionSupported&&review.ManifestSha==GenerationGolden.Manifest2Sha);Assert(u.ReviewPlan(1,GenerationGolden.Anchor2Sha));
+    const ui=u.Layout(480,360);Assert(ui.Fingerprint!=offered.Fingerprint);Assert(!u.Action("update:preview",offered.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok&&!u.Action("update:preview",ui.Fingerprint,2,GenerationGolden.Anchor2Sha).Ok);
+    const preview=u.Action("update:preview",ui.Fingerprint,1,GenerationGolden.Anchor2Sha);Assert(preview.Ok&&preview.DryRunOnly&&!preview.ExecutionSupported);Assert(!u.RefreshCustody(1,GenerationGolden.Anchor1Sha));AssertEq(u.GetState(),"Invalid");AssertEq(u.GetCode(),"ProtectedAnchorChangedRecreateReview");Assert(u.GetAvailableOffer().ManifestSha==""&&!u.GetPlanReview().Ok);
+    Assert(!u.Action("update:preview",ui.Fingerprint,1,GenerationGolden.Anchor2Sha).Ok);
 }
 @Test
 fn WbcGenerationScopeExplicitlyUnavailable(){
-    const files:List<installer.PackageFile> = List.New();files.Push(new installer.PackageFile{Path:"App.wbc",Size:4,Sha256:golden.Manifest1Sha});
-    const m=installer.BuildUserManifest("org.example.generation","1.0.0","macos-arm64","WBC","App.wbc",golden.Manifest1Sha,golden.Manifest2Sha,files);Assert(m.Ok);
-    const receipt=new installer.InstalledReceipt{Present:true,Revision:1,Package:m};const policy=trust.BuildPublisherTrustPolicy(m.ProductId,m.Target,m.Scope,m.ArtifactKind,m.Version,7,golden.Key,List.New());Assert(policy.Ok);
-    const anchor=trust.BuildTrustGenesis(policy.Canonical);Assert(anchor.Ok);
-    const denied=guiUpdate.Create(receipt,Crypto.Sha256(installer.ReceiptPreviewText(receipt)),anchor.Canonical,anchor.Sha256,"stable");AssertEq(denied.GetState(),"Invalid");AssertEq(denied.GetCode(),"GenerationScopeUnsupported");
+    const files:List<Installer.PackageFile> = List.New();files.Push(new Installer.PackageFile{Path:"App.wbc",Size:4,Sha256:GenerationGolden.Manifest1Sha});
+    const m=Installer.BuildUserManifest("org.example.generation","1.0.0","macos-arm64","WBC","App.wbc",GenerationGolden.Manifest1Sha,GenerationGolden.Manifest2Sha,files);Assert(m.Ok);
+    const receipt=new Installer.InstalledReceipt{Present:true,Revision:1,Package:m};const policy=Trust.BuildPublisherTrustPolicy(m.ProductId,m.Target,m.Scope,m.ArtifactKind,m.Version,7,GenerationGolden.Key,List.New());Assert(policy.Ok);
+    const anchor=Trust.BuildTrustGenesis(policy.Canonical);Assert(anchor.Ok);
+    const denied=GuiUpdate.Create(receipt,Crypto.Sha256(Installer.ReceiptPreviewText(receipt)),anchor.Canonical,anchor.Sha256,"stable");AssertEq(denied.GetState(),"Invalid");AssertEq(denied.GetCode(),"GenerationScopeUnsupported");
 }
