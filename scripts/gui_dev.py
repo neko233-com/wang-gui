@@ -1214,6 +1214,173 @@ def validate_action_fields(op, fields):
     if action=="activate": fields.pop("action",None)
 
 
+MAX_TEST_SEQUENCE_STEPS=4
+MAX_TEST_SEQUENCE_SECONDS=60
+MAX_TEST_SEQUENCE_BYTES=65536
+
+
+def validate_test_sequence_fields(fields):
+    if fields.keys()!={"generation","frame","fingerprint","steps"}:
+        fail("invalid test sequence fields")
+    validate_stamp(fields,required=True)
+    steps=fields["steps"]
+    if not isinstance(steps,list) or not 1<=len(steps)<=MAX_TEST_SEQUENCE_STEPS:
+        fail("invalid test sequence step count")
+    stamp={k:fields[k] for k in ("generation","frame","fingerprint")}
+    for step in steps:
+        if not isinstance(step,dict) or step.keys()!={"id","ordinal","before","after","expectCode"} or step["expectCode"]!="ok":
+            fail("invalid activate-only test sequence step")
+        if not valid_ancestor_identity({"id":step["id"],"ordinal":step["ordinal"]}):
+            fail("invalid test sequence target")
+        before=step["before"];after=step["after"]
+        if not isinstance(before,dict) or not {"state"}<=before.keys()<= {"state","role"}:
+            fail("invalid test sequence precondition")
+        if not isinstance(after,dict) or not {"id","ordinal","state"}<=after.keys()<= {"id","ordinal","state","role"}:
+            fail("invalid test sequence postcondition")
+        validate_state_fields({**stamp,"id":step["id"],"ordinal":step["ordinal"],**before})
+        validate_state_fields({**stamp,**after})
+        validate_action_fields("action",{**stamp,"id":step["id"],"ordinal":step["ordinal"]})
+    # Exact whole plan bound before any app operation (reserve token/op).
+    if diff_json_bytes(fields)>3900:
+        fail("test sequence plan bytes exceeded")
+
+
+def parse_test_steps(text):
+    def unique(pairs):
+        result={}
+        for k,v in pairs:
+            if k in result:fail("duplicate test sequence JSON key")
+            result[k]=v
+        return result
+    try:
+        return json.loads(text,object_pairs_hook=unique,parse_constant=lambda _:fail("nonfinite test sequence JSON"))
+    except (ValueError,RecursionError):
+        fail("invalid test sequence JSON")
+
+
+def sequence_rpc(active,operation,fields,deadline):
+    # Reuse the same authenticated app protocol but with one absolute budget
+    # for connect/send/read. Never retry or expose the untrusted response.
+    import socket
+    end=min(deadline,time.monotonic()+5)
+    def remaining():
+        seconds=end-time.monotonic()
+        if seconds<=0:fail("test sequence RPC deadline")
+        return seconds
+    payload={"instance":active["instance"],"token":active["token"],"op":operation,**fields}
+    packet=(json.dumps(payload,ensure_ascii=False,separators=(",",":"))+"\n").encode("utf-8")
+    if len(packet)>4096:fail("test sequence RPC bytes exceeded")
+    with socket.create_connection(endpoint(active["address"]),timeout=min(3,remaining())) as sock:
+        sock.settimeout(remaining());sock.sendall(packet)
+        sock.settimeout(remaining());result=read_line(sock,MAX_TEST_SEQUENCE_BYTES)
+    return sanitized(result,active["token"])
+
+
+def sequence_condition(active,stamp,condition,deadline):
+    query={k:v for k,v in stamp.items() if k!="generation"}
+    query.update(condition);query["limit"]=1
+    result=verify_state_response(active,query,sequence_rpc(active,"query-state",query,deadline))
+    if result.get("ok") is not True:
+        return "stale-frame" if result.get("code")=="stale-frame" else "state-refused"
+    return "matched" if result["total"]==1 and len(result["matches"])==1 else "state-mismatch"
+
+
+def test_sequence_request(active,fields,host_enabled):
+    # Full syntax admission and explicit host/app enable precede any effect.
+    validate_test_sequence_fields(fields)
+    if host_enabled is not True or active.get("testSequences") is not True:
+        fail("test sequences require explicit host and app readiness opt-in")
+    if fields["generation"]!=active["receipt"]["generation"]:
+        fail("stale generation")
+    stamp={k:fields[k] for k in ("generation","frame","fingerprint")}
+    steps=fields["steps"];rows=[];completed=0
+    deadline=time.monotonic()+MAX_TEST_SEQUENCE_SECONDS
+    errors=(Refused,OSError,ValueError,KeyError,RecursionError,TypeError)
+    for i,step in enumerate(steps):
+        row={"step":i,"beforeFrame":stamp["frame"],"beforeFingerprint":stamp["fingerprint"],"dispatchAttempted":False,"replyAcknowledged":False,"afterFrame":None,"afterFingerprint":None,"outcome":"pre-unavailable"}
+        rows.append(row)
+        if time.monotonic()>=deadline:
+            row["outcome"]="deadline";break
+        try:
+            pre=sequence_condition(active,stamp,{"id":step["id"],"ordinal":step["ordinal"],**step["before"]},deadline)
+        except errors:
+            break
+        if pre!="matched":
+            row["outcome"]="pre-"+pre;break
+        if time.monotonic()>=deadline:
+            row["outcome"]="deadline";break
+        # Attempt is marked before the one permitted dispatch. Any transport,
+        # malformed reply or secret refusal leaves effect unverified.
+        row["dispatchAttempted"]=True;row["outcome"]="dispatch-unknown"
+        query={k:v for k,v in stamp.items() if k!="generation"}
+        query.update(id=step["id"],ordinal=step["ordinal"])
+        try:
+            reply=sequence_rpc(active,"action",query,deadline)
+        except errors:
+            break
+        if reply.get("ok") is False:
+            common={"ok","code","instance","frame","fingerprint"}
+            code=reply.get("code");frame=reply.get("frame");fingerprint=reply.get("fingerprint")
+            anonymous=reply.keys()=={"ok","code"} and code in ("invalid-request","unauthorized")
+            exact_refusal=(reply.keys()==common or reply.keys()==common|{"data"}) and isinstance(code,str) and NAME.fullmatch(code) and reply.get("instance")==active["instance"] and exact_integer(frame,0,9007199254740990) and isinstance(fingerprint,str) and ((frame==0 and fingerprint=="") or (frame>0 and SHA.fullmatch(fingerprint))) and ("data" not in reply or isinstance(reply["data"],str))
+            row["outcome"]="action-refused" if anonymous or exact_refusal else "reply-invalid";break
+        if reply.get("ok") is not True or reply.keys()!={"ok","code","instance","frame","fingerprint","data"} or reply.get("code")!=step["expectCode"] or reply.get("instance")!=active["instance"] or not exact_integer(reply.get("frame"),stamp["frame"]+1,9007199254740990) or not isinstance(reply.get("fingerprint"),str) or not SHA.fullmatch(reply["fingerprint"]) or reply["fingerprint"]==stamp["fingerprint"] or not isinstance(reply.get("data"),str):
+            row["outcome"]="reply-invalid";break
+        row["replyAcknowledged"]=True
+        stamp={"generation":stamp["generation"],"frame":reply["frame"],"fingerprint":reply["fingerprint"]}
+        row["afterFrame"]=stamp["frame"];row["afterFingerprint"]=stamp["fingerprint"];row["outcome"]="post-unavailable"
+        try:
+            post=sequence_condition(active,stamp,step["after"],deadline)
+        except errors:
+            break
+        if post!="matched":
+            row["outcome"]="post-"+post;break
+        row["outcome"]="passed";completed+=1
+    ok=completed==len(steps)
+    result={"ok":ok,"code":"ok" if ok else "sequence-stopped","instance":active["instance"],"generation":stamp["generation"],"requestedSteps":len(steps),"completedSteps":completed,"nextStep":-1 if ok else completed,"steps":rows,"lastAcknowledgedFrame":stamp["frame"],"lastAcknowledgedFingerprint":stamp["fingerprint"]}
+    if diff_json_bytes({**result,"schema":SCHEMA})>MAX_TEST_SEQUENCE_BYTES:
+        fail("test sequence receipt limit")
+    return result
+
+
+def verify_test_sequence_receipt(fields,instance,result):
+    # Exact compact client-side shape; never expose arbitrary app/supervisor
+    # data. An invalid post-dispatch transport receipt is not a safe retry.
+    if not isinstance(result,dict) or result.get("schema")!=SCHEMA:
+        fail("invalid test sequence receipt")
+    if result.get("ok") is False and result.keys()=={"ok","code","message","schema"} and result.get("code")=="refused":
+        if result.get("message") in ("stale generation","test sequences require explicit host and app readiness opt-in"):
+            return {"ok":False,"code":"refused","message":result["message"],"schema":SCHEMA}
+        fail("unconfirmed sequence refusal")
+    allowed={"ok","code","instance","generation","requestedSteps","completedSteps","nextStep","steps","lastAcknowledgedFrame","lastAcknowledgedFingerprint","schema"}
+    if result.keys()!=allowed or type(result["ok"]) is not bool or result["instance"]!=instance or result["generation"]!=fields["generation"]:
+        fail("invalid test sequence receipt identity")
+    n=len(fields["steps"]);completed=result["completedSteps"];rows=result["steps"];ok=result["ok"]
+    if not exact_integer(result["requestedSteps"],n,n) or not exact_integer(completed,0,n) or not isinstance(rows,list) or (completed==n)!=ok or len(rows)!=(n if ok else completed+1) or result["code"]!=("ok" if ok else "sequence-stopped") or not exact_integer(result["nextStep"],-1 if ok else completed,-1 if ok else completed):
+        fail("invalid test sequence progress")
+    pre={"pre-unavailable","pre-state-refused","pre-stale-frame","pre-state-mismatch","deadline"}
+    dispatched={"dispatch-unknown","action-refused","reply-invalid"}
+    acknowledged={"post-unavailable","post-state-refused","post-stale-frame","post-state-mismatch","passed"}
+    frame=fields["frame"];fingerprint=fields["fingerprint"]
+    for i,row in enumerate(rows):
+        if not isinstance(row,dict) or row.keys()!={"step","beforeFrame","beforeFingerprint","dispatchAttempted","replyAcknowledged","afterFrame","afterFingerprint","outcome"} or not exact_integer(row["step"],i,i) or not exact_integer(row["beforeFrame"],frame,frame) or row["beforeFingerprint"]!=fingerprint or type(row["dispatchAttempted"]) is not bool or type(row["replyAcknowledged"]) is not bool:
+            fail("invalid test sequence step receipt")
+        outcome=row["outcome"]
+        if not isinstance(outcome,str) or outcome not in pre|dispatched|acknowledged or (outcome=="passed")!=(i<completed):
+            fail("invalid test sequence outcome")
+        if row["dispatchAttempted"]!=(outcome in dispatched|acknowledged) or row["replyAcknowledged"]!=(outcome in acknowledged):
+            fail("invalid test sequence attempt receipt")
+        if row["replyAcknowledged"]:
+            if not exact_integer(row["afterFrame"],frame+1,9007199254740990) or not isinstance(row["afterFingerprint"],str) or not SHA.fullmatch(row["afterFingerprint"]) or row["afterFingerprint"]==fingerprint:
+                fail("invalid test sequence acknowledged stamp")
+            frame=row["afterFrame"];fingerprint=row["afterFingerprint"]
+        elif row["afterFrame"] is not None or row["afterFingerprint"] is not None:
+            fail("unacknowledged test sequence stamp")
+    if not exact_integer(result["lastAcknowledgedFrame"],frame,frame) or result["lastAcknowledgedFingerprint"]!=fingerprint or diff_json_bytes(result)>MAX_TEST_SEQUENCE_BYTES:
+        fail("invalid test sequence final receipt")
+    return result
+
+
 def verify_capture_response(active, request, result):
     if result.get("ok") is not True:
         return result
@@ -1383,6 +1550,7 @@ def launch(root, receipt, instance, offscreen=False):
                 fail("candidate readiness identity mismatch")
             if offscreen and ready.get("surface") != "offscreen":
                 fail("candidate did not acknowledge requested offscreen surface")
+            active["testSequences"] = ready.get("testSequences") is True
             active["address"] = ready["address"]
             endpoint(active["address"])
             answer = app_request(active, "inspect")
@@ -1495,6 +1663,8 @@ def supervise(args):
                         result=event_request(active,req)
                     elif op=="semantic-snapshot":
                         result=snapshot_request(active,req)
+                    elif op=="test-sequence":
+                        result=test_sequence_request(active,req,args.test_sequences)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -1576,6 +1746,11 @@ def command(args):
         fail("invalid supervisor endpoint")
     secret=read_secret(root/"control-token")
     payload={"token":secret,"op":args.command}
+    if args.command=="test-sequence":
+        raw=sys.stdin.buffer.read(3901)
+        if len(raw)>3900:fail("test sequence stdin bytes exceeded")
+        fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"steps":parse_test_steps(raw.decode("utf-8",errors="strict"))}
+        validate_test_sequence_fields(fields);payload.update(fields)
     if args.command=="query-batch":
         fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"selectors":parse_batch_selectors(args.selectors)}
         validate_batch_fields(fields)
@@ -1614,6 +1789,12 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
+    if args.command=="test-sequence":
+        try:
+            result=sanitized(rpc(info["address"],payload,75,cap=MAX_TEST_SEQUENCE_BYTES),secret)
+            return verify_test_sequence_receipt(fields,info["instance"],result)
+        except (Refused,OSError,ValueError,KeyError,RecursionError,TypeError):
+            return {"ok":False,"code":"sequence-transport-unknown","dispatchMayHaveOccurred":True}
     return sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state","events","semantic-snapshot") else 2_200_000),secret)
 
 
@@ -1627,12 +1808,13 @@ def main():
     dev_parser = commands.add_parser("dev", help="foreground owned Dev session and explicit batch rebuild")
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
+    dev_parser.add_argument("--test-sequences",action="store_true",help="explicit synthetic app-owned test opt-in; requires app readiness acknowledgement")
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","ancestors","hit","query-state","events","semantic-snapshot","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","ancestors","hit","query-state","events","semantic-snapshot","query-batch"):
-            required=name in ("action","capture","ancestors","hit","query-state","events","semantic-snapshot","query-batch")
+        if name in ("action","capture","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch"):
+            required=name in ("action","capture","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)
