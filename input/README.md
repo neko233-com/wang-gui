@@ -130,6 +130,8 @@ See [UnicodeWord.md](UnicodeWord.md) for the pure word segmenter, exact
 UTF8/UTF16 offsets, pinned licensed data and full official conformance,
 including transactional `PlanWordDelete` using the exact prepared EGC-safe
 word boundaries and existing edit acknowledgement/history.
+Layout-aware text primary shortcuts may explicitly opt into a trusted logical
+adapter token mode; see [Logical primary mode](KeyboardReducer.md#explicit-logical-primary-adapter-mode).
 Bound fresh keyboard word navigation/deletion uses explicit Ctrl or Alt policy; see
 [Pure bound word commands](KeyboardReducer.md#pure-bound-word-commands).
 This is not dictionary segmentation or physical keyboard/IME support.

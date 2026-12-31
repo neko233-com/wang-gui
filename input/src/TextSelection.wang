@@ -606,6 +606,13 @@ pub class TextDocument {
         const plan=self.PlanHistoryMove(revision,serial,direction);
         return new PrimaryShortcutResult{Ok:plan.Ok,Code:plan.Code,Command:command,Consumed:true,NeedsCommit:plan.Ok,Plan:plan};
     }
+    // A trusted logical adapter's matched observation with no admitted
+    // chord retires the same document sequence but no edit serial/effect.
+    pub fn RetireLogicalPrimaryObservation(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64)->PrimaryShortcutResult{
+        if(!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return RefusedPrimaryShortcut("stale_primary_shortcut");}
+        self.State.InputLastSequence=sequence;
+        return new PrimaryShortcutResult{Ok:false,Code:"unmatched_logical_primary_chord",Command:"",Consumed:true,NeedsCommit:false,Plan:BadPlan("unmatched_logical_primary_chord")};
+    }
     // Trusted semantic helper, not authentication of caller OS events.
     // Retire a valid bound observation even if no word index or range is
     // available. A refused operation does not consume edit serial; only a

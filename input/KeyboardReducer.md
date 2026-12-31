@@ -51,3 +51,40 @@ Invalid policy/chord/negative cap/stale binding before admission consumes neithe
 Trusted document helpers are not OS authentication. No physical keyboard/IME, OS
 key mapping, clipboard or automatic input injection. Actual official Wang1.0.11
 Mac ARM64 CWANG=0 new3 and affected prior34 each Source/WBC/native, all green.
+
+## Explicit logical-primary adapter mode
+
+WGIE/1 remains physical HID observations and native diagnostic code, never a
+layout-aware text command. Applications that need layout-aware primary text
+shortcuts may explicitly opt in at the already drained, active text target
+with `ArmLogicalPrimary(targetRevision,drainedSequence,layoutRevision)`
+(layoutRevision > 0, caller-owned). Existing `ArmText` remains positional.
+An already armed target accepts only the exact same mode/layout; to change
+mode or layout, explicitly disarm then re-arm after the required verified
+provider retarget/drain barrier. Focus/target/reset/close disarms and clears
+mode and the latest text press. Existing held/action/game HID semantics and
+WGIE bytes are unchanged. Word arrow/delete commands remain separate logical
+default-boundary commands on their existing physical usages.
+
+After a fresh actual reduced letter HID4..29 press in logical mode, the
+trusted app adapter supplies exactly one logical token A/Y/Z/Other via
+`DispatchLogicalPrimaryShortcut(doc,policy,scope,documentRevision,serial,layoutRevision,observationSequence,physicalUsage,logicalKey)`.
+Exact current layout revision, fresh sequence, same physical usage and existing
+owner/surface/focus/scope/document revision/serial binding are required. The
+logical token is a caller assertion, not authenticated OS layout knowledge; no
+arbitrary text or native key mapping is inferred. The same Ctrl/Super chord
+mapper and existing SelectAll/Undo/Redo transaction apply. Positional primary
+dispatch is closed while logical-armed: synthetic QWERTY HID4/A and AZERTY
+HID20/A both select, AZERTY HID4/Other does not. No application/system quit
+command exists in this route.
+
+A valid correctly bound Other or unmatched logical chord retires the fresh
+observation and document sequence with no edit serial, selection or history
+effect; no later relabeling/replay of that observation. Invalid layout/token,
+wrong stamp/usage/binding or invalid policy rejects before admission. A
+recognized command uses the existing consumed/acknowledged transaction,
+including abort/no replay. Repeat, IME and stale target barriers are unchanged.
+These are pure synthetic adapter tests, not physical keyboards/IME, native
+layout detection, OS input authentication or application commands outside the
+text document. Actual official Wang1.0.11 Mac ARM64 CWANG=0 new3 and prior33
+affected cases each Source/WBC/native green.
