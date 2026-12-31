@@ -175,3 +175,31 @@ WBC and native (3/3 each, zero failures/skipped/unsupported). All four
 stderr streams empty; exact seven source files and one new test in owned
 scratch, cleaned after use. No prior tests rerun, installed-consumer or
 platform/provider claim, nor toolchain sidecar migration.
+
+## Trusted app-owned exact single-range edits
+
+Use `TextDocument.PlanDocumentRangeEdit(revision, segmentationRevision, owner,
+serial, kind, start, end, expectedText, replacement, maxResultBytes)` for one
+explicit, ordered replacement/insertion/deletion without first changing the
+live selection. The caller supplies the exact committed owner, revisions and
+newer edit serial. Coordinate kind is `Byte` (UTF-8) or `Utf16`; both endpoints
+must be existing EGC boundaries and start must not exceed end. The existing
+`PlanBatchEdits` transaction validates the caller's exact expected source bytes,
+replacement UTF-8 and bounded output. Equal supplied expected/replacement
+texts are refused as a non-edit, not as proof of source equality.
+
+This convenience builds one owned batch row and delegates the existing
+planner; no alternate splice or history implementation. It does not mutate
+selection while planning, and on refusal leaves committed text/selection/
+history/serial unchanged. An admitted plan retires its serial and requires
+the existing exact owner-provided `CompleteEdit` receipt (or `AbortPlan`).
+Incorrect acknowledged bytes refuse while pending; successful completion
+adopts committed text and preserves the original directional selection in
+history for undo. No clipboard, physical input, network, arbitrary file or
+Dev protocol operation is authorized. Scoped actual official Wang 1.1.0 Mac
+ARM64, CWANG=0, empty PATH, one worker: strict ownership 395 functions/10
+modules, zero diagnostics; new DocumentRangeEdit tests passed Source, WBC
+and native (3/3 each, zero failures/skipped/unsupported; all four stderr
+streams empty). Exact seven source files and only the new test in owned
+scratch, cleaned after use. No old test rerun, installed-consumer, other
+platform/provider claim or toolchain sidecar migration.

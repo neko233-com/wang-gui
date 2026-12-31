@@ -1,0 +1,47 @@
+import "../src/Input.wang" as Input;
+@Test
+fn ExactUtf16EditPreservesDirectionalSelectionUntilReceipt(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,81,1,1,"A\u{301}汉👩\u{200d}💻x",64,64,0);
+    Assert(doc.ConfigureHistory(1,4,128));
+    Assert(doc.SetDocumentSelectionRange(1,1,81,1,"Byte",3,0).Changed);
+    const plan=doc.PlanDocumentRangeEdit(1,1,81,2,"Utf16",3,8,"👩\u{200d}💻","界",64);
+    Assert(plan.Ok);AssertEq(plan.StartByte,6);AssertEq(plan.EndByte,17);AssertEq(plan.ExpectedBytes,10);
+    Assert(doc.Span().PendingEdit);AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,0);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Assert(!doc.CompleteEdit(g,2,2,"A\u{301}汉文x",2));
+    Assert(doc.CompleteEdit(g,2,2,"A\u{301}汉界x",2));AssertEq(doc.Span().CaretByte,9);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanUndo(2,3).Ok);Assert(doc.CompleteEdit(g,3,3,"A\u{301}汉👩\u{200d}💻x",3));
+    AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,0);
+}
+@Test
+fn ExactRangeEditRefusesInvalidExpectationBoundaryAndLimit(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,82,1,1,"汉\r\nx",32,32,0);
+    Assert(!doc.PlanDocumentRangeEdit(1,1,82,1,"Byte",3,4,"\r","!",32).Ok);
+    AssertEq(doc.PlanDocumentRangeEdit(1,1,82,1,"Utf16",3,4,"y","z",32).Code,"batch_expected");
+    AssertEq(doc.PlanDocumentRangeEdit(1,1,82,1,"Byte",5,3,"x","z",32).Code,"batch_range");
+    AssertEq(doc.PlanDocumentRangeEdit(1,1,82,1,"Ordinal",0,1,"汉","z",32).Code,"invalid_coordinate_kind");
+    AssertEq(doc.PlanDocumentRangeEdit(1,1,82,1,"Byte",5,6,"x","x",32).Code,"no_change");
+    Assert(!doc.PlanDocumentRangeEdit(1,1,83,1,"Byte",0,3,"汉","z",32).Ok);
+    Assert(!doc.PlanDocumentRangeEdit(2,1,82,1,"Byte",0,3,"汉","z",32).Ok);
+    Assert(!doc.PlanDocumentRangeEdit(1,2,82,1,"Byte",0,3,"汉","z",32).Ok);
+    Assert(!doc.PlanDocumentRangeEdit(1,1,82,1,"Utf16",3,3,"","!",5).Ok);
+    AssertEq(doc.Span().AnchorByte,0);AssertEq(doc.Span().CaretByte,0);Assert(!doc.Span().PendingEdit);
+    const insert=doc.PlanDocumentRangeEdit(1,1,82,1,"Utf16",3,3,"","!",32);
+    Assert(insert.Ok);AssertEq(insert.StartByte,5);AssertEq(insert.EndByte,5);AssertEq(insert.ExpectedBytes,7);
+    Assert(doc.CompleteEdit(g,2,2,"汉\r\n!x",1));AssertEq(doc.Span().CaretByte,6);
+}
+@Test
+fn RangeEditAbortAndCompositionDoNotAuthorizeMutation(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,83,1,1,"ab汉",32,32,0);
+    Assert(doc.ConfigureHistory(1,4,64));
+    const first=doc.PlanDocumentRangeEdit(1,1,83,1,"Byte",2,5,"汉","",32);
+    Assert(first.Ok);Assert(!doc.PlanDocumentRangeEdit(1,1,83,2,"Byte",0,1,"a","x",32).Ok);
+    Assert(!doc.CompleteEdit(g,2,2,"ax",1));Assert(doc.AbortPlan(1));
+    AssertEq(doc.Span().CaretByte,0);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Assert(!doc.PlanDocumentRangeEdit(1,1,83,1,"Byte",2,5,"汉","",32).Ok);
+    const second=doc.PlanDocumentRangeEdit(1,1,83,2,"Byte",2,5,"汉","",32);
+    Assert(second.Ok);Assert(doc.CompleteEdit(g,2,2,"ab",2));AssertEq(doc.Span().CaretByte,2);
+    Assert(doc.UpdatePreedit(2,3,"拼",0,3,16));
+    Assert(!doc.PlanDocumentRangeEdit(2,2,83,4,"Byte",0,1,"a","x",32).Ok);Assert(doc.Preedit().Active);
+    Assert(doc.CancelPreedit(2,4));AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanDocumentRangeEdit(2,2,83,5,"Byte",0,1,"a","x",32).Ok);Assert(doc.CompleteEdit(g,3,3,"xb",5));
+}

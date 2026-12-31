@@ -1080,6 +1080,27 @@ pub class TextDocument {
         if(at!=stitched.Len()){return BadPlan("batch_extent");}
         return self.State.PlanSplice(self.Map,revision,serial,first,last,stitched.AsString(),limit);
     }
+    // Trusted app-owned single-range convenience for the existing atomic batch
+    // planner. Resolve both coordinates without mutating the live selection.
+    // Exact expected text and the acknowledged splice remain the authorities.
+    pub fn PlanDocumentRangeEdit(revision:int64,segmentationRevision:int64,owner:int64,serial:int64,kind:string,start:int64,end:int64,expectedText:string,replacement:string,maxResultBytes:int32)->EditPlan{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||
+            self.Map.SegmentationRevision!=segmentationRevision||serial<=self.State.LastSerial){
+            return BadPlan("document_unavailable");
+        }
+        if(kind!="Byte"&&kind!="Utf16"){return BadPlan("invalid_coordinate_kind");}
+        if(maxResultBytes<0){return BadPlan("batch_limit");}
+        const first=self.LocateDocumentBoundary(revision,segmentationRevision,owner,kind,start,false);
+        if(!first.Ok){return BadPlan("invalid_start_boundary");}
+        const last=self.LocateDocumentBoundary(revision,segmentationRevision,owner,kind,end,false);
+        if(!last.Ok){return BadPlan("invalid_end_boundary");}
+        if(first.Ordinal>last.Ordinal){return BadPlan("batch_range");}
+        // Equal supplied texts are not an edit or a claim of source equality.
+        if(expectedText==replacement){return BadPlan("no_change");}
+        const rows:List<BatchTextEdit> = List.New();
+        rows.Push(new BatchTextEdit{StartByte:first.ByteOffset,EndByte:last.ByteOffset,ExpectedText:expectedText,Replacement:replacement});
+        return self.PlanBatchEdits(revision,segmentationRevision,owner,serial,rows,1,maxResultBytes);
+    }
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
