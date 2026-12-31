@@ -535,6 +535,20 @@ fn VisualHitOrdinal(v:VisualIndex,row:int32,x:int64)->int32{
 pub class VisualCaretHit{Ok:bool;Code:string;Row:int32;Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;XQ8:int64;YQ8:int64;HeightQ8:int64;}
 fn BadVisualHit(code:string)->VisualCaretHit{return new VisualCaretHit{Ok:false,Code:code,Row:-1,Ordinal:-1,ByteOffset:0,Utf16Offset:0,XQ8:0,YQ8:0,HeightQ8:0};}
 pub fn RefusedVisualHit(code:string)->VisualCaretHit{return BadVisualHit(code);}
+// Caller-owned continuation of a measured visual caret position. Row
+// explicitly disambiguates the duplicated EGC boundary at wrap joins.
+pub class VisualNavigationResult{
+    Ok:bool;Code:string;Row:int32;Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;
+    XQ8:int64;YQ8:int64;HeightQ8:int64;PreferredXQ8:int64;
+}
+fn BadVisualNavigation(code:string)->VisualNavigationResult{
+    return new VisualNavigationResult{Ok:false,Code:code,Row:-1,Ordinal:-1,ByteOffset:0,Utf16Offset:0,XQ8:0,YQ8:0,HeightQ8:0,PreferredXQ8:0};
+}
+fn MakeVisualNavigation(v:VisualIndex,map:BoundaryMap,row:int32,ordinal:int32,preferred:int64)->VisualNavigationResult{
+    const r=v.Rows.Get(row);
+    return new VisualNavigationResult{Ok:true,Code:"",Row:row,Ordinal:ordinal,ByteOffset:map.Offsets.Get(ordinal),Utf16Offset:map.Utf16Offsets.Get(ordinal),
+        XQ8:VisualX(v,row,ordinal),YQ8:r.Top,HeightQ8:r.Height,PreferredXQ8:preferred};
+}
 pub class VisualRect{Ok:bool;Code:string;Row:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;XQ8:int64;YQ8:int64;WidthQ8:int64;HeightQ8:int64;}
 fn BadVisualRect(code:string)->VisualRect{return new VisualRect{Ok:false,Code:code,Row:-1,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
 fn MakeVisualRect(v:VisualIndex,map:BoundaryMap,row:int32,start:int32,end:int32,width:int64)->VisualRect{
@@ -593,6 +607,39 @@ pub class TextDocument {
         self.State.InputLastSequence=sequence;
         const hit=self.SetCaretFromVisualHit(revision,layoutRevision,xQ8,yQ8,extend);
         if(!hit.Ok){return hit;}self.State.LastSerial=serial;return hit;
+    }
+    // Explicit current row affinity (not a detached hit or forged caret).
+    // Only an actual owned caret ordinal in this exact row is admissible.
+    fn VisualNavigationCaret(revision:int64,layoutRevision:int64,fromRow:int32)->int32{
+        if(!self.VisualAvailable(revision,layoutRevision)||fromRow<0||fromRow>=self.Visual.Rows.Len()){return -1;}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);const r=self.Visual.Rows.Get(fromRow);
+        if(caret<r.Start||caret>r.End){return -1;}return caret;
+    }
+    // Move from the actual current caret along caller-measured rows.
+    // The caller carries the returned PreferredXQ8 and explicit row affinity;
+    // no hidden navigation state or keyboard mapping. Restart after unrelated
+    // selection/edit/reflow. A zero delta refuses; outward clamp at same row
+    // leaves selection untouched and returns its actual measured position.
+    pub fn MoveVisualRows(revision:int64,layoutRevision:int64,fromRow:int32,delta:int64,extend:bool,usePreferredX:bool,preferredXQ8:int64)->VisualNavigationResult{
+        const caret=self.VisualNavigationCaret(revision,layoutRevision,fromRow);
+        if(caret<0||delta==0||(!usePreferredX&&preferredXQ8!=0)||(usePreferredX&&!VisualCoordinate(preferredXQ8))){return BadVisualNavigation("visual_navigation_unavailable");}
+        var preferred=preferredXQ8;if(!usePreferredX){preferred=VisualX(self.Visual,fromRow,caret);}
+        const target=ClampOrdinal(fromRow,delta,self.Visual.Rows.Len()-1);
+        if(target==fromRow){return MakeVisualNavigation(self.Visual,self.Map,fromRow,caret,preferred);}
+        const ordinal=VisualHitOrdinal(self.Visual,target,preferred);
+        if(!self.State.SetExactOrdinal(self.Map,revision,ordinal,extend)){return BadVisualNavigation("selection_unavailable");}
+        self.PreferredColumn= -1;
+        return MakeVisualNavigation(self.Visual,self.Map,target,ordinal,preferred);
+    }
+    // Measured row start/end, not the logical hard-line edge. Even zero
+    // advance stops retain their exact EGC endpoints. Reset preferred X.
+    pub fn MoveVisualRowEdge(revision:int64,layoutRevision:int64,fromRow:int32,end:bool,extend:bool)->VisualNavigationResult{
+        const caret=self.VisualNavigationCaret(revision,layoutRevision,fromRow);
+        if(caret<0){return BadVisualNavigation("visual_navigation_unavailable");}
+        const r=self.Visual.Rows.Get(fromRow);var ordinal=r.Start;if(end){ordinal=r.End;}
+        if(!self.State.SetExactOrdinal(self.Map,revision,ordinal,extend)){return BadVisualNavigation("selection_unavailable");}
+        self.PreferredColumn= -1;
+        return MakeVisualNavigation(self.Visual,self.Map,fromRow,ordinal,VisualX(self.Visual,fromRow,ordinal));
     }
     // The shared wrap boundary has two measured positions; explicit affinity
     // chooses earlier/later row. The app supplies positive caret stroke width.

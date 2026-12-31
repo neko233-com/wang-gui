@@ -188,3 +188,10 @@ bounded detached selected text, exact directional EGC byte/UTF16 ranges and
 trusted app copy-ack recheck before existing acknowledged cut plan. No system
 clipboard access or keyboard shortcut; paste remains existing Replace.
 Actual stock1.0.11 new3+prior48 each Source/WBC/native.
+
+## Measured visual row navigation
+
+See [UnicodeSelection.md](UnicodeSelection.md#measured-visual-vertical-navigation-and-row-edge):
+explicit actual caret row/wrap affinity, caller-owned preferred measured Q8 X,
+wide/short row movement and exact measured row start/end; no keyboard mapping,
+shaping or system input. Actual stock1.0.11 new3+prior51 each Source/WBC/native.

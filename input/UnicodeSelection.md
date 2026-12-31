@@ -267,3 +267,41 @@ wrong owner/revision/segmentation/direction/payload/caps, detached mutation,
 stale/IME/pending/abort and exact cut acknowledgement + undo restoration;
 existing Replace paste path separately retained. No actual clipboard,
 physical key or user input, provider authentication or system integration.
+
+## Measured visual vertical navigation and row edge
+
+`TextDocument.MoveVisualRows(revision,layoutRevision,fromRow,delta,extend,usePreferredX,preferredXQ8)`
+moves from the actual caret in an exact previously prepared caller-measured
+LTR visual row. The explicit source row must contain the current EGC ordinal;
+at a shared wrap stop the caller chooses earlier/later row, not an invented
+implicit affinity. Reuses the same measured nearest stop, tie to earliest
+ordinal, zero advance and out-of-row X clamp as existing visual hit testing.
+The row delta clamps with overflow-safe arithmetic. Zero delta refuses, and
+a nonzero delta clamped to the same row returns actual current position
+without altering selection (even if extend=false).
+
+- On the first move usePreferredX=false and preferredXQ8=0; the initial
+  preferred X is the actual source measured caret X. Carry returned Row and
+  PreferredXQ8 explicitly with usePreferredX=true on subsequent moves.
+  The caller owns continuity, restarting after unrelated selection, edit or
+  reflow; no hidden preferred X state. The preferred X survives shorter
+  rows and restores the nearest stop on wider rows. Both X values are Q8.
+- On successful row movement use the existing exact EGC selection apply:
+  extend=true preserves anchor, false collapses. Returned Row, Ordinal,
+  ByteOffset, Utf16Offset, XQ8, YQ8, HeightQ8 and PreferredXQ8 are detached
+  display information; not a receipt of native input.
+- `MoveVisualRowEdge(revision,layoutRevision,fromRow,end,extend)` moves to
+  exact measured row start/end, even where duplicate X stops exist. Returns
+  actual measured X as new preferred X. This is not a logical hard-line
+  edge or keyboard Home/End mapping.
+- Stale document/layout, wrong row, invalid preferred X, active composition
+  or pending edit refuse without selection changes. Existing hard-line
+  column model, visual hit and selection rectangles remain separate.
+
+Actual Wang1.0.11 Mac ARM64 CWANG=0 strict371/9 and376/10, new3+prior51
+each Source/WBC/native (162 executions) green. Tiny mixed Han/ZWJ/combining
+wide-short-wide rows, reverse selection, shared wrap row, tie/duplicate X,
+huge positive/negative delta clamp, same-row outward no mutation, stale/
+reflow/IME/pending/edit and original hard-line regressions. No actual large
+allocation, keyboard dispatch, shaping/bidi, native provider/renderer or
+physical input claim.

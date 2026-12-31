@@ -1,0 +1,50 @@
+import "../src/Input.wang" as Input;
+import "../src/TextSelection.wang" as TextSelection;
+fn Rows()->List<TextSelection.VisualRowInput>{
+    const r=Input.CreateVisualRows();r.Push(Input.CreateVisualRow(0,5,100,200));r.Push(Input.CreateVisualRow(5,16,400,256));r.Push(Input.CreateVisualRow(16,21,800,300));return r;
+}
+fn Stops()->List<int64>{
+    const x:List<int64> = List.New();x.Push(0);x.Push(500);x.Push(1000);x.Push(1300);
+    x.Push(10);x.Push(100);
+    x.Push(0);x.Push(600);x.Push(1000);x.Push(1200);return x;
+}
+@Test
+fn PreferredMeasuredXAcrossShortWrapAndReverse(){
+    // A(1)中(3)B(1) 👩‍💻(11) C(1)é(3)Z(1), exact EGC stops.
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,401,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,4);
+    const rows=Rows();const x=Stops();Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));
+    const d=doc.MoveVisualRows(1,1,0,1,false,false,0);Assert(d.Ok);AssertEq(d.Row,1);AssertEq(d.ByteOffset,16);AssertEq(d.Utf16Offset,8);AssertEq(d.XQ8,100);AssertEq(d.PreferredXQ8,1000);AssertEq(d.YQ8,400);AssertEq(d.HeightQ8,256);
+    const e=doc.MoveVisualRows(1,1,d.Row,1,true,true,d.PreferredXQ8);Assert(e.Ok);AssertEq(e.Row,2);AssertEq(e.ByteOffset,20);AssertEq(e.Utf16Offset,11);AssertEq(e.XQ8,1000);AssertEq(e.PreferredXQ8,1000);
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,20);
+    const u=doc.MoveVisualRows(1,1,e.Row,-1,true,true,e.PreferredXQ8);Assert(u.Ok);AssertEq(u.Row,1);AssertEq(u.ByteOffset,16);AssertEq(doc.Span().AnchorByte,16);
+    const back=doc.MoveVisualRows(1,1,u.Row,-1,true,true,u.PreferredXQ8);Assert(back.Ok);AssertEq(back.Row,0);AssertEq(back.ByteOffset,4);AssertEq(back.Utf16Offset,2);AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,4);
+    const edge=doc.MoveVisualRowEdge(1,1,0,true,false);Assert(edge.Ok);AssertEq(edge.ByteOffset,5);AssertEq(edge.Row,0);AssertEq(edge.PreferredXQ8,1300);
+    const next=doc.MoveVisualRowEdge(1,1,1,false,false);Assert(next.Ok);AssertEq(next.ByteOffset,5);AssertEq(next.Row,1);AssertEq(next.XQ8,10);AssertEq(next.PreferredXQ8,10);
+}
+@Test
+fn TieZeroAdvanceClampAndExplicitWrapAffinity(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,402,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,5);
+    const rows=Rows();const x=Stops();x.Set(7,600);x.Set(8,600);Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));
+    const at=doc.MoveVisualRows(1,1,1,1,false,true,600);Assert(at.Ok);AssertEq(at.Row,2);AssertEq(at.ByteOffset,17);AssertEq(at.XQ8,600); // duplicate x earliest
+    const tie=doc.MoveVisualRows(1,1,2,-2,false,true,750);Assert(tie.Ok);AssertEq(tie.Row,0);AssertEq(tie.ByteOffset,1);AssertEq(tie.XQ8,500);
+    Assert(!doc.MoveVisualRows(1,1,1,1,false,false,0).Ok);Assert(!doc.MoveVisualRows(1,1,0,0,false,false,0).Ok);
+    Assert(!doc.MoveVisualRows(1,1,0,1,false,false,1).Ok);Assert(!doc.MoveVisualRows(1,1,0,1,false,true,9223372036854775807).Ok);
+    const clamped=doc.MoveVisualRows(1,1,0,9223372036854775807,true,true,600);Assert(clamped.Ok);AssertEq(clamped.Row,2);AssertEq(clamped.ByteOffset,17);AssertEq(doc.Span().AnchorByte,1);
+    const noMove=doc.MoveVisualRows(1,1,2,9223372036854775807,false,true,0);Assert(noMove.Ok);AssertEq(noMove.ByteOffset,17);AssertEq(doc.Span().AnchorByte,1);
+    const top=doc.MoveVisualRows(1,1,2,-9223372036854775808,false,true,0);Assert(top.Ok);AssertEq(top.Row,0);AssertEq(top.ByteOffset,0);
+    Assert(doc.MoveVisualRowEdge(1,1,0,true,false).Ok);AssertEq(doc.VisualCaretRect(1,1,true,1).Row,0);AssertEq(doc.VisualCaretRect(1,1,false,1).Row,1);
+    const end=doc.MoveVisualRowEdge(1,1,1,true,false);Assert(end.Ok);AssertEq(end.ByteOffset,16);AssertEq(end.Row,1);
+}
+@Test
+fn StaleReflowCompositionPendingAndHardLinesStaySeparate(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,403,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,4);
+    const rows=Rows();const x=Stops();Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));
+    Assert(!doc.MoveVisualRows(2,1,0,1,true,false,0).Ok);Assert(!doc.MoveVisualRows(1,2,0,1,true,false,0).Ok);
+    Assert(!doc.MoveVisualRowEdge(1,1,-1,true,false).Ok);AssertEq(doc.Span().CaretByte,4);
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,16));Assert(!doc.MoveVisualRows(1,1,0,1,true,false,0).Ok);Assert(!doc.MoveVisualRowEdge(1,1,0,true,false).Ok);Assert(doc.CancelPreedit(1,2));
+    Assert(doc.PlanEdit(1,3,"Replace","X",64).Ok);Assert(!doc.MoveVisualRows(1,1,0,1,true,false,0).Ok);Assert(doc.AbortPlan(3));AssertEq(doc.Span().CaretByte,4);
+    Assert(doc.PrepareVisualLayout(1,2,rows,x,3,10));Assert(!doc.MoveVisualRows(1,1,0,1,true,false,0).Ok);Assert(doc.MoveVisualRows(1,2,0,1,false,false,0).Ok);
+    AssertEq(doc.HardLinePosition(1).Line,0);Assert(doc.MoveHardLineEdge(1,true,false));AssertEq(doc.Span().CaretByte,21);
+    Assert(doc.MoveVisualRowEdge(1,2,2,false,false).Ok);AssertEq(doc.Span().CaretByte,16);
+    Assert(doc.PlanEdit(1,4,"Replace","X",64).Ok);Assert(doc.CompleteEdit(g,2,2,"A中B👩‍💻XCe\u{301}Z",4));Assert(!doc.MoveVisualRows(2,2,2,1,false,false,0).Ok);
+}
