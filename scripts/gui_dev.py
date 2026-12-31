@@ -1812,6 +1812,35 @@ def capture_sequence_assert(value):
     return {"ok":ok,"code":"ok" if ok else "capture-sequence-assertion-failed","width":width,"height":height,"frameCount":len(frames),"transitionCount":len(results),"passedCount":passed,"failedCount":len(results)-passed,"comparedPixels":charge,"results":results}
 
 
+
+def read_frame_evidence_input(stream):
+    return read_semantic_input(stream,MAX_CAPTURE_DIFF_INPUT,"frame evidence",{"snapshot","capture"},"frame evidence requires snapshot and capture")
+
+
+def frame_evidence_digest(domain,value):
+    # Stable canonical ASCII JSON object/array encoding. Array order is
+    # semantic paint order; page boundaries and object key order are not.
+    raw=json.dumps(value,sort_keys=True,ensure_ascii=True,separators=(",",":"),allow_nan=False).encode("ascii")
+    return digest(domain+b"\0"+raw)
+
+
+def frame_evidence(value):
+    if not isinstance(value,dict) or value.keys()!={"snapshot","capture"}:
+        fail("invalid frame evidence input")
+    identity,rows=snapshot_sequence(value["snapshot"])
+    width,height,data=capture_diff_side(value["capture"])
+    stamp=value["capture"]["expected"]
+    if identity!=(stamp["instance"],stamp["generation"],stamp["frame"],stamp["fingerprint"]):
+        fail("frame evidence snapshot and capture stamp mismatch")
+    semantic_hash=frame_evidence_digest(b"wang-gui-semantic-rows/1",rows)
+    # capture_diff_side already recomputed the exact BMP hash and matched it
+    # against this explicit expected receipt; do not fetch or reopen any file.
+    bmp_hash=stamp["sha256"]
+    authority={"instance":stamp["instance"],"generation":stamp["generation"],"frame":stamp["frame"],"fingerprint":stamp["fingerprint"],"semanticCount":len(rows),"semanticSha256":semantic_hash,"bmpSha256":bmp_hash,"width":width,"height":height,"byteLength":len(data)}
+    evidence_hash=frame_evidence_digest(b"wang-gui-frame-evidence/1",authority)
+    return {"ok":True,"code":"ok","semanticCount":len(rows),"width":width,"height":height,"byteLength":len(data),"semanticSha256":semantic_hash,"bmpSha256":bmp_hash,"evidenceSha256":evidence_hash}
+
+
 def verify_capture_response(active, request, result):
     if result.get("ok") is not True:
         return result
@@ -2279,6 +2308,7 @@ def main():
     commands.add_parser("capture-diff",help="offline exact compare two supplied verified BMP byte receipts from stdin only")
     commands.add_parser("capture-region-assert",help="offline exact assert bounded regions on two supplied verified BMP byte receipts from stdin only")
     commands.add_parser("capture-sequence-assert",help="offline exact assert bounded adjacent verified BMP receipt transitions from stdin only")
+    commands.add_parser("frame-evidence",help="offline bind complete compact semantic snapshot and verified BMP receipt to one exact supplied frame")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -2343,6 +2373,8 @@ def main():
             result=capture_region_assert(read_capture_region_input(sys.stdin.buffer))
         elif args.command=="capture-sequence-assert":
             result=capture_sequence_assert(read_capture_sequence_input(sys.stdin.buffer))
+        elif args.command=="frame-evidence":
+            result=frame_evidence(read_frame_evidence_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
