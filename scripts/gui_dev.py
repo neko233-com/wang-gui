@@ -1762,6 +1762,56 @@ def capture_region_assert(value):
     return {"ok":ok,"code":"ok" if ok else "capture-region-assertion-failed","width":width,"height":height,"regionCount":len(results),"passedCount":passed,"failedCount":len(results)-passed,"comparedPixels":charge,"headerEqual":before[:54]==after[:54],"byteIdentical":identical,"results":results}
 
 
+
+MAX_CAPTURE_SEQUENCE_FRAMES=8
+MAX_CAPTURE_SEQUENCE_PIXELS=2097152
+
+
+def read_capture_sequence_input(stream):
+    return read_semantic_input(stream,MAX_CAPTURE_DIFF_INPUT,"capture sequence assertion",{"frames","steps"},"capture sequence assertion requires frames and steps")
+
+
+def capture_sequence_assert(value):
+    if (not isinstance(value,dict) or value.keys()!={"frames","steps"} or not isinstance(value["frames"],list) or
+        not 2<=len(value["frames"])<=MAX_CAPTURE_SEQUENCE_FRAMES or not isinstance(value["steps"],list) or
+        len(value["steps"])!=len(value["frames"])-1):
+        fail("invalid capture sequence assertion count")
+    for step in value["steps"]:
+        if (not isinstance(step,dict) or step.keys()!={"frame","pixels"} or not isinstance(step["frame"],str) or
+            step["frame"] not in ("same","advance") or not isinstance(step["pixels"],str) or step["pixels"] not in ("equal","different")):
+            fail("invalid capture sequence transition expectation")
+    # Validate every complete receipt, exact bytes, geometry, generation and
+    # temporal identity before performing any adjacent pixel comparison.
+    frames=[];observed=[];previous=None
+    width=height=0;instance=generation=None;charge=0
+    for side in value["frames"]:
+        w,h,data=capture_diff_side(side);stamp=side["expected"]
+        if previous is None:
+            width,height=w,h;instance=stamp["instance"];generation=stamp["generation"]
+            charge=(len(value["frames"])-1)*width*height
+            if charge>MAX_CAPTURE_SEQUENCE_PIXELS:
+                fail("capture sequence comparison budget exceeded")
+        else:
+            if (w,h)!=(width,height) or stamp["instance"]!=instance or stamp["generation"]!=generation:
+                fail("capture sequence geometry or generation mismatch")
+            advance=stamp["frame"]>previous["frame"]
+            if stamp["frame"]<previous["frame"] or (stamp["fingerprint"]!=previous["fingerprint"])!=advance:
+                fail("capture sequence contradictory revision or fingerprint")
+            observed.append("advance" if advance else "same")
+        frames.append(data);previous=stamp
+    results=[];passed=0
+    for index,step in enumerate(value["steps"]):
+        before,after=frames[index],frames[index+1]
+        identical=before==after
+        count,bbox,maximum=(0,None,0) if identical else scan_capture_rect(before,after,width,height,0,0,width,height)
+        pixels="equal" if count==0 else "different"
+        frame_pass=observed[index]==step["frame"];pixels_pass=pixels==step["pixels"];success=frame_pass and pixels_pass
+        passed+=success
+        results.append({"transition":index,"passed":success,"framePassed":frame_pass,"pixelPassed":pixels_pass,"frameReason":("matched-" if frame_pass else "unexpected-")+observed[index],"pixelReason":("matched-" if pixels_pass else "unexpected-")+pixels,"changedPixels":count,"bbox":bbox,"maxChannelDelta":maximum,"headerEqual":before[:54]==after[:54],"byteIdentical":identical})
+    ok=passed==len(results)
+    return {"ok":ok,"code":"ok" if ok else "capture-sequence-assertion-failed","width":width,"height":height,"frameCount":len(frames),"transitionCount":len(results),"passedCount":passed,"failedCount":len(results)-passed,"comparedPixels":charge,"results":results}
+
+
 def verify_capture_response(active, request, result):
     if result.get("ok") is not True:
         return result
@@ -2228,6 +2278,7 @@ def main():
     commands.add_parser("test-shard-report",help="offline aggregate bounded compact suite reports from stdin only")
     commands.add_parser("capture-diff",help="offline exact compare two supplied verified BMP byte receipts from stdin only")
     commands.add_parser("capture-region-assert",help="offline exact assert bounded regions on two supplied verified BMP byte receipts from stdin only")
+    commands.add_parser("capture-sequence-assert",help="offline exact assert bounded adjacent verified BMP receipt transitions from stdin only")
     diff=commands.add_parser("semantic-diff",help="offline compare two complete compact snapshot page sequences from stdin only")
     diff.add_argument("--offset",type=int,default=0)
     diff.add_argument("--limit",type=int,default=32)
@@ -2290,6 +2341,8 @@ def main():
             result=capture_diff(read_capture_diff_input(sys.stdin.buffer))
         elif args.command=="capture-region-assert":
             result=capture_region_assert(read_capture_region_input(sys.stdin.buffer))
+        elif args.command=="capture-sequence-assert":
+            result=capture_sequence_assert(read_capture_sequence_input(sys.stdin.buffer))
         else:
             result=command(args)
     except (Refused, OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
