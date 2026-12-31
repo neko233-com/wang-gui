@@ -88,3 +88,31 @@ These are pure synthetic adapter tests, not physical keyboards/IME, native
 layout detection, OS input authentication or application commands outside the
 text document. Actual official Wang1.0.11 Mac ARM64 CWANG=0 new3 and prior33
 affected cases each Source/WBC/native green.
+
+## Bound plain logical editing
+
+After reducing a fresh press, call `DispatchLogicalEditCommand(document, scope,
+documentRevision, serial, maxResultBytes)` on the same armed KeyboardInput.
+It routes only logical HID Left/Right with no modifiers or Shift and
+Backspace/Delete without modifiers. The same fresh press slot and exact
+owner/surface/target revision, scope, sequence and serial guard used by existing
+word/primary commands apply. No caller-supplied detached key action can authorize
+routing; a word/primary chord remains available only to its proper dispatcher.
+
+Left/Right moves one committed extended grapheme boundary (EGC), collapses an
+existing selection toward the arrow without Shift, and extends directionally
+with Shift. At an edge with no effect the observation is retired without an edit
+serial. Backspace/Delete reuse the existing bounded EGC splice planner: selected
+range or one adjacent grapheme; the app must acknowledge the exact resulting
+text via CompleteEdit or abort. A refused edge/output cap retires only the
+observation; no change to committed text/history and no replay. An admitted
+splice or actual move consumes the edit serial. Existing undo/redo semantics
+remain intact. Invalid chord/binding/limit, IME, repeat, reset and disarm reject;
+no hidden system key mapping, native/physical input, visual bidi arrows,
+clipboard or provider claim. Scoped actual released
+Wang 1.1.0 macOS ARM64, CWANG=0: strict ownership check 393 functions/10
+modules, zero diagnostics; the four new PlainEditCommand tests each passed
+Source/WBC/native (4/4 each, zero failed/skipped/unsupported). Only the new
+affected file was executed; no historical test rerun or package/platform
+compatibility requalification. The existing package toolchain sidecar remains
+unchanged at 1.0.11 pending separate migration review.
