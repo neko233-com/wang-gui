@@ -111,6 +111,27 @@ pub class LiteralSearchPage{
 fn BadLiteralPage(code:string)->LiteralSearchPage{
     return new LiteralSearchPage{Ok:false,Code:code,Owner:0,Revision:0,SegmentationRevision:0,NextByte: -1,ScannedBytes:0,Hits:List.New()};
 }
+// Exact detached committed coordinate lookup, no text echo. Optional hard
+// line information refers only to an already prepared exact CR/LF/CRLF map.
+pub class DocumentBoundaryView{
+    Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
+    Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;TotalClusters:int32;TotalBytes:int32;TotalUtf16:int32;
+    Line:int32;LineCount:int32;Column:int32;LineStartByte:int32;LineEndByte:int32;LineStartUtf16:int32;LineEndUtf16:int32;
+}
+fn BadDocumentBoundary(code:string)->DocumentBoundaryView{
+    return new DocumentBoundaryView{Ok:false,Code:code,Owner:0,Revision:0,SegmentationRevision:0,
+        Ordinal: -1,ByteOffset:0,Utf16Offset:0,TotalClusters:0,TotalBytes:0,TotalUtf16:0,
+        Line: -1,LineCount:0,Column: -1,LineStartByte:0,LineEndByte:0,LineStartUtf16:0,LineEndUtf16:0};
+}
+pub class DocumentTextPage{
+    Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
+    StartOrdinal:int32;EndOrdinal:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;
+    NextByte:int32;RequiredBytes:int32;Text:string;
+}
+fn BadDocumentPage(code:string)->DocumentTextPage{
+    return new DocumentTextPage{Ok:false,Code:code,Owner:0,Revision:0,SegmentationRevision:0,
+        StartOrdinal:0,EndOrdinal:0,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0,NextByte: -1,RequiredBytes:0,Text:""};
+}
 pub class EditPlan {
     readonly Ok:bool;readonly Code:string;readonly Owner:int64;readonly Revision:int64;
     readonly Serial:int64;readonly StartByte:int32;readonly EndByte:int32;readonly Replacement:string;
@@ -798,6 +819,55 @@ pub class TextDocument {
     }
     pub fn PlanUndo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,-1);}
     pub fn PlanRedo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,1);}
+    // Exact coordinate lookup on one owned committed snapshot. No snapping,
+    // no caret move, no hidden line build and no source text.
+    pub fn LocateDocumentBoundary(revision:int64,segmentationRevision:int64,owner:int64,kind:string,value:int64,includeHardLine:bool)->DocumentBoundaryView{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||self.Map.SegmentationRevision!=segmentationRevision){return BadDocumentBoundary("document_unavailable");}
+        if(value<0||value>2147483647){return BadDocumentBoundary("invalid_boundary");}
+        const input=value as int32;const last=self.Map.Offsets.Len()-1;var ordinal:int32= -1;
+        if(kind=="Ordinal"){if(input<=last){ordinal=input;}}
+        else{if(kind=="Byte"){ordinal=ResolveExact(self.Map,input);}else{if(kind=="Utf16"){
+            var lo:int32=0;var hi=self.Map.Utf16Offsets.Len();
+            while(lo<hi){const mid=lo+(hi-lo)/2;if(self.Map.Utf16Offsets.Get(mid)<input){lo=mid+1;}else{hi=mid;}}
+            if(lo<=last&&self.Map.Utf16Offsets.Get(lo)==input){ordinal=lo;}
+        }else{return BadDocumentBoundary("invalid_coordinate_kind");}}}
+        if(ordinal<0){return BadDocumentBoundary("invalid_boundary");}
+        var line:int32= -1;var lineCount:int32=0;var column:int32= -1;
+        var lineStart:int32=0;var lineEnd:int32=0;var lineStart16:int32=0;var lineEnd16:int32=0;
+        if(includeHardLine){
+            if(!HardLinesMatch(self.HardLines,self.Map)){return BadDocumentBoundary("line_index_unprepared");}
+            line=HardLineAt(self.HardLines,ordinal);if(line<0){return BadDocumentBoundary("invalid_line_boundary");}
+            lineCount=self.HardLines.Starts.Len();const a=self.HardLines.Starts.Get(line);const b=self.HardLines.Ends.Get(line);
+            column=ordinal-a;lineStart=self.Map.Offsets.Get(a);lineEnd=self.Map.Offsets.Get(b);lineStart16=self.Map.Utf16Offsets.Get(a);lineEnd16=self.Map.Utf16Offsets.Get(b);
+        }
+        return new DocumentBoundaryView{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,
+            Ordinal:ordinal,ByteOffset:self.Map.Offsets.Get(ordinal),Utf16Offset:self.Map.Utf16Offsets.Get(ordinal),
+            TotalClusters:last,TotalBytes:self.Map.Text.Len(),TotalUtf16:self.Map.Utf16Offsets.Get(last),
+            Line:line,LineCount:lineCount,Column:column,LineStartByte:lineStart,LineEndByte:lineEnd,LineStartUtf16:lineStart16,LineEndUtf16:lineEnd16};
+    }
+    // Explicit requested range only. Return the maximal whole EGC prefix
+    // that fits both caps; no hidden text outside the requested range.
+    pub fn ReadDocumentPage(revision:int64,segmentationRevision:int64,owner:int64,fromByte:int32,endByte:int32,maxBytes:int32,maxClusters:int32)->DocumentTextPage{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||self.Map.SegmentationRevision!=segmentationRevision){return BadDocumentPage("document_unavailable");}
+        if(maxBytes<1||maxBytes>65536||maxClusters<1||maxClusters>256){return BadDocumentPage("page_limit");}
+        const first=ResolveExact(self.Map,fromByte);const requestedEnd=ResolveExact(self.Map,endByte);
+        if(first<0||requestedEnd<first){return BadDocumentPage("invalid_range");}
+        const from16=self.Map.Utf16Offsets.Get(first);
+        if(first==requestedEnd){return new DocumentTextPage{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,
+            StartOrdinal:first,EndOrdinal:first,StartByte:fromByte,EndByte:fromByte,StartUtf16:from16,EndUtf16:from16,NextByte: -1,RequiredBytes:0,Text:""};}
+        var cap64:int64=(fromByte as int64)+(maxBytes as int64);if(cap64>endByte as int64){cap64=endByte as int64;}
+        const cap=cap64 as int32;var last=LowerBound(self.Map,cap);if(self.Map.Offsets.Get(last)>cap){last-=1;}
+        if(last-first>maxClusters){last=first+maxClusters;}
+        if(last==first){
+            const required=self.Map.Offsets.Get(first+1)-fromByte;
+            return new DocumentTextPage{Ok:false,Code:"page_cluster_limit",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,
+                StartOrdinal:first,EndOrdinal:first,StartByte:fromByte,EndByte:fromByte,StartUtf16:from16,EndUtf16:from16,NextByte:fromByte,RequiredBytes:required,Text:""};
+        }
+        const after=self.Map.Offsets.Get(last);var next=after;if(last==requestedEnd){next= -1;}
+        const copied=self.Map.Text.Slice(fromByte,after);
+        return new DocumentTextPage{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,
+            StartOrdinal:first,EndOrdinal:last,StartByte:fromByte,EndByte:after,StartUtf16:from16,EndUtf16:self.Map.Utf16Offsets.Get(last),NextByte:next,RequiredBytes:0,Text:copied.AsString()};
+    }
     // Exact literal, case-sensitive UTF8 search over the owned committed
     // map. Candidate starts belong to [fromByte,cut), with bounded lookahead
     // so a byte-budget seam cannot lose a match. No source text echo.

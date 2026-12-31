@@ -211,3 +211,11 @@ bounded case-sensitive UTF8 literal search, exact EGC/UTF16 result spans,
 nonoverlapping accepted hits and explicit cursor paging with bounded lookahead.
 No raw text echo or mutation; existing batch planner separately revalidates
 expected text and ranges. Actual stock1.0.11 new3+prior57 each Source/WBC/native.
+
+## Document inspection and text pages
+
+See [UnicodeSelection.md](UnicodeSelection.md#exact-document-inspection-and-bounded-text-pages):
+exact owned byte/UTF16/ordinal coordinate lookup with optional prepared logical
+hard line, and explicit bounded whole-EGC text slices (64KiB/256) with exact
+endpoints and oversized required-byte refusal. No text echo in coordinate query
+or implicit access/mutation. Actual stock1.0.11 new3+prior60 each Source/WBC/native.

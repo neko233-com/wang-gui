@@ -385,3 +385,39 @@ ZWJ emoji, combining selection, byte budget crossing/empty advance/EOF,
 nonoverlap and U+0600 Prepend rejected-interior overlap fallback, exact
 UTF16 offsets, stale/owner/cap/IME/pending, detached result and existing
 verified batch edit. No giant actual allocation, file or system access.
+
+## Exact document inspection and bounded text pages
+
+`TextDocument.LocateDocumentBoundary(revision,segmentationRevision,owner,kind,value,includeHardLine)`
+queries the exact current owned committed map without moving the caret.
+Kind is Byte, Utf16 or Ordinal; an exact EGC boundary is required (no snap
+inside a Unicode scalar, surrogate pair, combining cluster, ZWJ or CRLF).
+Detached result returns owner/revisions, ordinal, UTF8 byte and UTF16
+offset plus total clusters/bytes/UTF16. No text echo.
+
+- Optional hard-line information requires the existing exact index from
+  `PrepareHardLines`; no hidden build. Returns zero-based line and EGC
+  column, line count and byte/UTF16 line range excluding CR/LF/CRLF
+  terminator. The old hard-line model is reused, not soft wrapping or
+  glyph positions; omitted line information uses line/column -1.
+- `ReadDocumentPage(revision,segmentationRevision,owner,fromByte,endByte,maxBytes,maxClusters)`
+  explicitly requests a half-open old-document EGC byte range. Both
+  endpoints must be exact. Caps1..64KiB and1..256 EGC, maximal whole
+  prefix under both caps via existing map offsets; copy only that
+  requested admitted slice. Returns detached text, start/end ordinal,
+  UTF8 byte and UTF16 offsets and NextByte (or -1 at requested end).
+  Empty range succeeds empty EOF. If the first requested EGC cannot
+  fit, fixed page_cluster_limit with exact RequiredBytes, empty text,
+  same cursor/no advance and no partial copy.
+- Exact current owner/revisions and committed state required, stale,
+  foreign, active preedit or pending edits refuse. No document, selection,
+  serial, history or line-cache mutation. Detached coordinates are not
+  edit authority, and pages never infer additional text requests.
+
+Actual stock Wang1.0.11 Mac ARM64 CWANG=0 strict380/9 and383/10,
+new3+prior60 each Source/WBC/native (189 executions) first-run green.
+Tiny mixed Han/emoji/combining/CRLF byte/UTF16/ordinal and line ranges,
+interior refusal, explicit whole-cluster page byte/cluster caps,
+oversized required bytes, empty/EOF, detached text and stale after
+acknowledged edit/IME/pending/foreign controls. No actual giant allocation,
+system access or file editing.

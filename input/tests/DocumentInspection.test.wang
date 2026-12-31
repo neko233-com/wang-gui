@@ -1,0 +1,39 @@
+import "../src/Input.wang" as Input;
+@Test
+fn ExactMixedByteUtf16OrdinalAndPreparedHardLines(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,701,1,1,"A中🙂e\u{301}\r\nZ",64,32,4);
+    const b=doc.LocateDocumentBoundary(1,1,701,"Byte",8,false);Assert(b.Ok);AssertEq(b.Owner,701);AssertEq(b.Revision,1);AssertEq(b.SegmentationRevision,1);AssertEq(b.Ordinal,3);AssertEq(b.ByteOffset,8);AssertEq(b.Utf16Offset,4);AssertEq(b.TotalClusters,6);AssertEq(b.TotalBytes,14);AssertEq(b.TotalUtf16,9);AssertEq(b.Line,-1);
+    const u=doc.LocateDocumentBoundary(1,1,701,"Utf16",2,false);Assert(u.Ok);AssertEq(u.ByteOffset,4);AssertEq(u.Ordinal,2);
+    const end=doc.LocateDocumentBoundary(1,1,701,"Ordinal",6,false);Assert(end.Ok);AssertEq(end.ByteOffset,14);AssertEq(end.Utf16Offset,9);
+    Assert(!doc.LocateDocumentBoundary(1,1,701,"Utf16",3,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Utf16",5,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Byte",12,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Utf16",7,false).Ok);
+    Assert(!doc.LocateDocumentBoundary(1,1,701,"Byte",5,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Ordinal",7,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Other",0,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,701,"Byte",9223372036854775807,false).Ok);
+    Assert(!doc.LocateDocumentBoundary(1,1,701,"Byte",11,true).Ok);Assert(doc.PrepareHardLines(1,2));
+    const line=doc.LocateDocumentBoundary(1,1,701,"Byte",11,true);Assert(line.Ok);AssertEq(line.Line,0);AssertEq(line.LineCount,2);AssertEq(line.Column,4);AssertEq(line.LineStartByte,0);AssertEq(line.LineEndByte,11);AssertEq(line.LineStartUtf16,0);AssertEq(line.LineEndUtf16,6);
+    const next=doc.LocateDocumentBoundary(1,1,701,"Byte",13,true);Assert(next.Ok);AssertEq(next.Line,1);AssertEq(next.Column,0);AssertEq(next.LineStartByte,13);AssertEq(next.LineEndByte,14);AssertEq(next.LineStartUtf16,8);AssertEq(next.LineEndUtf16,9);
+    b.Ordinal=0;AssertEq(doc.LocateDocumentBoundary(1,1,701,"Byte",8,false).Ordinal,3);AssertEq(doc.Span().CaretByte,4);
+}
+@Test
+fn ExplicitBoundedWholeClusterPagesAndOversizedRefusal(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,702,1,1,"A中🙂e\u{301}\r\nZ",64,32,0);
+    const a=doc.ReadDocumentPage(1,1,702,1,14,7,2);Assert(a.Ok);AssertEq(a.Text,"中🙂");AssertEq(a.Owner,702);AssertEq(a.Revision,1);AssertEq(a.SegmentationRevision,1);AssertEq(a.StartOrdinal,1);AssertEq(a.EndOrdinal,3);AssertEq(a.StartByte,1);AssertEq(a.EndByte,8);AssertEq(a.StartUtf16,1);AssertEq(a.EndUtf16,4);AssertEq(a.NextByte,8);
+    const small=doc.ReadDocumentPage(1,1,702,a.NextByte,14,2,2);Assert(!small.Ok);AssertEq(small.Code,"page_cluster_limit");AssertEq(small.RequiredBytes,3);AssertEq(small.NextByte,8);AssertEq(small.Text,"");AssertEq(small.EndByte,8);
+    const b=doc.ReadDocumentPage(1,1,702,small.NextByte,14,5,2);Assert(b.Ok);AssertEq(b.Text,"e\u{301}\r\n");AssertEq(b.StartUtf16,4);AssertEq(b.EndUtf16,8);AssertEq(b.NextByte,13);
+    const c=doc.ReadDocumentPage(1,1,702,b.NextByte,14,1,1);Assert(c.Ok);AssertEq(c.Text,"Z");AssertEq(c.NextByte,-1);AssertEq(c.EndUtf16,9);
+    const bounded=doc.ReadDocumentPage(1,1,702,1,4,64,256);Assert(bounded.Ok);AssertEq(bounded.Text,"中");AssertEq(bounded.NextByte,-1);
+    const clusterCap=doc.ReadDocumentPage(1,1,702,1,14,64,1);Assert(clusterCap.Ok);AssertEq(clusterCap.Text,"中");AssertEq(clusterCap.NextByte,4);
+    const empty=doc.ReadDocumentPage(1,1,702,4,4,1,1);Assert(empty.Ok);AssertEq(empty.Text,"");AssertEq(empty.NextByte,-1);AssertEq(empty.StartOrdinal,2);AssertEq(empty.EndOrdinal,2);
+    Assert(!doc.ReadDocumentPage(1,1,702,5,14,64,256).Ok);Assert(!doc.ReadDocumentPage(1,1,702,1,12,64,256).Ok);Assert(!doc.ReadDocumentPage(1,1,702,4,1,64,256).Ok);
+    Assert(!doc.ReadDocumentPage(1,1,702,0,14,65537,1).Ok);Assert(!doc.ReadDocumentPage(1,1,702,0,14,64,257).Ok);Assert(!doc.ReadDocumentPage(1,1,702,0,14,0,1).Ok);
+    a.Text="detached";a.EndByte=0;AssertEq(doc.ReadDocumentPage(1,1,702,1,8,7,2).Text,"中🙂");AssertEq(doc.Span().CaretByte,0);
+}
+@Test
+fn StaleAfterEditPendingImeOwnerAndEmptySnapshot(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,703,1,1,"A中B",32,16,1);Assert(doc.ConfigureHistory(1,4,64));
+    Assert(!doc.LocateDocumentBoundary(2,1,703,"Byte",1,false).Ok);Assert(!doc.LocateDocumentBoundary(1,2,703,"Byte",1,false).Ok);Assert(!doc.LocateDocumentBoundary(1,1,704,"Byte",1,false).Ok);
+    Assert(!doc.ReadDocumentPage(1,1,704,0,5,32,16).Ok);Assert(!doc.ReadDocumentPage(1,2,703,0,5,32,16).Ok);
+    Assert(doc.PrepareHardLines(1,1));Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));Assert(!doc.LocateDocumentBoundary(1,1,703,"Byte",1,false).Ok);Assert(!doc.ReadDocumentPage(1,1,703,0,5,32,16).Ok);Assert(doc.CancelPreedit(1,2));
+    Assert(doc.PlanEdit(1,3,"Replace","拼",32).Ok);Assert(!doc.LocateDocumentBoundary(1,1,703,"Byte",1,false).Ok);Assert(!doc.ReadDocumentPage(1,1,703,0,5,32,16).Ok);Assert(doc.CompleteEdit(g,2,2,"A拼中B",3));
+    Assert(!doc.ReadDocumentPage(1,1,703,0,5,32,16).Ok);Assert(!doc.LocateDocumentBoundary(2,2,703,"Byte",4,true).Ok);
+    const fresh=doc.ReadDocumentPage(2,2,703,0,8,32,16);Assert(fresh.Ok);AssertEq(fresh.Text,"A拼中B");AssertEq(doc.HistoryStatus(2).UndoCount,1);Assert(doc.PrepareHardLines(2,1));AssertEq(doc.LocateDocumentBoundary(2,2,703,"Byte",4,true).Column,2);
+    const none=Input.CreateTextDocument(g,704,1,1,"",16,16,0);const zero=none.LocateDocumentBoundary(1,1,704,"Ordinal",0,false);Assert(zero.Ok);AssertEq(zero.TotalClusters,0);AssertEq(zero.TotalUtf16,0);const empty=none.ReadDocumentPage(1,1,704,0,0,1,1);Assert(empty.Ok);AssertEq(empty.NextByte,-1);AssertEq(empty.Text,"");
+}
