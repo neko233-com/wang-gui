@@ -143,6 +143,14 @@ provider acceptance remains pending.
 app acknowledgement, IME commit history and directional EGC restoration. No
 physical shortcut, clipboard or native input claim.
 
+## Pure primary text shortcuts
+
+`KeyboardInput.DispatchPrimaryShortcut(document,policy,scope,documentRevision,serial)` binds a fresh internally reduced WGIE A/Z/Y key press to the already armed exact app-owned text document. Caller explicitly chooses `Ctrl` (Ctrl+A, Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y) or `Super` (Super+A, Super+Z, Super+Shift+Z); Caps ignored, no Alt/other modifier, no repeat. Physical HID A=4, Z=29, Y=28 are provider observations, not a platform key mapping. Wrong owner/surface/target revision/scope/document revision/serial, inactive/reset/disarmed/preedit/pending, unsupported chord, or stale/replayed observation refuses. The route does not take a caller-supplied KeyboardAction: a detached action mutated by the app cannot forge a fresh press. Fresh observation is cleared on next observation/batch, target reset, text disarm or explicit clock frame; recognized and admitted dispatch retires once even if history has no applicable entry.
+
+SelectAll reuses exact EGC selection and returns consumed with no edit/commit; Undo/Redo return the existing exact whole snapshot EditPlan in a PrimaryShortcutResult and require **existing** CompleteEdit/AbortPlan; no implicit document text or history movement. History unavailable returns a consumed refusal, without selection/history change; new admitted press required. Existing direct history APIs unchanged. The low-level document RoutePrimaryShortcut is a trusted app-route helper with bound input sequence and serial guards, like RoutedCommit, not authentication of arbitrary caller-provided OS events; use the keyboard dispatch for fresh reducer authority. No clipboard, native focus/key mapping, global hotkeys, or physical input claim.
+
+Actual Wang1.0.11 Apple ARM64 stock CWANG=0 strict312/9 and317/10 zero diagnostics, three new primary shortcut cases and 25 unchanged related Keyboard6/KeyboardSelection1/TextHistory6/FocusOrder5/TextSelection7 each Source/WBC/native green (84 executions). Unicode EGC select-all exact bytes0→6 and UTF16 0→3, actual reducer action mutation ignored, duplicate/host+clock repeat, Ctrl/Super/Alt and owner/modal/IME/reset guards, exact directional undo/redo whole text acknowledgement and abort no replay.
+
 ## Scroll motion
 
 See [ScrollMotion.md](ScrollMotion.md) for deterministic Q8 motion, exact

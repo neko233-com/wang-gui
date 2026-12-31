@@ -1,0 +1,68 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,flags:int32,mods:int32,seq:int64,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};
+}
+fn Single(surface:int64,base:int64,event:Input.InputEvent)->bytes{
+    const rows:List<Input.InputEvent> = List.New();
+    rows.Push(new Input.InputEvent{Kind:event.Kind,Flags:event.Flags,Modifiers:event.Modifiers,Sequence:event.Sequence,TimeMicros:event.TimeMicros,XQ8:0,YQ8:0,A:event.A,B:event.B,C:0,D:0,Text:event.Text});
+    const batch=Input.Encode(surface,base,base,rows);Assert(batch.Ok);return batch.Data;
+}
+@Test
+fn FreshCtrlSelectAllExactEgcAndOwner(){
+    const k=Input.CreateKeyboard(71,1,0,0,0);const g=Input.CreateGraphemeSegmenter();
+    Assert(k.Begin(Single(71,0,Event(10,0,0,1,1,0,""))));AssertEq(k.Next().Action,"FocusGained");
+    Assert(k.SetTarget(42,9,1));Assert(k.ArmText(1,1));
+    const doc=Input.CreateTextDocument(g,42,1,1,"A\u{301}中",64,64,3);const other=Input.CreateTextDocument(g,43,1,1,"B",64,64,0);
+    Assert(Input.BindKeyboardSelection(doc,k));Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,1).Ok);
+    Assert(k.Begin(Single(71,1,Event(5,0,18,2,4,0,""))));const action=k.Next();AssertEq(action.Action,"KeyPress");action.KeyUsage=29; // detached object is not authority
+    Assert(!k.DispatchPrimaryShortcut(other,"Ctrl",9,1,1).Ok);Assert(!k.DispatchPrimaryShortcut(doc,"Super",9,1,1).Ok);
+    Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",8,1,1).Ok);Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,2,1).Ok);Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,0).Ok);
+    const selected=k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,1);Assert(selected.Ok&&selected.Consumed&&!selected.NeedsCommit&&!selected.Plan.Ok);AssertEq(selected.Command,"SelectAll");
+    const span=doc.Span();AssertEq(span.AnchorByte,0);AssertEq(span.CaretByte,6);AssertEq(span.CaretUtf16,3);AssertEq(span.Revision,1);Assert(!span.PendingEdit);
+    Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,2).Ok);Assert(!doc.RoutePrimaryShortcut(71,1,2,1,2,"SelectAll").Ok);
+    Assert(!doc.PlanEdit(1,1,"Replace","x",64).Ok); // select-all consumed app serial
+    Assert(k.AllowRepeat(4,1,true));
+    Assert(k.Begin(Single(71,2,Event(5,1,18,3,4,0,""))));AssertEq(k.Next().Action,"KeyRepeat");Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,2).Ok);
+    Assert(k.Begin(Single(71,3,Event(5,0,18,4,4,0,""))));AssertEq(k.Next().Action,"DuplicateKeyDown");Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,2).Ok);
+    Assert(k.Begin(Single(71,4,Event(6,0,18,5,4,0,""))));AssertEq(k.Next().Action,"KeyRelease");
+    Assert(k.Begin(Single(71,5,Event(5,0,6,6,4,0,""))));AssertEq(k.Next().Action,"KeyPress");Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,2).Ok);
+    AssertEq(doc.Span().CaretByte,6);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+}
+@Test
+fn CtrlUndoRedoUseExactAcknowledgementAndConsumedAbort(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,42,1,1,"A\u{301}B",64,64,4);
+    Assert(doc.ConfigureHistory(1,4,64));Assert(doc.SetCaretByte(1,0,true));Assert(doc.PlanEdit(1,1,"Replace","x",64).Ok);Assert(doc.CompleteEdit(g,2,2,"x",1));
+    const k=Input.CreateKeyboard(72,0,0,0,0);Assert(k.Begin(Single(72,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(42,9,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(k.Begin(Single(72,1,Event(5,0,2,2,29,0,""))));k.Next();
+    const undo=k.DispatchPrimaryShortcut(doc,"Ctrl",9,2,2);Assert(undo.Ok&&undo.Consumed&&undo.NeedsCommit&&undo.Plan.Ok);AssertEq(undo.Command,"Undo");AssertEq(undo.Plan.Replacement,"A\u{301}B");AssertEq(undo.Plan.ExpectedBytes,4);
+    AssertEq(doc.HistoryStatus(2).UndoCount,1);Assert(!doc.CompleteEdit(g,3,3,"A\u{301}C",2));Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,2,3).Ok);
+    Assert(doc.AbortPlan(2));Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,2,3).Ok);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(k.Begin(Single(72,2,Event(6,0,2,3,29,0,""))));k.Next();Assert(k.Begin(Single(72,3,Event(5,0,2,4,29,0,""))));k.Next();
+    const again=k.DispatchPrimaryShortcut(doc,"Ctrl",9,2,3);Assert(again.Ok&&again.NeedsCommit);Assert(doc.CompleteEdit(g,3,3,"A\u{301}B",3));
+    AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,0);AssertEq(doc.HistoryStatus(3).RedoCount,1);
+    Assert(k.Begin(Single(72,4,Event(6,0,2,5,29,0,""))));k.Next();Assert(k.Begin(Single(72,5,Event(5,0,3,6,29,0,""))));k.Next();
+    const redo=k.DispatchPrimaryShortcut(doc,"Ctrl",9,3,4);Assert(redo.Ok&&redo.NeedsCommit);AssertEq(redo.Command,"Redo");AssertEq(redo.Plan.Replacement,"x");Assert(doc.CompleteEdit(g,4,4,"x",4));
+    AssertEq(doc.HistoryStatus(4).UndoCount,1);AssertEq(doc.HistoryStatus(4).RedoCount,0);
+    Assert(k.Begin(Single(72,6,Event(6,0,3,7,29,0,""))));k.Next();Assert(k.Begin(Single(72,7,Event(5,0,2,8,28,0,""))));k.Next();
+    const unavailable=k.DispatchPrimaryShortcut(doc,"Ctrl",9,4,5);Assert(!unavailable.Ok&&unavailable.Consumed&&!unavailable.NeedsCommit);AssertEq(unavailable.Command,"Redo");Assert(!doc.RoutePrimaryShortcut(72,1,8,4,6,"Undo").Ok);Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,4,6).Ok);AssertEq(doc.HistoryStatus(4).UndoCount,1);
+}
+@Test
+fn SuperPolicyImeModalRetargetResetAndClockBarrier(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,42,1,1,"AB",64,64,1);
+    Assert(doc.ConfigureHistory(1,4,64));Assert(doc.PlanEdit(1,1,"Replace","x",64).Ok);Assert(doc.CompleteEdit(g,2,2,"AxB",1));
+    const k=Input.CreateKeyboard(73,2,2,2,1);Assert(k.Begin(Single(73,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(42,3,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(k.Begin(Single(73,1,Event(5,0,8,2,29,0,""))));k.Next();Assert(k.DisarmText(1));Assert(k.ArmText(1,2));Assert(!k.DispatchPrimaryShortcut(doc,"Super",3,2,2).Ok);
+    Assert(k.AllowRepeat(29,1,true));Assert(k.BeginFrame(1,4));AssertEq(k.NextClockRepeat().Action,"KeyRepeat");Assert(!k.DispatchPrimaryShortcut(doc,"Super",3,2,2).Ok);
+    Assert(k.Begin(Single(73,2,Event(6,0,8,3,29,0,""))));k.Next();
+    Assert(k.Begin(Single(73,3,Event(8,0,0,4,0,3,"拼"))));const ime=k.Next();Assert(Input.UpdateKeyboardPreedit(doc,ime,73,1,2,2,32));
+    Assert(k.Begin(Single(73,4,Event(5,0,8,5,29,0,""))));k.Next();Assert(!k.DispatchPrimaryShortcut(doc,"Super",3,2,3).Ok);Assert(doc.Preedit().Active);
+    Assert(k.Begin(Single(73,5,Event(6,0,8,6,29,0,""))));k.Next();
+    Assert(k.Begin(Single(73,6,Event(9,0,0,7,0,0,""))));const cancel=k.Next();Assert(Input.CancelKeyboardPreedit(doc,cancel,73,1,2,3));Assert(!doc.Preedit().Active);
+    Assert(k.Begin(Single(73,7,Event(5,0,8,8,29,0,""))));k.Next();Assert(k.SetTarget(42,4,2));Assert(doc.ReleaseInput(73,1,8));Assert(k.ArmText(2,8));Assert(Input.BindKeyboardSelection(doc,k));Assert(!k.DispatchPrimaryShortcut(doc,"Super",4,2,4).Ok);
+    Assert(k.Begin(Single(73,8,Event(5,0,8,9,29,0,""))));k.Next();Assert(!k.DispatchPrimaryShortcut(doc,"Super",3,2,4).Ok);
+    const undo=k.DispatchPrimaryShortcut(doc,"Super",4,2,4);Assert(undo.Ok&&undo.NeedsCommit);Assert(doc.CompleteEdit(g,3,3,"AB",4));
+    Assert(k.Begin(Single(73,9,Event(6,0,8,10,29,0,""))));k.Next();Assert(k.Begin(Single(73,10,Event(5,0,9,11,29,0,""))));k.Next();
+    const redo=k.DispatchPrimaryShortcut(doc,"Super",4,3,5);Assert(redo.Ok&&redo.NeedsCommit);Assert(doc.CompleteEdit(g,4,4,"AxB",5));
+    Assert(k.Begin(Single(73,11,Event(6,0,9,12,29,0,""))));k.Next();Assert(k.Begin(Single(73,12,Event(5,0,8,13,4,0,""))));k.Next();
+    Assert(k.Begin(Input.EncodeReset(73,13,14).Data));Assert(!k.DispatchPrimaryShortcut(doc,"Super",4,4,6).Ok);Assert(doc.ReleaseInput(73,2,14));AssertEq(doc.HistoryStatus(4).UndoCount,1);
+}

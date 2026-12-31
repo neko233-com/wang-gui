@@ -321,6 +321,7 @@ Run bounded local incremental checks during changes; one frozen integrated gate 
   IME and host/clock repeats; app-confirmed target revision via existing
   SetTarget and text retarget barrier. Actual official1.0.11 strict0,
   5 new +14 related cases each Source/WBC/native. No OS accessibility/focus.
+- [x] Pure primary Ctrl/Super A/Z/Y shortcut route: fresh actually reduced key, exact text owner/surface/target/scope/revision/sequence/serial, admitted once, SelectAll EGC and Ack/Abort existing Undo/Redo; repeat/Alt/IME/retarget/disarm/reset stale refusal. Actual stock1.0.11 strict312/9 and317/10, new3+prior25 each Source/WBC/native. No clipboard/native mapping/physical. [Scope](input/README.md#pure-primary-text-shortcuts).
 
 - [x] Isolated actual AppKit own nonactivating visible lifecycle, custom
   NSView/CAMetalLayer real drawable GPU clear/readback BGRA64/32/16/255,

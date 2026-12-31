@@ -16,3 +16,7 @@ repeat, preedit or stale/foreign layout admits focus change; SetTarget and
 verified provider text retarget/drain barrier remain unchanged. Actual five
 new and fourteen unchanged related cases passed official Wang 1.0.11 all
 three modes. No physical keyboard, OS focus or accessibility-tree claim.
+
+## Pure primary text shortcut dispatch
+
+See [Primary text shortcuts](README.md#pure-primary-text-shortcuts): fresh internal WGIE A/Z/Y with explicit Ctrl/Super policy, bound doc and monotonic input/serial, one-shot SelectAll or existing exact Undo/Redo plan requiring app acknowledgement. No caller action authority, clipboard/native key mapping/physical claim.

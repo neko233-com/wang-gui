@@ -387,6 +387,10 @@ pub class HistoryInfo{
 fn BytesEqual(a:bytes,b:bytes)->bool{
     if(a.Len()!=b.Len()){return false;}for i in 0..a.Len(){if(a[i]!=b[i]){return false;}}return true;
 }
+// One admitted semantic primary shortcut. SelectAll changes only selection;
+// Undo/Redo still require the existing exact CompleteEdit/AbortPlan transaction.
+pub class PrimaryShortcutResult{Ok:bool;Code:string;Command:string;Consumed:bool;NeedsCommit:bool;Plan:EditPlan;}
+pub fn RefusedPrimaryShortcut(code:string)->PrimaryShortcutResult{return new PrimaryShortcutResult{Ok:false,Code:code,Command:"",Consumed:false,NeedsCommit:false,Plan:BadPlan(code)};}
 pub class TextDocument {
     private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
     private HardLines:HardLineIndex;private PreferredColumn:int32;private Words:WordIndex;
@@ -552,6 +556,26 @@ pub class TextDocument {
             if(self.HistoryLimit>0){self.RecordHistory(next,a,c);}
         }
         self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
+    }
+    // Same explicit app-owned keyboard text binding and sequence high-water as
+    // routed commit. The reducer owns fresh observation admission; this is
+    // not authentication of arbitrary caller-supplied OS events.
+    pub fn CanRoutePrimaryShortcut(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64)->bool{
+        return self.State.InputMatches(surface,targetRevision,sequence)&&self.State.Available(self.Map,revision)&&serial>self.State.LastSerial;
+    }
+    pub fn RoutePrimaryShortcut(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,command:string)->PrimaryShortcutResult{
+        if((command!="SelectAll"&&command!="Undo"&&command!="Redo")||!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return RefusedPrimaryShortcut("stale_primary_shortcut");}
+        // Retire the admitted observation even if history has no applicable
+        // entry. Refusal keeps text, history and selection unchanged.
+        self.State.InputLastSequence=sequence;
+        if(command=="SelectAll"){
+            const ok=self.SelectAll(revision);if(!ok){return new PrimaryShortcutResult{Ok:false,Code:"selection_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_unavailable")};}
+            self.State.LastSerial=serial;
+            return new PrimaryShortcutResult{Ok:true,Code:"",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_only")};
+        }
+        var direction:int32=-1;if(command=="Redo"){direction=1;}
+        const plan=self.PlanHistoryMove(revision,serial,direction);
+        return new PrimaryShortcutResult{Ok:plan.Ok,Code:plan.Code,Command:command,Consumed:true,NeedsCommit:plan.Ok,Plan:plan};
     }
     pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{const ok=self.State.BindInput(surface,targetRevision,drainedSequence);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{const ok=self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);if(ok){self.PreferredColumn= -1;}return ok;}

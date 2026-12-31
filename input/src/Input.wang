@@ -200,14 +200,14 @@ pub class KeyboardInput {
     private CancelledKeys:int32;private CancelledPreedit:bool;
     private RepeatMode:int32;private DelayMicros:int64;private IntervalMicros:int64;private MaxRepeats:int32;
     private FrameOpen:bool;private FrameId:int64;private FrameTime:int64;private FrameScan:int32;private FrameRemaining:int32;private FrameStart:int32;private FrameEmitted:int32;
-    private SkippedClockRepeats:int64;private LastTabPressSequence:int64;
+    private SkippedClockRepeats:int64;private LastTabPressSequence:int64;private PrimaryPressSequence:int64;private PrimaryPressKey:int32;
 
     fn Pending()->bool{return self.At<self.Batch.Len();}
     fn ClearPreedit(){self.PreeditActive=false;self.Preedit="";self.PreeditStart=0;self.PreeditLength=0;}
     fn ClearInput(){
         self.CancelledKeys=self.HeldCount;self.CancelledPreedit=self.PreeditActive;
         for key in 4..232{self.Held[key]=0;self.Allowed[key]=0;self.Due.Set(key,0);}
-        self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;self.LastTabPressSequence=0;
+        self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;self.LastTabPressSequence=0;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;
         self.TextArmed=false;self.ClearPreedit();self.FrameOpen=false;self.FrameStart=4;
     }
     fn Modifiers(value:int32,sequence:int64){
@@ -232,7 +232,7 @@ pub class KeyboardInput {
         if(self.Pending()){self.Error="pending_observations";return false;}
         const accepted=self.Cursor.Accept(raw);
         if(!accepted.Ok){self.Error=accepted.Code;return false;}
-        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;
+        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;
         self.Batch=accepted.Events;self.At=0;self.Error="";
         if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;self.LastDeliveredSequence=accepted.LastSequence;}
         return true;
@@ -270,6 +270,24 @@ pub class KeyboardInput {
         const target=order.Ids.Get(row);if(target==self.Target){return BadFocusPlan("focus_unchanged");}
         return new FocusPlan{Ok:true,Code:"",OrderIdentity:order.Identity,LayoutRevision:layoutRevision,Surface:order.Surface,Scope:order.Scope,FromTarget:self.Target,FromTargetRevision:self.TargetRevision,ObservationSequence:self.LastTabPressSequence,ToTarget:target,Reverse:reverse,AllowWrap:allowWrap,Wrapped:wrapped};
     }
+    // Caller chooses primary modifier policy. Only a freshly reduced A/Z/Y
+    // press can authorize this dispatch; repeat/forged action arguments never
+    // enter this API. Keep native key mapping and clipboard outside.
+    pub fn DispatchPrimaryShortcut(document:TextSelection.TextDocument,policy:string,scope:int64,documentRevision:int64,serial:int64)->TextSelection.PrimaryShortcutResult{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.Cursor.ResetPending||!self.TextArmed||self.PreeditActive||self.Target<=0||scope!=self.Scope||
+            self.PrimaryPressSequence<=0||self.PrimaryPressSequence!=self.LastDeliveredSequence){return TextSelection.RefusedPrimaryShortcut("primary_input_unavailable");}
+        var primary:int32=0;if(policy=="Ctrl"){primary=2;}else if(policy=="Super"){primary=8;}else{return TextSelection.RefusedPrimaryShortcut("invalid_primary_policy");}
+        const mods=self.CurrentModifiers%16;const key=self.PrimaryPressKey;var command="";
+        if(key==4&&mods==primary){command="SelectAll";}
+        else if(key==29&&mods==primary){command="Undo";}
+        else if(key==29&&mods==primary+1){command="Redo";}
+        else if(key==28&&policy=="Ctrl"&&mods==primary){command="Redo";}
+        if(command==""){return TextSelection.RefusedPrimaryShortcut("unmatched_primary_chord");}
+        const span=document.Span();
+        if(!span.Ok||span.Owner!=self.Target||span.Revision!=documentRevision||!document.CanRoutePrimaryShortcut(self.Cursor.SurfaceHandle,self.TargetRevision,self.PrimaryPressSequence,documentRevision,serial)){return TextSelection.RefusedPrimaryShortcut("stale_primary_document");}
+        const sequence=self.PrimaryPressSequence;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;
+        return document.RoutePrimaryShortcut(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,command);
+    }
     // App confirms its actual logical focus change; recompute the entire
     // immutable plan against current reducer/order before existing SetTarget.
     // SetTarget clears text arm; provider retarget/drain barrier remains mandatory.
@@ -290,7 +308,7 @@ pub class KeyboardInput {
     }
     pub fn DisarmText(revision:int64)->bool{
         if(!self.Valid||self.Closed||revision!=self.TargetRevision){return false;}
-        self.CancelledPreedit=self.PreeditActive;self.ClearPreedit();self.TextArmed=false;return true;
+        self.CancelledPreedit=self.PreeditActive;self.ClearPreedit();self.TextArmed=false;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;return true;
     }
     // Only a recognized held non-modifier key can be made repeat-eligible
     // by the application after routing its original press. No auto-typing.
@@ -307,7 +325,7 @@ pub class KeyboardInput {
     }
     pub fn Next()->KeyboardAction{
         if(!self.Valid||self.Closed||self.Cursor.ResetPending||!self.Pending()){return self.Empty("no_observation");}
-        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;
+        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;
         if(e.Kind==10){
             if(e.A==0&&self.Focused){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;return self.Action(e,"FocusLost",0,false,"",0,0);}
             if(e.A==1&&!self.Focused){self.ClearInput();self.Focused=true;self.Target=0;self.Scope=0;return self.Action(e,"FocusGained",0,false,"",0,0);}
@@ -340,6 +358,7 @@ pub class KeyboardInput {
             self.Held[key]=1;self.Allowed[key]=0;self.PressMods[key]=e.Modifiers;
             self.PressModifierSequence.Set(key,self.ModifierSequence);self.PressTime.Set(key,e.TimeMicros);self.HeldCount+=1;
             if(key==43&&!self.PreeditActive&&(e.Modifiers==0||e.Modifiers==1||e.Modifiers==16||e.Modifiers==17)){self.LastTabPressSequence=e.Sequence;}
+            if((key==4||key==28||key==29)&&!self.PreeditActive&&self.TextArmed&&self.Target>0){self.PrimaryPressSequence=e.Sequence;self.PrimaryPressKey=key;}
             return self.Action(e,"KeyPress",key,!self.PreeditActive,"",0,0);
         }
         if(!self.TextArmed||self.Target<=0){return self.Action(e,"IgnoredText",0,false,"",0,0);}
@@ -361,7 +380,7 @@ pub class KeyboardInput {
     pub fn BeginFrame(frameId:int64,now:int64)->bool{
         if(!self.Valid||self.Closed||self.Pending()||self.Cursor.ResetPending||!self.Focused||self.Hidden||self.RepeatMode!=2||
             frameId<=self.FrameId||now<self.Cursor.LastTimeMicros||now<self.FrameTime){return false;}
-        self.LastTabPressSequence=0;self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
+        self.LastTabPressSequence=0;self.PrimaryPressSequence=0;self.PrimaryPressKey=0;self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
     }
     pub fn NextClockRepeat()->KeyboardAction{
         if(!self.FrameOpen||self.PreeditActive||self.FrameEmitted>=self.MaxRepeats){self.FrameOpen=false;return self.Empty("repeat_frame_done");}
@@ -412,7 +431,7 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
     return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,LastDeliveredSequence:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
         CurrentModifiers:0,ModifierSequence:0,Held:Bytes.New(count),Allowed:Bytes.New(count),PressMods:Bytes.New(count),PressModifierSequence:stamps,
         PressTime:times,Due:due,HeldCount:0,TextArmed:false,PreeditActive:false,Preedit:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false,
-        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0,LastTabPressSequence:0};
+        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0,LastTabPressSequence:0,PrimaryPressSequence:0,PrimaryPressKey:0};
 }
 
 // Reusable text-editing facade. Other UI frameworks may own layout/shaping
