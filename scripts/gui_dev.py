@@ -1340,6 +1340,34 @@ def validate_test_sequence_fields(fields):
         fail("test sequence plan bytes exceeded")
 
 
+def validate_toggle_test_sequence_fields(fields):
+    # Separate closed toggle-only plan; no value, arbitrary action, role or
+    # postcondition identity supplied by the caller. The same checkbox must
+    # change to its exact opposite state.
+    if fields.keys()!={"generation","frame","fingerprint","steps"}:
+        fail("invalid toggle test sequence fields")
+    validate_stamp(fields,required=True)
+    steps=fields["steps"]
+    if not isinstance(steps,list) or not 1<=len(steps)<=MAX_TEST_SEQUENCE_STEPS:
+        fail("invalid toggle test sequence step count")
+    stamp={k:fields[k] for k in ("generation","frame","fingerprint")}
+    normalized=[]
+    for step in steps:
+        if not isinstance(step,dict) or step.keys()!={"id","ordinal","before","after"} or not valid_ancestor_identity({"id":step["id"],"ordinal":step["ordinal"]}):
+            fail("invalid toggle test sequence step")
+        before=step["before"];after=step["after"]
+        if before not in ("checked","unchecked") or after not in ("checked","unchecked") or before==after:
+            fail("toggle test sequence requires opposite checkbox states")
+        identity={"id":step["id"],"ordinal":step["ordinal"]}
+        validate_action_fields("action",{**stamp,**identity,"action":"toggle"})
+        normalized.append({**identity,"before":{"state":before,"role":"checkbox"},"after":{**identity,"state":after,"role":"checkbox"},"expectCode":"ok"})
+    if diff_json_bytes(fields)>3900:
+        fail("toggle test sequence plan bytes exceeded")
+    result={**stamp,"steps":normalized}
+    validate_test_sequence_fields(result)
+    return result
+
+
 def parse_test_steps(text):
     def unique(pairs):
         result={}
@@ -1371,13 +1399,17 @@ def sequence_rpc(active,operation,fields,deadline):
     return sanitized(result,active["token"])
 
 
-def sequence_condition(active,stamp,condition,deadline):
+def sequence_condition(active,stamp,condition,deadline,require_mutable=False):
     query={k:v for k,v in stamp.items() if k!="generation"}
     query.update(condition);query["limit"]=1
     result=verify_state_response(active,query,sequence_rpc(active,"query-state",query,deadline))
     if result.get("ok") is not True:
         return "stale-frame" if result.get("code")=="stale-frame" else "state-refused"
-    return "matched" if result["total"]==1 and len(result["matches"])==1 else "state-mismatch"
+    if result["total"]!=1 or len(result["matches"])!=1:
+        return "state-mismatch"
+    if require_mutable and any(state in result["matches"][0]["states"] for state in ("disabled","readonly","busy","sensitive")):
+        return "state-mismatch"
+    return "matched"
 
 
 def test_sequence_request(active,fields,host_enabled):
@@ -1385,6 +1417,20 @@ def test_sequence_request(active,fields,host_enabled):
     validate_test_sequence_fields(fields)
     if host_enabled is not True or active.get("testSequences") is not True:
         fail("test sequences require explicit host and app readiness opt-in")
+    return _execute_test_sequence(active,fields)
+
+
+def toggle_test_sequence_request(active,fields,host_enabled):
+    normalized=validate_toggle_test_sequence_fields(fields)
+    if host_enabled is not True or active.get("toggleTestSequences") is not True:
+        fail("toggle test sequences require explicit host and app readiness opt-in")
+    result=_execute_test_sequence(active,normalized,toggle=True)
+    return {**result,"sequenceKind":"toggle"}
+
+
+def _execute_test_sequence(active,fields,toggle=False):
+    # Internal executor only; callers above enforce distinct closed plans
+    # and distinct opt-ins. No caller-controlled generic action.
     if fields["generation"]!=active["receipt"]["generation"]:
         fail("stale generation")
     stamp={k:fields[k] for k in ("generation","frame","fingerprint")}
@@ -1397,7 +1443,8 @@ def test_sequence_request(active,fields,host_enabled):
         if time.monotonic()>=deadline:
             row["outcome"]="deadline";break
         try:
-            pre=sequence_condition(active,stamp,{"id":step["id"],"ordinal":step["ordinal"],**step["before"]},deadline)
+            condition={"id":step["id"],"ordinal":step["ordinal"],**step["before"]}
+            pre=sequence_condition(active,stamp,condition,deadline,require_mutable=True) if toggle else sequence_condition(active,stamp,condition,deadline)
         except errors:
             break
         if pre!="matched":
@@ -1409,6 +1456,7 @@ def test_sequence_request(active,fields,host_enabled):
         row["dispatchAttempted"]=True;row["outcome"]="dispatch-unknown"
         query={k:v for k,v in stamp.items() if k!="generation"}
         query.update(id=step["id"],ordinal=step["ordinal"])
+        if toggle:query["action"]="toggle"
         try:
             reply=sequence_rpc(active,"action",query,deadline)
         except errors:
@@ -1441,6 +1489,22 @@ def test_sequence_request(active,fields,host_enabled):
 def verify_test_sequence_receipt(fields,instance,result):
     # Existing live CLI admits only the two explicit pre-effect refusal shapes.
     return verify_sequence_receipt_shape(fields,instance,len(fields["steps"]),result,allow_refused=True)
+
+
+def verify_toggle_test_sequence_receipt(fields,instance,result):
+    if not isinstance(result,dict) or result.get("schema")!=SCHEMA:
+        fail("invalid toggle test sequence receipt")
+    if result.get("ok") is False and result.keys()=={"ok","code","message","schema"} and result.get("code")=="refused":
+        if result.get("message") in ("stale generation","toggle test sequences require explicit host and app readiness opt-in"):
+            return result
+        fail("unconfirmed toggle sequence refusal")
+    if result.get("sequenceKind")!="toggle":
+        fail("invalid toggle test sequence kind")
+    plain={key:value for key,value in result.items() if key!="sequenceKind"}
+    verify_sequence_receipt_shape(fields,instance,len(fields["steps"]),plain)
+    if diff_json_bytes(result)>MAX_TEST_SEQUENCE_BYTES:
+        fail("toggle sequence receipt limit")
+    return result
 
 
 def verify_sequence_receipt_shape(fields,instance,n,result,allow_refused=False):
@@ -2011,6 +2075,7 @@ def launch(root, receipt, instance, offscreen=False):
             if offscreen and ready.get("surface") != "offscreen":
                 fail("candidate did not acknowledge requested offscreen surface")
             active["testSequences"] = ready.get("testSequences") is True
+            active["toggleTestSequences"] = ready.get("toggleTestSequences") is True
             active["address"] = ready["address"]
             endpoint(active["address"])
             answer = app_request(active, "inspect")
@@ -2125,6 +2190,8 @@ def supervise(args):
                         result=snapshot_request(active,req)
                     elif op=="test-sequence":
                         result=test_sequence_request(active,req,args.test_sequences)
+                    elif op=="toggle-test-sequence":
+                        result=toggle_test_sequence_request(active,req,args.toggle_test_sequences)
                     elif op in ("query","children"):
                         validate_query_fields(op,req)
                         if "generation" in req and req.pop("generation") != active["receipt"]["generation"]:
@@ -2243,11 +2310,13 @@ def command(args):
         fail("invalid supervisor endpoint")
     secret=read_secret(root/"control-token")
     payload={"token":secret,"op":args.command}
-    if args.command=="test-sequence":
+    if args.command in ("test-sequence","toggle-test-sequence"):
         raw=sys.stdin.buffer.read(3901)
         if len(raw)>3900:fail("test sequence stdin bytes exceeded")
         fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"steps":parse_test_steps(raw.decode("utf-8",errors="strict"))}
-        validate_test_sequence_fields(fields);payload.update(fields)
+        if args.command=="toggle-test-sequence":validate_toggle_test_sequence_fields(fields)
+        else:validate_test_sequence_fields(fields)
+        payload.update(fields)
     if args.command=="query-batch":
         fields={"generation":args.generation,"frame":args.frame,"fingerprint":args.fingerprint,"selectors":parse_batch_selectors(args.selectors)}
         validate_batch_fields(fields)
@@ -2286,12 +2355,14 @@ def command(args):
             fields["value"]=int(text)
         validate_action_fields(args.command,fields)
         payload.update(fields)
-    if args.command=="test-sequence":
+    if args.command in ("test-sequence","toggle-test-sequence"):
         try:
             result=sanitized(rpc(info["address"],payload,75,cap=MAX_TEST_SEQUENCE_BYTES),secret)
+            if args.command=="toggle-test-sequence":return verify_toggle_test_sequence_receipt(fields,info["instance"],result)
             return verify_test_sequence_receipt(fields,info["instance"],result)
         except (Refused,OSError,ValueError,KeyError,RecursionError,TypeError):
-            return {"ok":False,"code":"sequence-transport-unknown","dispatchMayHaveOccurred":True}
+            code="toggle-sequence-transport-unknown" if args.command=="toggle-test-sequence" else "sequence-transport-unknown"
+            return {"ok":False,"code":code,"dispatchMayHaveOccurred":True}
     result=sanitized(rpc(info["address"],payload,210 if args.command=="rebuild" else 25 if args.command=="stop" else 10, cap=66048 if args.command in ("query-batch","ancestors","hit","query-state","events","semantic-snapshot") else 2_200_000),secret)
     if expected_capture_sha is not None:
         return compare_capture_expectation(expected_capture_sha,fields,info["instance"],result)
@@ -2316,12 +2387,13 @@ def main():
     build_options(dev_parser)
     dev_parser.add_argument("--instance",required=True)
     dev_parser.add_argument("--test-sequences",action="store_true",help="explicit synthetic app-owned test opt-in; requires app readiness acknowledgement")
+    dev_parser.add_argument("--toggle-test-sequences",action="store_true",help="explicit synthetic checkbox-only test opt-in; requires separate app readiness acknowledgement")
     dev_parser.add_argument("--offscreen",action="store_true",help="explicit app-supported no-window Dev surface; require ready acknowledgement")
-    for name in ("status","inspect","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch","logs","rebuild","stop","action","capture"):
+    for name in ("status","inspect","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","toggle-test-sequence","query-batch","logs","rebuild","stop","action","capture"):
         control = commands.add_parser(name)
         control.add_argument("--output-root",required=True)
-        if name in ("action","capture","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch"):
-            required=name in ("action","capture","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","query-batch")
+        if name in ("action","capture","query","children","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","toggle-test-sequence","query-batch"):
+            required=name in ("action","capture","ancestors","hit","query-state","events","semantic-snapshot","test-sequence","toggle-test-sequence","query-batch")
             control.add_argument("--frame",required=required,type=int)
             control.add_argument("--fingerprint",required=required)
             control.add_argument("--generation",required=required)

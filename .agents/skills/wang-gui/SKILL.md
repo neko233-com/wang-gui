@@ -160,3 +160,6 @@ Stable publication validates complete input first, then compares the exact order
   `BindSurface`, exact observed cancellation and nested residual once,
   no synthetic extra wheel momentum. For reproducibility use exact 1.0.11,
   no fallback; write `List<T> = ...` (space separates generic close/assignment).
+
+### Explicit checkbox toggle test sequences (scoped actual)
+Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.

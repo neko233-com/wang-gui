@@ -24,6 +24,59 @@ On any stale, mismatch, refusal, malformed reply or timeout, stop immediately, d
 
 Actual initial official Wang 1.0.11 own native no-window two-instance witness, strict Dev169 functions/5 modules and probe263/7, zero diagnostics; real CLI/shared handler verified missing either opt-in, full invalid plan no effect, positive2, mid acknowledged post mismatch with exact no later dispatch, stale/refused/precondition, abort unknown with real synthetic app counter proving possible effect, lost supervisor reply conservative unknown, malformed receipt and cleanup. Initial private native witness does not alone qualify the actual packaged supervisor/rebuild.
 
+## Separate opt-in synthetic checkbox toggle test sequence (scoped actual)
+
+For trusted synthetic app-owned Dev testing only, start the existing foreground
+supervisor with `dev --toggle-test-sequences`. The app must separately declare
+`"toggleTestSequences":true` in its own readiness metadata on every generation.
+The ordinary activate-only `--test-sequences` flag/acknowledgement do not grant
+toggle sequence authority; both new booleans must be exact true. Release/build
+profiles and ordinary actions do not gain a sequence privilege.
+
+`python3 scripts/gui_dev.py toggle-test-sequence --output-root ROOT --generation GEN --frame FRAME --fingerprint HASH`
+reads an explicit bounded JSON array on stdin, for example
+`[{"id":"preview","ordinal":0,"before":"unchecked","after":"checked"}]`.
+At most four steps, exact stable identity+ordinal, same checkbox, opposite
+checked/unchecked states, no arbitrary action, value, coordinates, role or
+different postcondition identity. The whole plan is validated before any app
+operation; the existing exact stamped semantic query verifies the checkbox and
+refuses disabled/readonly/busy/sensitive prior states. The existing app
+protocol independently admits the already registered toggle capability, exact
+stamp, identity and topmost control. No new app-side operation or fallback to
+activate. One acknowledged existing toggle must publish a strictly newer
+different stamp before the same checkbox's exact opposite state is verified.
+A refusal, mismatch, timeout, malformed reply or unknown effect stops later
+steps. Never retry or undo on behalf of the app. Same 60-second plan / five-second
+RPC budget and compact receipt limits as activate-only sequence.
+
+Receipts are separately tagged `sequenceKind:"toggle"` and contain no control
+IDs, app reply data, values, labels, coordinates or secrets. Lost supervisor
+reply returns `toggle-sequence-transport-unknown` and
+`dispatchMayHaveOccurred:true`, never presumed no effect or replayed.
+The old activate-only sequence and its offline receipt aggregation remain
+unchanged and refuse this new tagged receipt. Scope is app-authored semantics,
+not physical keys/OS accessibility or outside-application input. No text,
+numeric mutation, external device or generic script.
+
+Scoped actual official Wang 1.1.0 Linux x64 native cloud (not Kiri), compiler
+SHA256 `63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc`,
+CWANG=0, empty PATH. Exact seven source/test/helper paths; Python AST clean,
+strict ownership 263 functions/7 modules/0 diagnostics. Actual build-help
+omitted the flag and Dev-help exposed the separate flag; no Release app was
+built. Native no-plugin app ELF x64 ET_DYN 725,362 bytes SHA256
+`cc145a5100ce0aa94d8d17ba978adace71f52c891f0bc868f8c1ef2ce865b3f0`.
+The selected synthetic fixture exercised two isolated own loopback native app
+instances, the actual CLI and the shared production handler in a private test
+bridge. Dual opt-in, whole plan validation, exact opposite checkbox state,
+stale and pre/post mismatch, unavailable/sensitive, acknowledged failure,
+unknown effect with no later dispatch, old activate-only receipt refusal and
+redaction passed (exit 0, empty stderr). The initial native build passed but
+harness discovery accepted ET_EXEC only and stopped before any app run; exact
+emitted ET_DYN path was checked after one necessary rebuild, no repeated strict
+or help tests. All own processes and scratch/staging files cleaned. No old suite,
+physical/device, Mac/Kiri, independent packaged supervisor or installed Release
+qualification claim.
+
 ## Compact whole semantic snapshot
 
 The authenticated read-only `semantic-snapshot` operation returns the entire current published semantic inventory in paint order, including roots, every registered duplicate-ID ordinal, and disabled/readonly/sensitive controls. It returns only compact `id`, `ordinal`, `role`, `states` and exact parent identity/null; no labels, values, actions, coordinates or app context. This is the app's authored semantic inventory, not OS accessibility, pixel comparison, or a snapshot of private application internals.
