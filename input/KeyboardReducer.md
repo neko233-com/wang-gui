@@ -20,3 +20,34 @@ three modes. No physical keyboard, OS focus or accessibility-tree claim.
 ## Pure primary text shortcut dispatch
 
 See [Primary text shortcuts](README.md#pure-primary-text-shortcuts): fresh internal WGIE A/Z/Y with explicit Ctrl/Super policy, bound doc and monotonic input/serial, one-shot SelectAll or existing exact Undo/Redo plan requiring app acknowledgement. No caller action authority, clipboard/native key mapping/physical claim.
+
+## Pure bound word commands
+
+`keyboard.DispatchWordCommand(doc,wordModifier,scope,documentRevision,serial,maxResultBytes)`
+shares the single fresh internal text press slot and the existing bound document
+sequence/high-water/serial admission with primary shortcuts. The caller chooses
+Ctrl or Alt word modifier independently of Ctrl/Super primary policy. The only
+accepted fresh HID usages are Left80/Right79 (exact modifier, optionally Shift
+to extend) and Backspace42/Delete76 (exact modifier, no Shift). Caps does not
+change the chord. Mixed modifiers, repeats, stale scope/target/revision, unarmed
+text/IME/reset/retarget and detached caller action do not authorize dispatch.
+The primary A/Y/Z method retains its old behavior and error reason for other keys.
+
+Navigation is logical default-boundary movement, not visual bidi or dictionary
+segmentation. From the actual caret move one accepted default boundary; no Shift
+collapses to destination, Shift retains anchor. At an unchanged edge return
+`word_edge` without selection change; an existing selection may collapse to that
+edge without Shift. Deletion delegates to `PlanWordDelete`; the app must apply the
+exact edit and acknowledge with `CompleteEdit` or abort with `AbortPlan`, never
+mutate guessed selection first. Result uses existing compact `PrimaryShortcutResult`
+shape with Command WordPrevious/WordNext/WordBackspace/WordDelete.
+
+Once a recognized, correctly bound observation admits, its sequence and internal
+slot are consumed even if index unprepared, edge/no-change, or output cap refuses.
+These operation refusals do not consume edit serial; a successful move or an
+admitted edit plan consumes serial. Fresh new observation required to retry even
+if same serial is still available; abort does not restore the old event or serial.
+Invalid policy/chord/negative cap/stale binding before admission consumes neither.
+Trusted document helpers are not OS authentication. No physical keyboard/IME, OS
+key mapping, clipboard or automatic input injection. Actual official Wang1.0.11
+Mac ARM64 CWANG=0 new3 and affected prior34 each Source/WBC/native, all green.

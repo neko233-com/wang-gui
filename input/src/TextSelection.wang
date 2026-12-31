@@ -606,6 +606,29 @@ pub class TextDocument {
         const plan=self.PlanHistoryMove(revision,serial,direction);
         return new PrimaryShortcutResult{Ok:plan.Ok,Code:plan.Code,Command:command,Consumed:true,NeedsCommit:plan.Ok,Plan:plan};
     }
+    // Trusted semantic helper, not authentication of caller OS events.
+    // Retire a valid bound observation even if no word index or range is
+    // available. A refused operation does not consume edit serial; only a
+    // successful selection change or admitted edit plan consumes it.
+    pub fn RouteWordCommand(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,command:string,extend:bool,maxResultBytes:int32)->PrimaryShortcutResult{
+        const navigation=command=="WordPrevious"||command=="WordNext";
+        const deletion=command=="WordBackspace"||command=="WordDelete";
+        if((!navigation&&!deletion)||(deletion&&extend)||maxResultBytes<0||!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return RefusedPrimaryShortcut("stale_word_command");}
+        self.State.InputLastSequence=sequence;
+        var direction:int32= -1;if(command=="WordNext"||command=="WordDelete"){direction=1;}
+        if(deletion){
+            const plan=self.PlanWordDelete(revision,serial,direction,maxResultBytes);
+            return new PrimaryShortcutResult{Ok:plan.Ok,Code:plan.Code,Command:command,Consumed:true,NeedsCommit:plan.Ok,Plan:plan};
+        }
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
+        if(caret<0||!WordIndexMatches(self.Words,self.Map)){return new PrimaryShortcutResult{Ok:false,Code:"word_index_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("word_index_unavailable")};}
+        const target=WordTarget(self.Words,caret,direction as int64);
+        if(target<0){return new PrimaryShortcutResult{Ok:false,Code:"word_index_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("word_index_unavailable")};}
+        if(target==caret&&(extend||self.State.Anchor==caret)){return new PrimaryShortcutResult{Ok:false,Code:"word_edge",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("word_edge")};}
+        if(!self.MoveWordBoundaries(revision,direction as int64,extend)){return new PrimaryShortcutResult{Ok:false,Code:"selection_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_unavailable")};}
+        self.State.LastSerial=serial;
+        return new PrimaryShortcutResult{Ok:true,Code:"",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_only")};
+    }
     pub fn BindInput(surface:int64,targetRevision:int64,drainedSequence:int64)->bool{const ok=self.State.BindInput(surface,targetRevision,drainedSequence);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn ReleaseInput(surface:int64,targetRevision:int64,lastDeliveredSequence:int64)->bool{const ok=self.State.ReleaseInput(surface,targetRevision,lastDeliveredSequence);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn RoutedPreedit(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{

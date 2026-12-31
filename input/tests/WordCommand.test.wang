@@ -1,0 +1,65 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,flags:int32,mods:int32,seq:int64,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};
+}
+fn Single(surface:int64,base:int64,event:Input.InputEvent)->bytes{
+    const rows:List<Input.InputEvent> = List.New();
+    rows.Push(new Input.InputEvent{Kind:event.Kind,Flags:event.Flags,Modifiers:event.Modifiers,Sequence:event.Sequence,TimeMicros:event.TimeMicros,XQ8:0,YQ8:0,A:event.A,B:event.B,C:0,D:0,Text:event.Text});
+    const batch=Input.Encode(surface,base,base,rows);Assert(batch.Ok);return batch.Data;
+}
+@Test
+fn FreshWordNavigationSelectionAndTransactionalDelete(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();
+    const doc=Input.CreateTextDocument(g,42,1,1,"go A\u{301}汉字",64,64,6);
+    const k=Input.CreateKeyboard(81,0,0,0,0);
+    Assert(doc.ConfigureHistory(1,4,128));Assert(k.Begin(Single(81,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(42,9,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(k.Begin(Single(81,1,Event(5,0,2,2,80,0,""))));const action=k.Next();action.KeyUsage=76;
+    const unprepared=k.DispatchWordCommand(doc,"Ctrl",9,1,1,64);Assert(!unprepared.Ok&&unprepared.Consumed&&!unprepared.NeedsCommit);AssertEq(unprepared.Code,"word_index_unavailable");
+    Assert(doc.PrepareWordBoundaries(w,1,32));Assert(!k.DispatchWordCommand(doc,"Ctrl",9,1,1,64).Ok);Assert(!doc.RouteWordCommand(81,1,2,1,1,"WordPrevious",false,64).Ok);AssertEq(doc.Span().CaretByte,6);
+    Assert(k.Begin(Single(81,2,Event(6,0,2,3,80,0,""))));k.Next();Assert(k.Begin(Single(81,3,Event(5,0,18,4,80,0,""))));k.Next();
+    Assert(!k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,1).Ok);Assert(!k.DispatchWordCommand(doc,"Alt",9,1,1,64).Ok);Assert(!k.DispatchWordCommand(doc,"Ctrl",8,1,1,64).Ok);Assert(!k.DispatchWordCommand(doc,"Ctrl",9,2,1,64).Ok);
+    const prev=k.DispatchWordCommand(doc,"Ctrl",9,1,1,64);Assert(prev.Ok&&prev.Consumed&&!prev.NeedsCommit);AssertEq(prev.Command,"WordPrevious");AssertEq(doc.Span().CaretByte,3);AssertEq(doc.Span().CaretUtf16,3);Assert(!doc.PlanEdit(1,1,"Replace","x",64).Ok);
+    Assert(k.Begin(Single(81,4,Event(6,0,2,5,80,0,""))));k.Next();Assert(k.Begin(Single(81,5,Event(5,0,3,6,79,0,""))));k.Next();
+    const next=k.DispatchWordCommand(doc,"Ctrl",9,1,2,64);Assert(next.Ok&&next.Consumed&&!next.NeedsCommit);AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,6);AssertEq(doc.Span().CaretUtf16,5);
+    Assert(k.Begin(Single(81,6,Event(6,0,3,7,79,0,""))));k.Next();Assert(k.Begin(Single(81,7,Event(5,0,4,8,42,0,""))));k.Next();
+    Assert(!k.DispatchWordCommand(doc,"Ctrl",9,1,3,64).Ok);
+    const del=k.DispatchWordCommand(doc,"Alt",9,1,3,64);Assert(del.Ok&&del.Consumed&&del.NeedsCommit);AssertEq(del.Command,"WordBackspace");AssertEq(del.Plan.StartByte,3);AssertEq(del.Plan.EndByte,6);AssertEq(del.Plan.ExpectedBytes,9);
+    AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,6);Assert(!doc.CompleteEdit(g,2,2,"go A汉字",3));Assert(doc.AbortPlan(3));Assert(!k.DispatchWordCommand(doc,"Alt",9,1,4,64).Ok);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Assert(k.Begin(Single(81,8,Event(6,0,4,9,42,0,""))));k.Next();Assert(k.Begin(Single(81,9,Event(5,0,4,10,76,0,""))));k.Next();
+    const forward=k.DispatchWordCommand(doc,"Alt",9,1,4,64);Assert(forward.Ok&&forward.NeedsCommit);AssertEq(forward.Command,"WordDelete");AssertEq(forward.Plan.StartByte,3);AssertEq(forward.Plan.EndByte,6);
+    Assert(doc.CompleteEdit(g,2,2,"go 汉字",4));AssertEq(doc.Span().CaretByte,3);AssertEq(doc.HistoryStatus(2).UndoCount,1);Assert(doc.PlanUndo(2,5).Ok);Assert(doc.CompleteEdit(g,3,3,"go A\u{301}汉字",5));AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,6);
+}
+@Test
+fn WordEdgeInvalidChordRepeatAndSerialContract(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();const doc=Input.CreateTextDocument(g,43,1,1,"汉ab",64,64,0);
+    const k=Input.CreateKeyboard(82,1,0,0,0);Assert(doc.PrepareWordBoundaries(w,1,16));
+    Assert(k.Begin(Single(82,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(43,3,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(k.Begin(Single(82,1,Event(5,0,4,2,80,0,""))));k.Next();
+    const edge=k.DispatchWordCommand(doc,"Alt",3,1,1,64);Assert(!edge.Ok&&edge.Consumed);AssertEq(edge.Code,"word_edge");Assert(!doc.RouteWordCommand(82,1,2,1,1,"WordNext",false,64).Ok);
+    Assert(k.AllowRepeat(80,1,true));Assert(k.Begin(Single(82,2,Event(5,1,4,3,80,0,""))));AssertEq(k.Next().Action,"KeyRepeat");Assert(!k.DispatchWordCommand(doc,"Alt",3,1,1,64).Ok);
+    Assert(k.Begin(Single(82,3,Event(6,0,4,4,80,0,""))));k.Next();Assert(k.Begin(Single(82,4,Event(5,0,5,5,42,0,""))));k.Next();
+    const shiftDelete=k.DispatchWordCommand(doc,"Alt",3,1,1,64);Assert(!shiftDelete.Ok&&!shiftDelete.Consumed);
+    Assert(k.Begin(Single(82,5,Event(6,0,5,6,42,0,""))));k.Next();Assert(k.Begin(Single(82,6,Event(5,0,6,7,79,0,""))));k.Next();
+    Assert(!k.DispatchWordCommand(doc,"Alt",3,1,1,64).Ok);Assert(!k.DispatchWordCommand(doc,"Ctrl",3,1,1,64).Ok);
+    Assert(k.Begin(Single(82,7,Event(6,0,6,8,79,0,""))));k.Next();Assert(k.Begin(Single(82,8,Event(5,0,20,9,79,0,""))));k.Next();
+    Assert(!k.DispatchWordCommand(doc,"Super",3,1,1,64).Ok);Assert(!k.DispatchWordCommand(doc,"Alt",3,1,1,-1).Ok);
+    const next=k.DispatchWordCommand(doc,"Alt",3,1,1,64);Assert(next.Ok&&next.Consumed);AssertEq(doc.Span().CaretByte,3);AssertEq(doc.Span().CaretUtf16,1);
+    Assert(k.Begin(Single(82,9,Event(6,0,4,10,79,0,""))));k.Next();Assert(k.Begin(Single(82,10,Event(5,0,4,11,76,0,""))));k.Next();
+    const cap=k.DispatchWordCommand(doc,"Alt",3,1,2,0);Assert(!cap.Ok&&cap.Consumed);AssertEq(cap.Code,"output_limit");Assert(!doc.Span().PendingEdit);AssertEq(doc.Span().CaretByte,3);Assert(!k.DispatchWordCommand(doc,"Alt",3,1,2,64).Ok);
+    Assert(k.Begin(Single(82,11,Event(6,0,4,12,76,0,""))));k.Next();Assert(k.Begin(Single(82,12,Event(5,0,4,13,76,0,""))));k.Next();
+    const del=k.DispatchWordCommand(doc,"Alt",3,1,2,64);Assert(del.Ok&&del.NeedsCommit);AssertEq(del.Plan.StartByte,3);AssertEq(del.Plan.EndByte,5);Assert(doc.CompleteEdit(g,2,2,"汉",2));
+}
+@Test
+fn WordCommandImeDisarmFocusResetAndPrimaryShareOneSlot(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();const doc=Input.CreateTextDocument(g,44,1,1,"ab汉",64,64,2);
+    const k=Input.CreateKeyboard(83,0,0,0,0);Assert(doc.PrepareWordBoundaries(w,1,16));
+    Assert(k.Begin(Single(83,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(44,5,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(k.Begin(Single(83,1,Event(8,0,0,2,0,3,"拼"))));const ime=k.Next();Assert(Input.UpdateKeyboardPreedit(doc,ime,83,1,1,1,16));
+    Assert(k.Begin(Single(83,2,Event(5,0,2,3,80,0,""))));k.Next();Assert(!k.DispatchWordCommand(doc,"Ctrl",5,1,2,64).Ok);Assert(doc.Preedit().Active);
+    Assert(k.Begin(Single(83,3,Event(6,0,2,4,80,0,""))));k.Next();Assert(k.Begin(Single(83,4,Event(9,0,0,5,0,0,""))));const cancel=k.Next();Assert(Input.CancelKeyboardPreedit(doc,cancel,83,1,1,2));
+    Assert(k.Begin(Single(83,5,Event(5,0,2,6,80,0,""))));k.Next();Assert(k.DisarmText(1));Assert(k.ArmText(1,6));Assert(!k.DispatchWordCommand(doc,"Ctrl",5,1,3,64).Ok);
+    Assert(k.Begin(Single(83,6,Event(6,0,2,7,80,0,""))));k.Next();Assert(k.Begin(Single(83,7,Event(5,0,2,8,4,0,""))));k.Next();
+    Assert(!k.DispatchWordCommand(doc,"Ctrl",5,1,3,64).Ok);const all=k.DispatchPrimaryShortcut(doc,"Ctrl",5,1,3);Assert(all.Ok&&all.Consumed);AssertEq(doc.Span().EndByte,5);Assert(!k.DispatchWordCommand(doc,"Ctrl",5,1,4,64).Ok);
+    Assert(k.Begin(Single(83,8,Event(6,0,2,9,4,0,""))));k.Next();Assert(k.Begin(Single(83,9,Event(5,0,2,10,42,0,""))));k.Next();Assert(k.SetTarget(44,6,2));Assert(doc.ReleaseInput(83,1,10));Assert(k.ArmText(2,10));Assert(Input.BindKeyboardSelection(doc,k));Assert(!k.DispatchWordCommand(doc,"Ctrl",6,1,4,64).Ok);
+    Assert(k.Begin(Single(83,10,Event(5,0,2,11,42,0,""))));k.Next();Assert(k.Begin(Input.EncodeReset(83,11,12).Data));Assert(!k.DispatchWordCommand(doc,"Ctrl",6,1,4,64).Ok);Assert(doc.ReleaseInput(83,2,12));AssertEq(doc.Span().EndByte,5);
+}
