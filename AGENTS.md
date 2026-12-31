@@ -96,6 +96,14 @@ PowerShell 7。用 `$w = & ./scripts/resolve-wang.ps1` 选择 PATH 上用户全�
 
 - `font-engine/` 是独立纯 Wang typed optional stock0 字体 wrapper，Apple arm64 font-only 和精确 offscreen Metal+Font typed AOT 实际已证实；授权 held bytes + 独立 SHA/face、自有 shaped-run/glyph cache 和显式 whole-run fallback。两款真实自定义字体 hint mask 逐像素渲染、旧帧保护/切换已验证；完整 onscreen GUI、真实 VM/WBC 字体、Windows/Linux、自动上下文 fallback 仍独立验收。详见 font-engine/AGENTS.md 和 README。
 
+## 跨平台换行、原始文本与坐标（2026-12-31 用户规范）
+
+- 源码和通用文本输入须同时接受 LF/CRLF，逻辑语义一致；混合换行、孤立 CR、有无末尾换行依各格式明确接受、保留或拒绝。普通生成源码、脚本和文档默认 LF；明确的调用方或协议换行要求优先。禁止全仓自动换行转换或静默修改原始字面量。
+- 文本编辑只以原始 UTF-8 字节为权威，绝不为排版、选择、剪贴板、撤销/重做、IME 投影或搜索更改换行。现有 `input/src/TextSelection.wang` 的 hard-line index 以已核验 EGC 边界建立 CR/LF/CRLF 逻辑行：CRLF 是一个终止簇，孤立 CR/LF 各是一个换行，末尾换行保留最终空行；不可把 CRLF 中间或半个 UTF-16 代理对当作新编辑位置。区分原始 UTF-8 字节、UTF-16 单元、EGC/逻辑列及真实视觉行；不混用。WGIE 的文本范围、二进制事件/绘制包、摘要和签名保持原字节，不做 EOL 归一化。
+- 脚本、CI、测试夹具及 Git checkout 采用明确 EOL 契约，以规范 Git blob 和实际 checkout 字节分别核验；仅对明确允许的文本转换，禁止修改签名输入或二进制。受影响路径用很小的 LF/CRLF、混合/孤立 CR、带/不带末尾换行、汉字/补充平面字符和偏移/hash 正反例定向验证，不重复历史全量。根 [PLAN.md](PLAN.md) 中 input 记录、[UnicodeSelection](input/UnicodeSelection.md) 与 [Official1011](input/Official1011.md) 里的 1.0.11 逻辑行及坐标测试仅证明其记录的纯语义范围，不证明 1.1.0 或实际物理输入/IME/像素。
+
 ## Required Wang toolchain
 
 每个 tracked wang.toml 同目录必须携带 wang-toolchain.toml（schema wang-toolchain/1，当前固定官方 v1.0.11）。构建/检查/测试前校验正式发行版和官方校验和，任何其他版本拒绝；这是维护侧要求，当前不是编译器原生 manifest 字段。不得兼容旧语法或预填尚未发布的 artifact hash。
+
+后续升级验证优先采用最新已发布的 Wang 1.1.0 对应目标：Linux x64/ARM64 使用 `v1.1.0`，Apple ARM64 使用独立的 `v1.1.0-macos-arm64`，两者源码冻结点不同。只按各自正式 Release 的目标包、对应校验和和实际资格记录锁定准确编译器；不得把部分发行当作全局 Latest，也不能直接把既有 1.0.11 验收标为 1.1.0。使用独立受控验证阶段迁移并通过受影响测试后同步各真实包声明、锁和文档，普通发布仍必须遵守其精确工具链门禁。尚未验证的目标明确标记；此文档修订不改变当前包版本或工具链声明。
