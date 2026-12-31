@@ -180,3 +180,11 @@ for a bounded read-only projected display string and original/projected
 UTF8/UTF16 scalar ranges, exact active revision and composition serial,
 without document mutation, candidate geometry, rendering or physical IME.
 Actual stock1.0.11 new3+prior45 each Source/WBC/native.
+
+## Selection copy and cut seam
+
+See [UnicodeSelection.md](UnicodeSelection.md#pure-committed-selection-copy-and-cut):
+bounded detached selected text, exact directional EGC byte/UTF16 ranges and
+trusted app copy-ack recheck before existing acknowledged cut plan. No system
+clipboard access or keyboard shortcut; paste remains existing Replace.
+Actual stock1.0.11 new3+prior48 each Source/WBC/native.

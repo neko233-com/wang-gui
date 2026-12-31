@@ -90,6 +90,16 @@ pub class SelectionSpan {
     StartUtf16:int32;EndUtf16:int32;AnchorUtf16:int32;CaretUtf16:int32;
     PreeditActive:bool;PendingEdit:bool;
 }
+// Detached copy snapshot; direction and range are exact existing EGC offsets.
+pub class SelectedTextView {
+    Ok:bool;Code:string;Text:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
+    StartByte:int32;EndByte:int32;AnchorByte:int32;CaretByte:int32;
+    StartUtf16:int32;EndUtf16:int32;AnchorUtf16:int32;CaretUtf16:int32;
+}
+fn BadSelectedText(code:string)->SelectedTextView{
+    return new SelectedTextView{Ok:false,Code:code,Text:"",Owner:0,Revision:0,SegmentationRevision:0,
+        StartByte:0,EndByte:0,AnchorByte:0,CaretByte:0,StartUtf16:0,EndUtf16:0,AnchorUtf16:0,CaretUtf16:0};
+}
 pub class EditPlan {
     readonly Ok:bool;readonly Code:string;readonly Owner:int64;readonly Revision:int64;
     readonly Serial:int64;readonly StartByte:int32;readonly EndByte:int32;readonly Replacement:string;
@@ -730,6 +740,35 @@ pub class TextDocument {
     }
     pub fn PlanUndo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,-1);}
     pub fn PlanRedo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,1);}
+    // Pure copy of a nonempty committed selection. No clipboard or owner mutation.
+    pub fn SelectedText(revision:int64,maxBytes:int32)->SelectedTextView{
+        if(!self.State.Available(self.Map,revision)){return BadSelectedText("selection_unavailable");}
+        const span=self.State.Span(self.Map);const count=span.EndByte-span.StartByte;
+        if(count==0){return BadSelectedText("selection_empty");}
+        if(maxBytes<0||count>maxBytes||count>8388608){return BadSelectedText("copy_limit");}
+        const copied=self.Map.Text.Slice(span.StartByte,span.EndByte);
+        return new SelectedTextView{Ok:true,Code:"",Text:copied.AsString(),Owner:span.Owner,Revision:span.Revision,SegmentationRevision:span.SegmentationRevision,
+            StartByte:span.StartByte,EndByte:span.EndByte,AnchorByte:span.AnchorByte,CaretByte:span.CaretByte,
+            StartUtf16:span.StartUtf16,EndUtf16:span.EndUtf16,AnchorUtf16:span.AnchorUtf16,CaretUtf16:span.CaretUtf16};
+    }
+    // The app asserts its copy succeeded; this is not provider authentication.
+    // Recompute exact selection and payload, never trust a detached snapshot.
+    // Only admission creates the existing acknowledged deletion transaction.
+    pub fn PlanCutAfterCopy(revision:int64,serial:int64,owner:int64,segmentationRevision:int64,anchorByte:int32,caretByte:int32,anchorUtf16:int32,caretUtf16:int32,acknowledgedText:string,maxCopyBytes:int32,maxResultBytes:int32)->EditPlan{
+        if(!self.State.Available(self.Map,revision)||serial<=self.State.LastSerial){return BadPlan("selection_unavailable");}
+        const span=self.State.Span(self.Map);
+        if(span.Owner!=owner||span.SegmentationRevision!=segmentationRevision||span.AnchorByte!=anchorByte||span.CaretByte!=caretByte||
+            span.AnchorUtf16!=anchorUtf16||span.CaretUtf16!=caretUtf16){return BadPlan("copy_selection_mismatch");}
+        const count=span.EndByte-span.StartByte;if(count==0){return BadPlan("selection_empty");}
+        var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        if(maxCopyBytes<0||count>maxCopyBytes||count>8388608||limit<0||self.Map.Text.Len()-count>limit){return BadPlan("copy_limit");}
+        // String.Len counts scalars. Bound the temporary UTF8 copy by at most
+        // four times the admitted selected byte count, then compare exact bytes.
+        if(acknowledgedText.Len()>count){return BadPlan("copy_payload_mismatch");}
+        const raw=acknowledgedText.AsBytes();if(raw.Len()!=count){return BadPlan("copy_payload_mismatch");}
+        for i in 0..count{if(raw[i]!=self.Map.Text[span.StartByte+i]){return BadPlan("copy_payload_mismatch");}}
+        return self.State.PlanSplice(self.Map,revision,serial,self.State.Minimum(),self.State.Maximum(),"",limit);
+    }
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);

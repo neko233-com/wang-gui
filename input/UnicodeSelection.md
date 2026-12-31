@@ -237,3 +237,33 @@ reverse selection, detached result, stale/cap/cancel, refused edit ack/abort
 and one exact committed undo. Initial input byte-length trap retained in
 local raw evidence and fixed using exact UTF8 length before output allocation;
 no test weakened. No physical input or system IME/native rendering claim.
+
+## Pure committed selection copy and cut
+
+`TextDocument.SelectedText(revision,maxBytes)` returns a detached plain text
+snapshot of the current nonempty committed EGC selection, with exact owner,
+document/segmentation revisions, direction (anchor/caret) and half-open range
+in UTF8 bytes and UTF16 code units. The byte cap (caller and 8MiB) is checked
+before copying. Stale, collapsed, active preedit and pending edit refuse.
+No selection, edit serial, history or clipboard mutation.
+
+`PlanCutAfterCopy(revision,serial,owner,segmentationRevision,anchorByte,caretByte,anchorUtf16,caretUtf16,acknowledgedText,maxCopyBytes,maxResultBytes)`
+is a separate trusted app assertion that its copy operation succeeded. It
+does not perform or authenticate clipboard access. The actual current owner,
+revisions, directional offsets and exact selected UTF8 bytes are rechecked;
+a detached snapshot is not authority. Copy/result caps are checked before
+the bounded temporary acknowledged UTF8 conversion (at most 4×8MiB).
+Only an admitted exact match invokes the existing empty-replacement
+PlanSplice transaction. No speculative deletion or selection mutation;
+existing CompleteEdit/AbortPlan and directional undo remain authoritative.
+Refusals leave state and serial unchanged; admitted plan cannot replay
+with the same serial even after abort. Existing paste is PlanEdit Replace,
+not a separate clipboard or keyboard dispatcher.
+
+Actual Wang1.0.11 Mac ARM64 CWANG=0 strict366/9 and369/10, new3+prior48
+each Source/WBC/native (153 executions), no failed/skipped/unsupported.
+Synthetic reverse Han+ZWJ emoji+combining selection, exact copy bytes/UTF16,
+wrong owner/revision/segmentation/direction/payload/caps, detached mutation,
+stale/IME/pending/abort and exact cut acknowledgement + undo restoration;
+existing Replace paste path separately retained. No actual clipboard,
+physical key or user input, provider authentication or system integration.
