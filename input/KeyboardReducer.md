@@ -116,3 +116,33 @@ Source/WBC/native (4/4 each, zero failed/skipped/unsupported). Only the new
 affected file was executed; no historical test rerun or package/platform
 compatibility requalification. The existing package toolchain sidecar remains
 unchanged at 1.0.11 pending separate migration review.
+
+## Explicit hard-line keyboard navigation
+
+For an editor whose navigation policy follows document hard lines (not wrapped
+visual rows), call `DispatchHardLineEditCommand(document, scope, documentRevision,
+serial, maxLines)` after the fresh armed HID Home/End/Up/Down press (74/77/82/81).
+Only unmodified or Shift chords are admitted. Ctrl/Alt/Super, stale scope or
+revision, IME, repeat, reset and detached action copies cannot enter this route.
+The same one-shot observation and exact owner/surface/target/edit serial guards
+apply, now with those four additional fresh keys captured by the reducer.
+
+Home/End targets the current hard-line first/last EGC boundary; Up/Down
+clamps the retained preferred EGC column to the adjacent hard line and restores
+it on return. Shift retains the anchor; plain navigation collapses at the
+computed caret. CRLF is one grapheme line break; isolated CR or LF each forms a
+line break, including an empty terminal line. Horizontal/edge motion resets
+the existing preference when it actually changes selection. No effective
+anchor/caret change consumes only the observation, not serial or preference.
+A caller cap of 1–65536 is checked before dispatch; an admitted observation
+whose exact hard-line index exceeds the cap is retired without selection,
+serial, text or history change. Cache construction is bounded and uses the
+existing index; no layout, text replacement, GPU, native provider or OS mapping
+is implied. The visual row APIs remain separate. Actual scoped qualification
+on the new selected test file only. Actual official Wang 1.1.0 Mac ARM64,
+CWANG=0, empty PATH, one worker: strict ownership 395 functions/10 modules,
+zero diagnostics. All three new HardLineEditCommand tests passed each Source,
+WBC and native (3/3 each, zero failed/skipped/unsupported); all four stderr
+streams empty and owned scratch removed. The initial scratch path guard
+stopped before compiler invocation; only canonical scratch root was corrected.
+No old test rerun, physical input/visual/provider claim or package pin migration.

@@ -1,0 +1,83 @@
+import "../src/Input.wang" as Input;
+fn Event(kind:int32,flags:int32,mods:int32,seq:int64,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};
+}
+fn Single(surface:int64,base:int64,event:Input.InputEvent)->bytes{
+    const rows:List<Input.InputEvent> = List.New();
+    rows.Push(new Input.InputEvent{Kind:event.Kind,Flags:event.Flags,Modifiers:event.Modifiers,Sequence:event.Sequence,TimeMicros:event.TimeMicros,XQ8:0,YQ8:0,A:event.A,B:event.B,C:0,D:0,Text:event.Text});
+    const batch=Input.Encode(surface,base,base,rows);Assert(batch.Ok);return batch.Data;
+}
+fn Key(k:Input.KeyboardInput,surface:int64,seq:int64,kind:int32,flags:int32,mods:int32,usage:int32){
+    Assert(k.Begin(Single(surface,seq-1,Event(kind,flags,mods,seq,usage,0,""))));k.Next();
+}
+@Test
+fn HardLineDirectionalPreferredColumnAndMixedEol(){
+    const g=Input.CreateGraphemeSegmenter();
+    const doc=Input.CreateTextDocument(g,61,1,1,"A\u{301}汉👩\u{200d}💻\r\nx\n甲乙丙\r",64,64,17);
+    const k=Input.CreateKeyboard(101,0,0,0,0);
+    Assert(k.Begin(Single(101,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(61,7,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Key(k,101,2,5,0,0,81);
+    Assert(!k.DispatchLogicalEditCommand(doc,7,1,1,64).Consumed);
+    const down=k.DispatchHardLineEditCommand(doc,7,1,1,4);Assert(down.Ok&&down.Consumed&&!down.NeedsCommit);AssertEq(down.Command,"HardLineNext");
+    AssertEq(doc.Span().CaretByte,20);AssertEq(doc.Span().CaretUtf16,11);
+    AssertEq(doc.HardLinePosition(1).PreferredColumn,3);AssertEq(doc.HardLinePosition(1).Line,1);AssertEq(doc.HardLinePosition(1).Count,4);
+    Key(k,101,3,6,0,0,81);Key(k,101,4,5,0,0,82);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,2,4).Ok);AssertEq(doc.Span().CaretByte,17);
+    Key(k,101,5,6,0,0,82);Key(k,101,6,5,0,0,81);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,3,4).Ok);
+    Key(k,101,7,6,0,0,81);Key(k,101,8,5,0,0,81);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,4,4).Ok);AssertEq(doc.Span().CaretByte,30);AssertEq(doc.Span().CaretUtf16,15);
+    Key(k,101,9,6,0,0,81);Key(k,101,10,5,0,0,81);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,5,4).Ok);AssertEq(doc.Span().CaretByte,31);AssertEq(doc.Span().CaretUtf16,16);AssertEq(doc.HardLinePosition(1).PreferredColumn,3);
+    Key(k,101,11,6,0,0,81);Key(k,101,12,5,0,0,82);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,6,4).Ok);AssertEq(doc.Span().CaretByte,30);
+    Key(k,101,13,6,0,0,82);Key(k,101,14,5,0,1,82);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,7,4).Ok);AssertEq(doc.Span().AnchorByte,30);AssertEq(doc.Span().CaretByte,20);
+    Key(k,101,15,6,0,1,82);Key(k,101,16,5,0,1,74);
+    Assert(k.DispatchHardLineEditCommand(doc,7,1,8,4).Ok);AssertEq(doc.Span().AnchorByte,30);AssertEq(doc.Span().CaretByte,19);
+    AssertEq(doc.HardLinePosition(1).PreferredColumn,0);Assert(!doc.PlanEdit(1,8,"Replace","z",64).Ok);
+}
+@Test
+fn HardLineCapAndNoEffectRetireOnlyObservation(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,62,1,1,"a\r\nb",32,32,0);
+    const k=Input.CreateKeyboard(102,1,0,0,0);Assert(doc.ConfigureHistory(1,4,64));
+    Assert(k.Begin(Single(102,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(62,8,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Key(k,102,2,5,0,0,74);
+    const home=k.DispatchHardLineEditCommand(doc,8,1,1,2);Assert(!home.Ok&&home.Consumed&&!home.NeedsCommit);AssertEq(home.Code,"hard_line_no_change");
+    Assert(!doc.RouteHardLineEditCommand(102,1,2,1,1,"HardLineNext",false,2).Ok);
+    Key(k,102,3,6,0,0,74);Key(k,102,4,5,0,0,81);
+    const cap=k.DispatchHardLineEditCommand(doc,8,1,1,1);Assert(!cap.Ok&&cap.Consumed);AssertEq(cap.Code,"hard_line_index_unavailable");AssertEq(doc.Span().CaretByte,0);
+    Key(k,102,5,6,0,0,81);Key(k,102,6,5,0,0,81);
+    Assert(!k.DispatchHardLineEditCommand(doc,8,1,1,0).Consumed);Assert(!k.DispatchHardLineEditCommand(doc,9,1,1,2).Consumed);
+    Assert(!k.DispatchHardLineEditCommand(doc,8,2,1,2).Consumed);
+    Assert(k.DispatchHardLineEditCommand(doc,8,1,1,2).Ok);AssertEq(doc.Span().CaretByte,3);
+    Key(k,102,7,6,0,0,81);Key(k,102,8,5,0,0,81);
+    const edge=k.DispatchHardLineEditCommand(doc,8,1,2,2);Assert(!edge.Ok&&edge.Consumed);AssertEq(edge.Code,"hard_line_no_change");
+    Assert(k.AllowRepeat(81,1,true));Key(k,102,9,5,1,0,81);
+    Assert(!k.DispatchHardLineEditCommand(doc,8,1,2,2).Ok);
+    Key(k,102,10,6,0,0,81);Key(k,102,11,5,0,1,77);
+    Assert(k.DispatchHardLineEditCommand(doc,8,1,2,2).Ok);AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,4);
+    Key(k,102,12,6,0,1,77);Key(k,102,13,5,0,0,74);
+    Assert(k.DispatchHardLineEditCommand(doc,8,1,3,2).Ok);AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,3);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+}
+@Test
+fn HardLineCommandsRespectPrimaryWordImeAndReset(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();const doc=Input.CreateTextDocument(g,63,1,1,"ab\r\n汉x",64,64,2);
+    const k=Input.CreateKeyboard(103,0,0,0,0);Assert(doc.PrepareWordBoundaries(w,1,16));
+    Assert(k.Begin(Single(103,0,Event(10,0,0,1,1,0,""))));k.Next();Assert(k.SetTarget(63,9,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+    Key(k,103,2,5,0,2,80);
+    Assert(!k.DispatchHardLineEditCommand(doc,9,1,1,2).Consumed);Assert(k.DispatchWordCommand(doc,"Ctrl",9,1,1,64).Ok);
+    Key(k,103,3,6,0,2,80);Key(k,103,4,5,0,2,4);
+    Assert(!k.DispatchHardLineEditCommand(doc,9,1,2,2).Consumed);Assert(k.DispatchPrimaryShortcut(doc,"Ctrl",9,1,2).Ok);
+    Key(k,103,5,6,0,2,4);Key(k,103,6,5,0,2,74);
+    Assert(!k.DispatchHardLineEditCommand(doc,9,1,3,2).Consumed);
+    Key(k,103,7,6,0,2,74);
+    Assert(k.Begin(Single(103,7,Event(8,0,0,8,0,3,"拼"))));const ime=k.Next();Assert(Input.UpdateKeyboardPreedit(doc,ime,103,1,1,3,16));
+    Key(k,103,9,5,0,0,82);Assert(!k.DispatchHardLineEditCommand(doc,9,1,4,2).Ok);Assert(doc.Preedit().Active);
+    Key(k,103,10,6,0,0,82);
+    Assert(k.Begin(Single(103,10,Event(9,0,0,11,0,0,""))));const cancel=k.Next();Assert(Input.CancelKeyboardPreedit(doc,cancel,103,1,1,4));
+    Key(k,103,12,5,0,0,74);
+    Assert(k.SetTarget(63,10,2));Assert(doc.ReleaseInput(103,1,12));Assert(k.ArmText(2,12));Assert(Input.BindKeyboardSelection(doc,k));Assert(!k.DispatchHardLineEditCommand(doc,10,1,5,2).Ok);
+    Key(k,103,13,5,0,0,81);
+    Assert(k.Begin(Input.EncodeReset(103,13,14).Data));Assert(!k.DispatchHardLineEditCommand(doc,10,1,5,2).Ok);Assert(doc.ReleaseInput(103,2,14));
+}

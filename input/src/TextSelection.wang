@@ -1151,6 +1151,36 @@ pub class TextDocument {
         self.State.LastSerial=serial;
         return new PrimaryShortcutResult{Ok:true,Code:"",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_only")};
     }
+    // Trusted bound hard-line navigation, not visual rows or OS input.
+    // Preflight the exact target without changing selection or preferred column.
+    pub fn RouteHardLineEditCommand(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,command:string,extend:bool,maxLines:int32)->PrimaryShortcutResult{
+        const edge=command=="HardLineStart"||command=="HardLineEnd";
+        if((!edge&&command!="HardLinePrevious"&&command!="HardLineNext")||maxLines<1||maxLines>65536||
+            !self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return RefusedPrimaryShortcut("stale_hard_line_command");}
+        self.State.InputLastSequence=sequence;
+        if(!self.PrepareHardLines(revision,maxLines)){return new PrimaryShortcutResult{Ok:false,Code:"hard_line_index_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("hard_line_index_unavailable")};}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
+        const row=HardLineAt(self.HardLines,caret);
+        if(row<0){return new PrimaryShortcutResult{Ok:false,Code:"selection_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_unavailable")};}
+        var target=self.HardLines.Starts.Get(row);
+        if(edge){
+            if(command=="HardLineEnd"){target=self.HardLines.Ends.Get(row);}
+        }else{
+            var nextRow=row;
+            if(command=="HardLinePrevious"&&row>0){nextRow-=1;}
+            else if(command=="HardLineNext"&&row<self.HardLines.Starts.Len()-1){nextRow+=1;}
+            var column=self.PreferredColumn;if(column<0){column=caret-self.HardLines.Starts.Get(row);}
+            const start=self.HardLines.Starts.Get(nextRow);const end=self.HardLines.Ends.Get(nextRow);
+            if(column>end-start){column=end-start;}target=start+column;
+        }
+        if(target==caret&&(extend||self.State.Anchor==caret)){return new PrimaryShortcutResult{Ok:false,Code:"hard_line_no_change",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("hard_line_no_change")};}
+        var moved=false;
+        if(edge){moved=self.MoveHardLineEdge(revision,command=="HardLineEnd",extend);}
+        else{var delta:int64= -1;if(command=="HardLineNext"){delta=1;}moved=self.MoveHardLines(revision,delta,extend);}
+        if(!moved){return new PrimaryShortcutResult{Ok:false,Code:"selection_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_unavailable")};}
+        self.State.LastSerial=serial;
+        return new PrimaryShortcutResult{Ok:true,Code:"",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_only")};
+    }
     // Trusted semantic helper, not authentication of caller OS events.
     // Retire a valid bound observation even if no word index or range is
     // available. A refused operation does not consume edit serial; only a

@@ -422,6 +422,20 @@ pub class KeyboardInput {
         const sequence=self.ConsumeTextCommand();
         return document.RouteLogicalEditCommand(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,command,extend,maxResultBytes);
     }
+    // Explicit hard-line editor policy; no visual soft-wrap/bidi mapping.
+    pub fn DispatchHardLineEditCommand(document:TextSelection.TextDocument,scope:int64,documentRevision:int64,serial:int64,maxLines:int32)->TextSelection.PrimaryShortcutResult{
+        if(!self.TextCommandAvailable(scope)){return TextSelection.RefusedPrimaryShortcut("hard_line_input_unavailable");}
+        if(maxLines<1||maxLines>65536){return TextSelection.RefusedPrimaryShortcut("invalid_hard_line_limit");}
+        const mods=self.CurrentModifiers%16;const key=self.TextPressKey;var command="";
+        if(mods==0||mods==1){
+            if(key==74){command="HardLineStart";}else if(key==77){command="HardLineEnd";}
+            else if(key==82){command="HardLinePrevious";}else if(key==81){command="HardLineNext";}
+        }
+        if(command==""){return TextSelection.RefusedPrimaryShortcut("unmatched_hard_line_chord");}
+        if(!self.TextCommandDocument(document,documentRevision,serial)){return TextSelection.RefusedPrimaryShortcut("stale_hard_line_document");}
+        const sequence=self.ConsumeTextCommand();
+        return document.RouteHardLineEditCommand(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,command,mods==1,maxLines);
+    }
     // Explicit word modifier independent of Ctrl/Super primary policy.
     // Left/Right follow logical default boundaries, not visual bidi arrows.
     pub fn DispatchWordCommand(document:TextSelection.TextDocument,wordModifier:string,scope:int64,documentRevision:int64,serial:int64,maxResultBytes:int32)->TextSelection.PrimaryShortcutResult{
@@ -515,7 +529,7 @@ pub class KeyboardInput {
             self.Held[key]=1;self.Allowed[key]=0;self.PressMods[key]=e.Modifiers;
             self.PressModifierSequence.Set(key,self.ModifierSequence);self.PressTime.Set(key,e.TimeMicros);self.HeldCount+=1;
             if(key==43&&!self.PreeditActive&&(e.Modifiers==0||e.Modifiers==1||e.Modifiers==16||e.Modifiers==17)){self.LastTabPressSequence=e.Sequence;}
-            if((key==4||key==28||key==29||key==79||key==80||key==42||key==76||(self.LogicalPrimaryLayout>0&&key>=4&&key<=29))&&!self.PreeditActive&&self.TextArmed&&self.Target>0){self.TextPressSequence=e.Sequence;self.TextPressKey=key;}
+            if((key==4||key==28||key==29||key==79||key==80||key==42||key==76||key==74||key==77||key==81||key==82||(self.LogicalPrimaryLayout>0&&key>=4&&key<=29))&&!self.PreeditActive&&self.TextArmed&&self.Target>0){self.TextPressSequence=e.Sequence;self.TextPressKey=key;}
             return self.Action(e,"KeyPress",key,!self.PreeditActive,"",0,0);
         }
         if(!self.TextArmed||self.Target<=0){return self.Action(e,"IgnoredText",0,false,"",0,0);}
