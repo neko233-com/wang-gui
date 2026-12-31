@@ -421,3 +421,38 @@ interior refusal, explicit whole-cluster page byte/cluster caps,
 oversized required bytes, empty/EOF, detached text and stale after
 acknowledged edit/IME/pending/foreign controls. No actual giant allocation,
 system access or file editing.
+
+## Explicit composition clause style projection
+
+`TextDocument.ProjectCompositionClauses(revision,segmentationRevision,owner,compositionSerial,rows,maxClauses,maxPreeditBytes,maxPreviewBytes)`
+projects explicit trusted app annotations over the existing owned active
+composition. Build rows with `Input.CreateCompositionClauses()` and
+`Input.CreateCompositionClause(startByte,endByte,style)`. Closed style
+labels Raw, Converted and Target are caller declarations; no inference
+of linguistic conversion, provider authentication or native metadata.
+
+- Exact current owner, document/segmentation revisions and active
+  composition serial, no pending edit. A nonempty current preedit requires
+  1..64 contiguous positive-length clauses covering its entire local UTF8
+  byte range, exact scalar boundaries. Empty active preedit requires zero
+  clauses; not equivalent to cancelled composition. Gaps, overlap,
+  unknown styles, split UTF8 scalars, stale or invalid caps refuse.
+  Complete partition admission before detached result allocation.
+- Cap caller preedit at 64KiB, scalar lower bound before UTF8 temporary
+  (max256KiB), exact UTF8 extent and existing projected preview bound
+  min caller/document/8MiB. Single UTF16 scalar pass over preedit, not a
+  second segmentation authority. Combining scalar splits are explicit
+  metadata, not invented EGC or glyph boundaries.
+- Each detached style record returns original preedit-local and projected
+  half-open byte/UTF16 ranges. Map them to existing CompositionPreview;
+  its composing selection remains independent of clause styles. No text
+  echo, retained descriptors or mutation of selection, serial, document,
+  preedit or history. Existing UpdatePreedit/CancelPreedit/commit/ack/
+  abort/undo and WGIE wire unchanged. No actual candidate-window geometry.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 strict385/9 and388/10,
+new3+prior63 each Source/WBC/native (198 executions) first-run green.
+Tiny reversed Han/emoji/combining projected clause and independent
+selection offsets, detached caller/result mutation, invalid partition/
+style/caps/stale/empty/cancel and existing routed commit/abort/directional
+undo. No native provider, shaping, system/physical input or core changes.

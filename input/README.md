@@ -219,3 +219,11 @@ exact owned byte/UTF16/ordinal coordinate lookup with optional prepared logical
 hard line, and explicit bounded whole-EGC text slices (64KiB/256) with exact
 endpoints and oversized required-byte refusal. No text echo in coordinate query
 or implicit access/mutation. Actual stock1.0.11 new3+prior60 each Source/WBC/native.
+
+## IME composition clause projection
+
+See [UnicodeSelection.md](UnicodeSelection.md#explicit-composition-clause-style-projection):
+explicit trusted app Raw/Converted/Target style ranges over current active
+composition, exact complete scalar partition and bounded projected byte/UTF16
+coordinates, no raw echo, retained metadata or native candidate geometry.
+Actual stock1.0.11 new3+prior63 each Source/WBC/native.

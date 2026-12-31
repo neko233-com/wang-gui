@@ -158,6 +158,20 @@ fn BadCompositionPreview(code:string)->CompositionPreviewView{
         PreeditStartByte:0,PreeditEndByte:0,PreeditStartUtf16:0,PreeditEndUtf16:0,
         SelectionStartByte:0,SelectionEndByte:0,SelectionStartUtf16:0,SelectionEndUtf16:0};
 }
+// Trusted app decoration labels, not provider authentication or inferred
+// linguistic segmentation. Local ranges are UTF8 scalar boundaries.
+pub class CompositionClauseInput{StartByte:int32;EndByte:int32;Style:string;}
+pub class CompositionClauseSpan{
+    Style:string;LocalStartByte:int32;LocalEndByte:int32;LocalStartUtf16:int32;LocalEndUtf16:int32;
+    StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;
+}
+pub class CompositionClausesView{
+    Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;Serial:int64;
+    Clauses:List<CompositionClauseSpan>;
+}
+fn BadCompositionClauses(code:string)->CompositionClausesView{
+    return new CompositionClausesView{Ok:false,Code:code,Owner:0,Revision:0,SegmentationRevision:0,Serial:0,Clauses:List.New()};
+}
 pub class Selection {
     private Valid:bool;private Owner:int64;private Revision:int64;private SegmentationRevision:int64;private MapKind:string;private MapIdentity:string;private Anchor:int32;private Caret:int32;
     private PreeditActive:bool;private PreeditText:string;private PreeditStart:int32;private PreeditLength:int32;
@@ -276,6 +290,46 @@ pub class Selection {
             ReplaceStartByte:start,ReplaceEndByte:end,ReplaceStartUtf16:start16,ReplaceEndUtf16:end16,
             PreeditStartByte:start,PreeditEndByte:start+raw.Len(),PreeditStartUtf16:start16,PreeditEndUtf16:start16+units,
             SelectionStartByte:start+self.PreeditStart,SelectionEndByte:start+selectedEnd,SelectionStartUtf16:start16+selectionStart16,SelectionEndUtf16:start16+selectionEnd16};
+    }
+    // Read-only projection of caller-supplied clause styles over the same
+    // active composition authority as PreviewComposition. No text echo.
+    fn ProjectClauses(map:BoundaryMap,revision:int64,segmentationRevision:int64,owner:int64,serial:int64,rows:ReadOnlyList<CompositionClauseInput>,maxClauses:int32,maxPreeditBytes:int32,maxPreviewBytes:int32)->CompositionClausesView{
+        if(!self.MatchesMap(map)||self.Owner!=owner||self.Revision!=revision||self.SegmentationRevision!=segmentationRevision||
+            !self.PreeditActive||self.Pending||self.LastSerial!=serial){return BadCompositionClauses("composition_unavailable");}
+        if(maxClauses<1||maxClauses>64||rows.Len()>maxClauses||maxPreeditBytes<0||maxPreeditBytes>65536||maxPreviewBytes<0){return BadCompositionClauses("clause_limit");}
+        const first=self.Minimum();const last=self.Maximum();
+        const start=map.Offsets.Get(first);const end=map.Offsets.Get(last);const start16=map.Utf16Offsets.Get(first);
+        const outside:int64=(map.Text.Len() as int64)-(end-start);const lower:int64=outside+(self.PreeditText.Len() as int64);
+        // Like the existing preview, scalar length lower-bounds UTF8 bytes.
+        // At most256KiB temporary before exact preedit/preview extent checks.
+        if(self.PreeditText.Len()>maxPreeditBytes||lower>maxPreviewBytes as int64||lower>8388608){return BadCompositionClauses("clause_limit");}
+        const raw=self.PreeditText.AsBytes();const size:int64=outside+(raw.Len() as int64);
+        if(raw.Len()>maxPreeditBytes||size>maxPreviewBytes as int64||size>8388608){return BadCompositionClauses("clause_limit");}
+        if((raw.Len()==0)!=(rows.Len()==0)){return BadCompositionClauses("clause_partition");}
+        var previous:int32=0;
+        // Complete exact partition and closed styles before result allocation.
+        for i in 0..rows.Len(){
+            const row=rows[i];
+            if(row.StartByte!=previous||row.EndByte<=row.StartByte||row.EndByte>raw.Len()||
+                !ByteBoundary(raw,row.StartByte)||!ByteBoundary(raw,row.EndByte)||
+                (row.Style!="Raw"&&row.Style!="Converted"&&row.Style!="Target")){return BadCompositionClauses("clause_partition");}
+            previous=row.EndByte;
+        }
+        if(previous!=raw.Len()){return BadCompositionClauses("clause_partition");}
+        const clauses:List<CompositionClauseSpan> = List.New();var at:int32=0;var units:int32=0;
+        // Single UTF16 scalar pass over complete preedit, not a second EGC map.
+        // UpdatePreedit already validated UTF8 and scalar selection.
+        for i in 0..rows.Len(){
+            const row=rows[i];const localStart16=units;
+            while(at<row.EndByte){
+                const lead=raw[at];var width:int32=1;if(lead>=240){width=4;}else if(lead>=224){width=3;}else if(lead>=192){width=2;}
+                at+=width;if(width==4){units+=2;}else{units+=1;}
+            }
+            clauses.Push(new CompositionClauseSpan{Style:row.Style,LocalStartByte:row.StartByte,LocalEndByte:row.EndByte,
+                LocalStartUtf16:localStart16,LocalEndUtf16:units,StartByte:start+row.StartByte,EndByte:start+row.EndByte,
+                StartUtf16:start16+localStart16,EndUtf16:start16+units});
+        }
+        return new CompositionClausesView{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,Serial:serial,Clauses:clauses};
     }
     pub fn CancelPreedit(revision:int64,serial:int64)->bool{
         if(!self.Valid||self.Revision!=revision||self.Pending||serial<=self.LastSerial||!self.PreeditActive){return false;}
@@ -600,6 +654,11 @@ pub class TextDocument {
     pub fn CompositionPreview(revision:int64,compositionSerial:int64,maxPreviewBytes:int32)->CompositionPreviewView{
         var limit=maxPreviewBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PreviewComposition(self.Map,revision,compositionSerial,limit);
+    }
+    // Explicit trusted app annotations, no hidden style inference or mutation.
+    pub fn ProjectCompositionClauses(revision:int64,segmentationRevision:int64,owner:int64,compositionSerial:int64,rows:ReadOnlyList<CompositionClauseInput>,maxClauses:int32,maxPreeditBytes:int32,maxPreviewBytes:int32)->CompositionClausesView{
+        var limit=maxPreviewBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        return self.State.ProjectClauses(self.Map,revision,segmentationRevision,owner,compositionSerial,rows,maxClauses,maxPreeditBytes,limit);
     }
     pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{const ok=self.State.SetCaretByte(self.Map,revision,offset,extend);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{const ok=self.State.MoveLogical(self.Map,revision,delta,extend);if(ok){self.PreferredColumn= -1;}return ok;}

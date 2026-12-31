@@ -1,0 +1,38 @@
+import "../src/Input.wang" as Input;
+@Test
+fn MixedChineseEmojiCombiningDetachedClauseProjection(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,801,1,1,"A中🙂Z",32,16,8);Assert(doc.SetCaretByte(1,1,true));Assert(doc.ConfigureHistory(1,4,64));
+    Assert(doc.UpdatePreedit(1,1,"拼音🙂e\u{301}",3,7,16));
+    const rows=Input.CreateCompositionClauses();rows.Push(Input.CreateCompositionClause(0,3,"Raw"));rows.Push(Input.CreateCompositionClause(3,6,"Converted"));rows.Push(Input.CreateCompositionClause(6,10,"Target"));rows.Push(Input.CreateCompositionClause(10,11,"Raw"));rows.Push(Input.CreateCompositionClause(11,13,"Converted"));
+    const page=doc.ProjectCompositionClauses(1,1,801,1,rows,5,13,15);Assert(page.Ok);AssertEq(page.Owner,801);AssertEq(page.Revision,1);AssertEq(page.SegmentationRevision,1);AssertEq(page.Serial,1);AssertEq(page.Clauses.Len(),5);
+    const a=page.Clauses.Get(0);AssertEq(a.Style,"Raw");AssertEq(a.LocalStartByte,0);AssertEq(a.LocalEndByte,3);AssertEq(a.LocalStartUtf16,0);AssertEq(a.LocalEndUtf16,1);AssertEq(a.StartByte,1);AssertEq(a.EndByte,4);AssertEq(a.StartUtf16,1);AssertEq(a.EndUtf16,2);
+    const b=page.Clauses.Get(1);AssertEq(b.Style,"Converted");AssertEq(b.StartByte,4);AssertEq(b.EndByte,7);AssertEq(b.StartUtf16,2);AssertEq(b.EndUtf16,3);
+    const c=page.Clauses.Get(2);AssertEq(c.Style,"Target");AssertEq(c.LocalStartUtf16,2);AssertEq(c.LocalEndUtf16,4);AssertEq(c.StartByte,7);AssertEq(c.EndByte,11);AssertEq(c.StartUtf16,3);AssertEq(c.EndUtf16,5);
+    const d=page.Clauses.Get(3);const e=page.Clauses.Get(4);AssertEq(d.EndByte,12);AssertEq(d.EndUtf16,6);AssertEq(e.StartByte,12);AssertEq(e.EndByte,14);AssertEq(e.StartUtf16,6);AssertEq(e.EndUtf16,7);
+    const preview=doc.CompositionPreview(1,1,15);Assert(preview.Ok);AssertEq(preview.Text,"A拼音🙂e\u{301}Z");AssertEq(preview.SelectionStartByte,4);AssertEq(preview.SelectionEndByte,11);AssertEq(preview.SelectionStartUtf16,2);AssertEq(preview.SelectionEndUtf16,5);
+    rows.Get(0).Style="Target";AssertEq(page.Clauses.Get(0).Style,"Raw");a.Style="detached";AssertEq(doc.ProjectCompositionClauses(1,1,801,1,rows,5,13,15).Clauses.Get(0).Style,"Target");
+    AssertEq(doc.Span().AnchorByte,8);AssertEq(doc.Span().CaretByte,1);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+}
+@Test
+fn FullPartitionStaleCapsEmptyAndCancelRefuse(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,802,1,1,"AB",16,16,1);const rows=Input.CreateCompositionClauses();
+    Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);Assert(doc.UpdatePreedit(1,1,"拼音",0,3,8));
+    rows.Push(Input.CreateCompositionClause(0,3,"Raw"));rows.Push(Input.CreateCompositionClause(3,6,"Target"));
+    Assert(!doc.ProjectCompositionClauses(2,1,802,1,rows,2,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,2,802,1,rows,2,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,803,1,rows,2,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,2,rows,2,8,16).Ok);
+    Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,1,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,65,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,5,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,7).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,65537,16).Ok);
+    rows.Set(1,Input.CreateCompositionClause(4,6,"Target"));Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);
+    rows.Set(1,Input.CreateCompositionClause(0,6,"Target"));Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);
+    rows.Set(0,Input.CreateCompositionClause(0,1,"Raw"));rows.Set(1,Input.CreateCompositionClause(1,6,"Target"));Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);
+    rows.Set(0,Input.CreateCompositionClause(0,3,"Other"));rows.Set(1,Input.CreateCompositionClause(3,6,"Target"));Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);
+    rows.Set(0,Input.CreateCompositionClause(0,3,"Raw"));Assert(doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);
+    Assert(doc.UpdatePreedit(1,2,"",0,0,8));Assert(!doc.ProjectCompositionClauses(1,1,802,1,rows,2,8,16).Ok);Assert(!doc.ProjectCompositionClauses(1,1,802,2,rows,2,8,16).Ok);rows.Clear();
+    const empty=doc.ProjectCompositionClauses(1,1,802,2,rows,2,0,2);Assert(empty.Ok);AssertEq(empty.Clauses.Len(),0);Assert(doc.Preedit().Active);Assert(doc.CancelPreedit(1,3));Assert(!doc.ProjectCompositionClauses(1,1,802,3,rows,2,8,16).Ok);
+}
+@Test
+fn ExistingRoutedCommitAbortAndDirectionalUndoUnaffected(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,803,1,1,"A中B",32,16,4);Assert(doc.SetCaretByte(1,1,true));Assert(doc.ConfigureHistory(1,4,64));Assert(doc.BindInput(8,1,0));
+    Assert(doc.RoutedPreedit(8,1,1,1,1,"拼",0,3,8));const rows=Input.CreateCompositionClauses();rows.Push(Input.CreateCompositionClause(0,3,"Target"));
+    Assert(doc.ProjectCompositionClauses(1,1,803,1,rows,1,3,32).Ok);Assert(doc.RoutedCommit(8,1,2,1,2,"拼",32).Ok);Assert(!doc.ProjectCompositionClauses(1,1,803,1,rows,1,3,32).Ok);Assert(!doc.CompleteEdit(g,2,2,"A中B",2));Assert(doc.AbortPlan(2));AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Assert(doc.RoutedPreedit(8,1,3,1,3,"拼",3,0,8));Assert(doc.ProjectCompositionClauses(1,1,803,3,rows,1,3,32).Ok);Assert(doc.RoutedCommit(8,1,4,1,4,"拼",32).Ok);Assert(doc.CompleteEdit(g,2,2,"A拼B",4));Assert(!doc.ProjectCompositionClauses(2,2,803,4,rows,1,3,32).Ok);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanUndo(2,5).Ok);Assert(doc.CompleteEdit(g,3,3,"A中B",5));AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,1);
+}
