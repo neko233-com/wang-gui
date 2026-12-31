@@ -52,6 +52,20 @@ Use a reusable word segmenter to prepare the exact owned document cache:
   at document endpoints. Inside a segment one step moves to the adjacent
   boundary; at a boundary one step moves to adjacent boundary. Extending
   keeps anchor; otherwise destination becomes both anchor and caret.
+- `doc.PlanWordDelete(revision,serial,direction,maxResultBytes)` makes an
+  exact acknowledged delete plan using the already prepared current index.
+  Direction must be -1 (backward) or +1 (forward). With an empty selection,
+  the range extends to the same adjacent accepted default boundary as
+  movement; separators count. With a nonempty selection, delete exactly
+  the selected EGC interval regardless of direction, without extending it.
+  No speculative caret/anchor mutation: `CompleteEdit` verifies the existing
+  exact byte splice and records history only on commit; `AbortPlan` leaves
+  the selection intact and consumes the serial of an admitted plan.
+  Stale/unprepared, pending, preedit, invalid direction, no-change edge
+  and output-cap failures leave the document and history unchanged.
+  Reprepare the index after an acknowledged new revision. This is an
+  app-owned document command, not a platform key mapping or dictionary
+  word deletion policy.
 - `doc.SelectWordSegment(revision,exactByteOffset,preferPrevious)` selects
   the segment at an exact EGC hit offset (same explicit affinity). No
   snapping interior bytes, no implicit skip-whitespace or platform key

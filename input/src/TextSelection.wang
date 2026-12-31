@@ -228,13 +228,20 @@ pub class Selection {
         if(action!="Replace"&&action!="Backspace"&&action!="Delete"&&action!="CommitPreedit"){return BadPlan("invalid_action");}
         if(self.PreeditActive!=(action=="CommitPreedit")){return BadPlan("composition_state");}
         if((action=="Backspace"||action=="Delete")&&replacement!=""){return BadPlan("invalid_delete_text");}
-        if(replacement.Len()>maxResultBytes){return BadPlan("output_limit");}
-        const raw=replacement.AsBytes();if(raw.Len()>maxResultBytes||Utf8.first_error(raw)>=0){return BadPlan("invalid_replacement");}
         var first=self.Minimum();var last=self.Maximum();
         if(first==last){
             if(action=="Backspace"&&first>0){first-=1;}
             if(action=="Delete"&&last<map.Offsets.Len()-1){last+=1;}
         }
+        return self.PlanSplice(map,revision,serial,first,last,replacement,maxResultBytes);
+    }
+    // Shared exact EGC ordinal splice admission. No selection mutation;
+    // CompleteEdit retains the original directional selection for history.
+    fn PlanSplice(map:BoundaryMap,revision:int64,serial:int64,first:int32,last:int32,replacement:string,maxResultBytes:int32)->EditPlan{
+        if(!self.MatchesMap(map)||self.Pending||self.Revision!=revision||serial<=self.LastSerial||maxResultBytes<0||revision==9223372036854775807||self.SegmentationRevision==9223372036854775807){return BadPlan("stale_or_pending");}
+        if(first<0||last<first||last>=map.Offsets.Len()){return BadPlan("invalid_range");}
+        if(replacement.Len()>maxResultBytes){return BadPlan("output_limit");}
+        const raw=replacement.AsBytes();if(raw.Len()>maxResultBytes||Utf8.first_error(raw)>=0){return BadPlan("invalid_replacement");}
         const start=map.Offsets.Get(first);const end=map.Offsets.Get(last);
         if(start==end&&raw.Len()==0){return BadPlan("no_change");}
         const bytes:int64=(map.Text.Len() as int64)-((end as int64)-(start as int64))+(raw.Len() as int64);
@@ -365,6 +372,16 @@ fn ClampOrdinal(at:int32,delta:int64,last:int32)->int32{
     if(delta>0){if(delta>=(last-at) as int64){return last;}return at+(delta as int32);}
     if(delta<= -(at as int64)){return 0;}return at+(delta as int32);
 }
+// Shared movement/delete target. Caller supplies an already matched
+// current WordIndex and exact editing ordinal.
+fn WordTarget(words:WordIndex,caret:int32,delta:int64)->int32{
+    if(delta==0){return caret;}
+    const last=words.Ordinals.Len()-1;const index=WordLowerBound(words,caret);
+    if(caret<0||index<0||index>last){return -1;}var target=index;
+    if(words.Ordinals.Get(index)==caret){target=ClampOrdinal(index,delta,last);}
+    else{if(delta>0){target=ClampOrdinal(index,delta-1,last);}else{if(index==0){return -1;}target=ClampOrdinal(index-1,delta+1,last);}}
+    return words.Ordinals.Get(target);
+}
 pub class WordLocation{
     Ok:bool;Segment:int32;Count:int32;RawBoundaries:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;
 }
@@ -458,11 +475,8 @@ pub class TextDocument {
     pub fn MoveWordBoundaries(revision:int64,delta:int64,extend:bool)->bool{
         const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
         if(caret<0||!WordIndexMatches(self.Words,self.Map)){return false;}if(delta==0){return true;}
-        const last=self.Words.Ordinals.Len()-1;const index=WordLowerBound(self.Words,caret);
-        if(index<0||index>last){return false;}var target=index;
-        if(self.Words.Ordinals.Get(index)==caret){target=ClampOrdinal(index,delta,last);}
-        else{if(delta>0){target=ClampOrdinal(index,delta-1,last);}else{if(index==0){return false;}target=ClampOrdinal(index-1,delta+1,last);}}
-        const ok=self.State.SetExactOrdinal(self.Map,revision,self.Words.Ordinals.Get(target),extend);
+        const target=WordTarget(self.Words,caret,delta);if(target<0){return false;}
+        const ok=self.State.SetExactOrdinal(self.Map,revision,target,extend);
         if(ok){self.PreferredColumn= -1;}return ok;
     }
     // Exact EGC hit offset, and deterministic affinity at shared boundaries.
@@ -530,6 +544,21 @@ pub class TextDocument {
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
         return self.State.PlanEdit(self.Map,revision,serial,action,replacement,limit);
+    }
+    // Delete to one adjacent default word boundary (separators included).
+    // A nonempty selection deletes exactly itself; no speculative selection
+    // or history change before the existing exact acknowledged edit.
+    pub fn PlanWordDelete(revision:int64,serial:int64,direction:int32,maxResultBytes:int32)->EditPlan{
+        if(direction!= -1&&direction!=1){return BadPlan("invalid_direction");}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);
+        if(caret<0||!WordIndexMatches(self.Words,self.Map)){return BadPlan("word_index_unavailable");}
+        var first=self.State.Minimum();var last=self.State.Maximum();
+        if(first==last){
+            const target=WordTarget(self.Words,caret,direction as int64);if(target<0){return BadPlan("word_index_unavailable");}
+            if(target<caret){first=target;}else{last=target;}
+        }
+        var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        return self.State.PlanSplice(self.Map,revision,serial,first,last,"",limit);
     }
     pub fn AbortPlan(serial:int64)->bool{const ok=self.State.AbortPlan(serial);if(ok){self.HistoryDirection=0;}return ok;}
     pub fn UpdatePreedit(revision:int64,serial:int64,text:string,start:int32,length:int32,maxBytes:int32)->bool{const ok=self.State.UpdatePreedit(revision,serial,text,start,length,maxBytes);if(ok){self.PreferredColumn= -1;}return ok;}

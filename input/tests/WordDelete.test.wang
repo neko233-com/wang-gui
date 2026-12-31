@@ -1,0 +1,44 @@
+import "../src/Input.wang" as Input;
+@Test
+fn DefaultWordDeleteMixedExactBytesUtf16AndCache(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();const text="go A\u{301}汉字 👩‍💻!";
+    const doc=Input.CreateTextDocument(g,91,1,1,text,64,64,6);
+    Assert(!doc.PlanWordDelete(1,1,-1,64).Ok);Assert(doc.PrepareWordBoundaries(w,1,32));
+    AssertEq(doc.Span().CaretByte,6);AssertEq(doc.Span().CaretUtf16,5);
+    const a=doc.PlanWordDelete(1,1,-1,64);Assert(a.Ok);AssertEq(a.StartByte,3);AssertEq(a.EndByte,6);AssertEq(a.ExpectedBytes,22);AssertEq(a.Replacement,"");
+    AssertEq(doc.Span().CaretByte,6);AssertEq(doc.Span().CaretUtf16,5);Assert(doc.Span().PendingEdit);
+    Assert(!doc.CompleteEdit(g,2,2,"go A汉字 👩‍💻!",1));Assert(doc.CompleteEdit(g,2,2,"go 汉字 👩‍💻!",1));
+    AssertEq(doc.Span().CaretByte,3);AssertEq(doc.Span().CaretUtf16,3);Assert(!doc.PlanWordDelete(2,2,1,64).Ok);
+    Assert(doc.PrepareWordBoundaries(w,2,32));const han=doc.PlanWordDelete(2,2,1,64);
+    Assert(han.Ok);AssertEq(han.StartByte,3);AssertEq(han.EndByte,6);AssertEq(han.ExpectedBytes,19);Assert(doc.CompleteEdit(g,3,3,"go 字 👩‍💻!",2));
+    Assert(doc.PrepareWordBoundaries(w,3,32));Assert(doc.SetCaretByte(3,7,false));AssertEq(doc.Span().CaretUtf16,5);
+    const emoji=doc.PlanWordDelete(3,3,1,64);Assert(emoji.Ok);AssertEq(emoji.StartByte,7);AssertEq(emoji.EndByte,18);AssertEq(emoji.ExpectedBytes,8);
+    Assert(doc.CompleteEdit(g,4,4,"go 字 !",3));AssertEq(doc.Span().CaretByte,7);AssertEq(doc.Span().CaretUtf16,5);
+    Assert(doc.PrepareWordBoundaries(w,4,32));const space=doc.PlanWordDelete(4,4,-1,64);Assert(space.Ok);AssertEq(space.StartByte,6);AssertEq(space.EndByte,7);Assert(doc.CompleteEdit(g,5,5,"go 字!",4));
+    Assert(doc.PrepareWordBoundaries(w,5,32));Assert(doc.SetCaretByte(5,1,false));const inside=doc.PlanWordDelete(5,5,1,64);Assert(inside.Ok);AssertEq(inside.StartByte,1);AssertEq(inside.EndByte,2);Assert(doc.CompleteEdit(g,6,6,"g 字!",5));
+}
+@Test
+fn DirectionalSelectionAbortAndHistoryPreserved(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();
+    const doc=Input.CreateTextDocument(g,92,1,1,"ab汉👩‍💻cd",64,64,16);
+    Assert(doc.ConfigureHistory(1,4,128));Assert(doc.PrepareWordBoundaries(w,1,32));Assert(doc.SetCaretByte(1,2,true));
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,2);AssertEq(doc.Span().AnchorUtf16,8);AssertEq(doc.Span().CaretUtf16,2);
+    const p=doc.PlanWordDelete(1,1,-1,64);Assert(p.Ok);AssertEq(p.StartByte,2);AssertEq(p.EndByte,16);AssertEq(p.ExpectedBytes,4);
+    Assert(!doc.PlanWordDelete(1,2,1,64).Ok);Assert(!doc.CompleteEdit(g,2,2,"abce",1));Assert(!doc.AbortPlan(2));Assert(doc.AbortPlan(1));Assert(!doc.PlanWordDelete(1,1,1,64).Ok);
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,2);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    const q=doc.PlanWordDelete(1,2,1,64);Assert(q.Ok);AssertEq(q.StartByte,2);AssertEq(q.EndByte,16);Assert(doc.CompleteEdit(g,2,2,"abcd",2));
+    AssertEq(doc.HistoryStatus(2).UndoCount,1);AssertEq(doc.Span().CaretByte,2);Assert(doc.PlanUndo(2,3).Ok);Assert(doc.CompleteEdit(g,3,3,"ab汉👩‍💻cd",3));
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,2);AssertEq(doc.HistoryStatus(3).RedoCount,1);
+    Assert(doc.PlanRedo(3,4).Ok);Assert(doc.CompleteEdit(g,4,4,"abcd",4));AssertEq(doc.Span().CaretByte,2);AssertEq(doc.HistoryStatus(4).UndoCount,1);
+}
+@Test
+fn EdgesPreeditStaleCapAndIntersectedCluster(){
+    const g=Input.CreateGraphemeSegmenter();const w=Input.CreateWordSegmenter();
+    const doc=Input.CreateTextDocument(g,93,1,1,"\u{600}一x",16,16,0);
+    Assert(doc.PrepareWordBoundaries(w,1,16));Assert(!doc.PlanWordDelete(1,1,-1,16).Ok);Assert(!doc.PlanWordDelete(2,1,1,16).Ok);Assert(!doc.PlanWordDelete(1,1,0,16).Ok);Assert(!doc.PlanWordDelete(1,1,1,0).Ok);
+    AssertEq(doc.Span().CaretByte,0);Assert(!doc.Span().PendingEdit);
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));Assert(!doc.PlanWordDelete(1,2,1,16).Ok);Assert(doc.Preedit().Active);Assert(doc.CancelPreedit(1,2));
+    const p=doc.PlanWordDelete(1,3,1,16);Assert(p.Ok);AssertEq(p.StartByte,0);AssertEq(p.EndByte,5);AssertEq(p.ExpectedBytes,1);Assert(doc.CompleteEdit(g,2,2,"x",3));Assert(doc.PrepareWordBoundaries(w,2,16));
+    Assert(doc.SetCaretByte(2,1,false));Assert(!doc.PlanWordDelete(2,4,1,16).Ok);AssertEq(doc.Span().CaretByte,1);Assert(!doc.Span().PendingEdit);
+    Assert(doc.PlanWordDelete(2,4,-1,0).Ok);Assert(doc.CompleteEdit(g,3,3,"",4));Assert(doc.PrepareWordBoundaries(w,3,1));Assert(!doc.PlanWordDelete(3,5,-1,0).Ok);Assert(!doc.PlanWordDelete(3,5,1,0).Ok);AssertEq(doc.Span().CaretByte,0);
+}

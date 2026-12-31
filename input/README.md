@@ -127,7 +127,9 @@ not OS focus or accessibility provider qualification.
 ## Unicode17 default word boundaries
 
 See [UnicodeWord.md](UnicodeWord.md) for the pure word segmenter, exact
-UTF8/UTF16 offsets, pinned licensed data and full official conformance.
+UTF8/UTF16 offsets, pinned licensed data and full official conformance,
+including transactional `PlanWordDelete` using the exact prepared EGC-safe
+word boundaries and existing edit acknowledgement/history.
 This is not dictionary segmentation or physical keyboard/IME support.
 
 ## Grapheme selection
