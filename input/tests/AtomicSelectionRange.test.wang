@@ -1,0 +1,48 @@
+import "../src/Input.wang" as Input;
+@Test
+fn AtomicDirectionalRangeByteAndUtf16(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,71,1,1,"A\u{301}汉👩\u{200d}💻x",64,64,0);
+    Assert(doc.ConfigureHistory(1,4,128));
+    const rev=doc.SetDocumentSelectionRange(1,1,71,1,"Byte",17,3);
+    Assert(rev.Ok&&rev.Changed);AssertEq(doc.Span().AnchorByte,17);AssertEq(doc.Span().CaretByte,3);AssertEq(doc.Span().AnchorUtf16,8);AssertEq(doc.Span().CaretUtf16,2);
+    const forward=doc.SetDocumentSelectionRange(1,1,71,2,"Utf16",3,8);
+    Assert(forward.Ok&&forward.Changed);AssertEq(doc.Span().AnchorByte,6);AssertEq(doc.Span().CaretByte,17);
+    const collapse=doc.SetDocumentSelectionRange(1,1,71,3,"Utf16",8,8);
+    Assert(collapse.Ok&&collapse.Changed);AssertEq(doc.Span().AnchorByte,17);AssertEq(doc.Span().CaretByte,17);
+    Assert(!doc.PlanEdit(1,3,"Replace","z",64).Ok);AssertEq(doc.HistoryStatus(1).UndoCount,0);AssertEq(doc.Span().Revision,1);
+}
+@Test
+fn InvalidSecondEndpointAndNoChangeAreAtomic(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,72,1,1,"A\u{301}汉👩\u{200d}💻x",64,64,0);
+    Assert(doc.SetDocumentSelectionRange(1,1,72,1,"Byte",17,6).Changed);
+    const bad=doc.SetDocumentSelectionRange(1,1,72,2,"Byte",0,1);
+    Assert(!bad.Ok&&!bad.Changed);AssertEq(bad.Code,"invalid_caret_boundary");
+    AssertEq(doc.Span().AnchorByte,17);AssertEq(doc.Span().CaretByte,6);
+    AssertEq(doc.SetDocumentSelectionRange(1,1,72,2,"Utf16",4,8).Code,"invalid_anchor_boundary");
+    AssertEq(doc.SetDocumentSelectionRange(1,1,72,2,"Utf16",3,4).Code,"invalid_caret_boundary");
+    AssertEq(doc.SetDocumentSelectionRange(1,1,72,2,"Ordinal",1,2).Code,"invalid_coordinate_kind");
+    Assert(!doc.SetDocumentSelectionRange(1,1,72,2,"Byte",-1,3).Ok);
+    Assert(!doc.SetDocumentSelectionRange(1,1,72,2,"Byte",0,2147483648).Ok);
+    Assert(!doc.SetDocumentSelectionRange(1,1,73,2,"Byte",0,3).Ok);
+    Assert(!doc.SetDocumentSelectionRange(2,1,72,2,"Byte",0,3).Ok);
+    Assert(!doc.SetDocumentSelectionRange(1,2,72,2,"Byte",0,3).Ok);
+    Assert(!doc.SetDocumentSelectionRange(1,1,72,1,"Byte",0,3).Ok);
+    const same=doc.SetDocumentSelectionRange(1,1,72,2,"Utf16",8,3);
+    Assert(same.Ok&&!same.Changed);AssertEq(same.Code,"no_change");AssertEq(doc.Span().AnchorByte,17);AssertEq(doc.Span().CaretByte,6);
+    const next=doc.SetDocumentSelectionRange(1,1,72,2,"Byte",0,3);Assert(next.Ok&&next.Changed);AssertEq(doc.Span().AnchorByte,0);AssertEq(doc.Span().CaretByte,3);
+}
+@Test
+fn AtomicRangeRespectsPendingCompositionAndHistory(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,73,1,1,"a\r\n汉x",64,64,1);
+    Assert(doc.ConfigureHistory(1,4,128));
+    Assert(doc.SetDocumentSelectionRange(1,1,73,1,"Byte",1,3).Changed);
+    Assert(doc.PlanEdit(1,2,"Replace","z",64).Ok);
+    Assert(!doc.SetDocumentSelectionRange(1,1,73,3,"Byte",0,7).Ok);Assert(doc.Span().PendingEdit);AssertEq(doc.Span().AnchorByte,1);AssertEq(doc.Span().CaretByte,3);
+    Assert(doc.AbortPlan(2));
+    Assert(doc.SetDocumentSelectionRange(1,1,73,3,"Byte",3,6).Changed);
+    Assert(doc.UpdatePreedit(1,4,"拼",0,3,16));Assert(doc.Preedit().Active);
+    Assert(!doc.SetDocumentSelectionRange(1,1,73,5,"Byte",0,7).Ok);Assert(doc.Preedit().Active);AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,6);
+    Assert(doc.CancelPreedit(1,5));Assert(!doc.SetDocumentSelectionRange(1,1,73,6,"Byte",1,2).Ok);
+    Assert(doc.SetDocumentSelectionRange(1,1,73,6,"Utf16",5,3).Changed);AssertEq(doc.Span().AnchorByte,7);AssertEq(doc.Span().CaretByte,3);
+    Assert(!doc.Span().PendingEdit);Assert(!doc.Span().PreeditActive);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+}

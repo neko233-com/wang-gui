@@ -146,3 +146,32 @@ WBC and native (3/3 each, zero failed/skipped/unsupported); all four stderr
 streams empty and owned scratch removed. The initial scratch path guard
 stopped before compiler invocation; only canonical scratch root was corrected.
 No old test rerun, physical input/visual/provider claim or package pin migration.
+
+## Trusted app-owned atomic directional selection
+
+`TextDocument.SetDocumentSelectionRange(revision, segmentationRevision, owner,
+serial, kind, anchor, caret)` admits a single app-owned semantic operation.
+The caller serializes document access and binds the command to the exact
+committed document owner, text revision, segmentation revision and strictly
+newer edit serial. The only coordinate kinds are `Byte` (UTF-8 offsets) and
+`Utf16` (UTF-16 code-unit offsets). Both endpoints must independently match
+certified EGC boundaries, no snapping or surrogate-half positions. Both are
+resolved before a single exact range mutation; directional anchor and caret
+are not reordered. Pending edits and active composition refuse.
+
+The detached result is `Ok`, `Code`, `Changed`; a valid identical range is
+`Ok=true, Code="no_change", Changed=false` and does not consume a serial or
+reset the preferred hard-line column. Invalid/stale results never mutate
+selection, committed text, history or preference. On an actual range change,
+the same edit serial is retired and the existing preferred column reset; no
+new history entry or text edit. Existing keyboard observation/input routing
+is independent; this helper is trusted application code, not authentication
+of OS events or permission for external automation. No Dev protocol,
+visual-wrap/bidi layout, clipboard, physical provider, or text discovery
+authority is added. Scoped actual official Wang 1.1.0 Mac ARM64,
+CWANG=0, empty PATH, one worker: strict ownership 394 functions/10 modules,
+zero diagnostics; the three new AtomicSelectionRange tests passed Source,
+WBC and native (3/3 each, zero failures/skipped/unsupported). All four
+stderr streams empty; exact seven source files and one new test in owned
+scratch, cleaned after use. No prior tests rerun, installed-consumer or
+platform/provider claim, nor toolchain sidecar migration.

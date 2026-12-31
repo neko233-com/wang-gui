@@ -113,6 +113,11 @@ fn BadLiteralPage(code:string)->LiteralSearchPage{
 }
 // Exact detached committed coordinate lookup, no text echo. Optional hard
 // line information refers only to an already prepared exact CR/LF/CRLF map.
+// Result of a trusted app-owned exact directional selection change.
+pub class SelectionRangeResult{readonly Ok:bool;readonly Code:string;readonly Changed:bool;}
+fn SelectionRangeReply(ok:bool,code:string,changed:bool)->SelectionRangeResult{
+    return new SelectionRangeResult{Ok:ok,Code:code,Changed:changed};
+}
 pub class DocumentBoundaryView{
     Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
     Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;TotalClusters:int32;TotalBytes:int32;TotalUtf16:int32;
@@ -880,6 +885,24 @@ pub class TextDocument {
     pub fn PlanRedo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,1);}
     // Exact coordinate lookup on one owned committed snapshot. No snapping,
     // no caret move, no hidden line build and no source text.
+    // Trusted app-owned semantic selection, not keyboard/provider authority.
+    // Resolve both exact certified endpoints before changing either direction.
+    // No text/history/layout update and no serial consumption on refusal/no-op.
+    pub fn SetDocumentSelectionRange(revision:int64,segmentationRevision:int64,owner:int64,serial:int64,kind:string,anchor:int64,caret:int64)->SelectionRangeResult{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||
+            self.Map.SegmentationRevision!=segmentationRevision||serial<=self.State.LastSerial){
+            return SelectionRangeReply(false,"document_unavailable",false);
+        }
+        if(kind!="Byte"&&kind!="Utf16"){return SelectionRangeReply(false,"invalid_coordinate_kind",false);}
+        const first=self.LocateDocumentBoundary(revision,segmentationRevision,owner,kind,anchor,false);
+        if(!first.Ok){return SelectionRangeReply(false,"invalid_anchor_boundary",false);}
+        const last=self.LocateDocumentBoundary(revision,segmentationRevision,owner,kind,caret,false);
+        if(!last.Ok){return SelectionRangeReply(false,"invalid_caret_boundary",false);}
+        if(self.State.Anchor==first.Ordinal&&self.State.Caret==last.Ordinal){return SelectionRangeReply(true,"no_change",false);}
+        if(!self.State.SetExactRange(self.Map,revision,first.Ordinal,last.Ordinal)){return SelectionRangeReply(false,"document_unavailable",false);}
+        self.State.LastSerial=serial;self.PreferredColumn= -1;
+        return SelectionRangeReply(true,"",true);
+    }
     pub fn LocateDocumentBoundary(revision:int64,segmentationRevision:int64,owner:int64,kind:string,value:int64,includeHardLine:bool)->DocumentBoundaryView{
         if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||self.Map.SegmentationRevision!=segmentationRevision){return BadDocumentBoundary("document_unavailable");}
         if(value<0||value>2147483647){return BadDocumentBoundary("invalid_boundary");}
