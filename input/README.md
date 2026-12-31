@@ -172,3 +172,11 @@ touch/capture acceptance remains pending.
 [Official Wang 1.0.11 input qualification](Official1011.md): exact Mac ARM64
 stock compiler, 61/61 each VM/WBC/native across eight files, including one
 ordered interaction fixture and all 766 Unicode vectors. No physical input.
+
+## IME composition display projection
+
+See [UnicodeSelection.md](UnicodeSelection.md#read-only-ime-composition-projection)
+for a bounded read-only projected display string and original/projected
+UTF8/UTF16 scalar ranges, exact active revision and composition serial,
+without document mutation, candidate geometry, rendering or physical IME.
+Actual stock1.0.11 new3+prior45 each Source/WBC/native.

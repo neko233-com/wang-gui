@@ -101,6 +101,21 @@ pub class PreeditView {
     Ok:bool;Active:bool;Text:string;SelectionStartByte:int32;SelectionLengthBytes:int32;
     ReplaceStartByte:int32;ReplaceEndByte:int32;
 }
+// Detached display-only projection. Original replacement range and projected
+// composition/selection range are half-open; UTF16 counts scalar code units,
+// not grapheme boundaries or glyph/candidate geometry.
+pub class CompositionPreviewView {
+    Ok:bool;Code:string;Owner:int64;Revision:int64;Serial:int64;Text:string;
+    ReplaceStartByte:int32;ReplaceEndByte:int32;ReplaceStartUtf16:int32;ReplaceEndUtf16:int32;
+    PreeditStartByte:int32;PreeditEndByte:int32;PreeditStartUtf16:int32;PreeditEndUtf16:int32;
+    SelectionStartByte:int32;SelectionEndByte:int32;SelectionStartUtf16:int32;SelectionEndUtf16:int32;
+}
+fn BadCompositionPreview(code:string)->CompositionPreviewView{
+    return new CompositionPreviewView{Ok:false,Code:code,Owner:0,Revision:0,Serial:0,Text:"",
+        ReplaceStartByte:0,ReplaceEndByte:0,ReplaceStartUtf16:0,ReplaceEndUtf16:0,
+        PreeditStartByte:0,PreeditEndByte:0,PreeditStartUtf16:0,PreeditEndUtf16:0,
+        SelectionStartByte:0,SelectionEndByte:0,SelectionStartUtf16:0,SelectionEndUtf16:0};
+}
 pub class Selection {
     private Valid:bool;private Owner:int64;private Revision:int64;private SegmentationRevision:int64;private MapKind:string;private MapIdentity:string;private Anchor:int32;private Caret:int32;
     private PreeditActive:bool;private PreeditText:string;private PreeditStart:int32;private PreeditLength:int32;
@@ -185,6 +200,40 @@ pub class Selection {
         if(!self.MatchesMap(map)){return new PreeditView{Ok:false,Active:false,Text:"",SelectionStartByte:0,SelectionLengthBytes:0,ReplaceStartByte:0,ReplaceEndByte:0};}
         return new PreeditView{Ok:true,Active:self.PreeditActive,Text:self.PreeditText,SelectionStartByte:self.PreeditStart,SelectionLengthBytes:self.PreeditLength,
             ReplaceStartByte:map.Offsets.Get(self.Minimum()),ReplaceEndByte:map.Offsets.Get(self.Maximum())};
+    }
+    fn PreviewComposition(map:BoundaryMap,revision:int64,serial:int64,maxBytes:int32)->CompositionPreviewView{
+        if(!self.MatchesMap(map)||self.Revision!=revision||!self.PreeditActive||self.Pending||self.LastSerial!=serial){return BadCompositionPreview("composition_unavailable");}
+        const first=self.Minimum();const last=self.Maximum();
+        const start=map.Offsets.Get(first);const end=map.Offsets.Get(last);
+        const start16=map.Utf16Offsets.Get(first);const end16=map.Utf16Offsets.Get(last);
+        const outside:int64=(map.Text.Len() as int64)-(end-start);
+        const lower:int64=outside+(self.PreeditText.Len() as int64);
+        // Wang string.Len counts Unicode scalars. Reject impossible output
+        // before the temporary UTF8 copy (at most 4*8MiB from admitted scalars).
+        if(maxBytes<0||lower>maxBytes as int64||lower>8388608){return BadCompositionPreview("preview_limit");}
+        const raw=self.PreeditText.AsBytes();
+        const size:int64=outside+(raw.Len() as int64);
+        // Exact projected output cap before its allocation.
+        if(size>maxBytes as int64||size>8388608){return BadCompositionPreview("preview_limit");}
+        const selectedEnd=self.PreeditStart+self.PreeditLength;
+        if(!ByteBoundary(raw,self.PreeditStart)||!ByteBoundary(raw,selectedEnd)){return BadCompositionPreview("composition_boundary");}
+        // UpdatePreedit already admits only valid UTF8 and exact scalar endpoints.
+        // Count UTF16 in one pass over the actual composing text, not document/EGC resegmentation.
+        var units:int32=0;var selectionStart16:int32=0;var selectionEnd16:int32=0;var at:int32=0;
+        while(at<raw.Len()){
+            if(at==self.PreeditStart){selectionStart16=units;}if(at==selectedEnd){selectionEnd16=units;}
+            const lead=raw[at];var width:int32=1;if(lead>=240){width=4;}else if(lead>=224){width=3;}else if(lead>=192){width=2;}
+            at+=width;if(width==4){units+=2;}else{units+=1;}
+        }
+        if(self.PreeditStart==raw.Len()){selectionStart16=units;}if(selectedEnd==raw.Len()){selectionEnd16=units;}
+        const projected=Bytes.New(size as int32);
+        for i in 0..start{projected[i]=map.Text[i];}
+        for i in 0..raw.Len(){projected[start+i]=raw[i];}
+        for i in 0..map.Text.Len()-end{projected[start+raw.Len()+i]=map.Text[end+i];}
+        return new CompositionPreviewView{Ok:true,Code:"",Owner:self.Owner,Revision:revision,Serial:serial,Text:projected.AsString(),
+            ReplaceStartByte:start,ReplaceEndByte:end,ReplaceStartUtf16:start16,ReplaceEndUtf16:end16,
+            PreeditStartByte:start,PreeditEndByte:start+raw.Len(),PreeditStartUtf16:start16,PreeditEndUtf16:start16+units,
+            SelectionStartByte:start+self.PreeditStart,SelectionEndByte:start+selectedEnd,SelectionStartUtf16:start16+selectionStart16,SelectionEndUtf16:start16+selectionEnd16};
     }
     pub fn CancelPreedit(revision:int64,serial:int64)->bool{
         if(!self.Valid||self.Revision!=revision||self.Pending||serial<=self.LastSerial||!self.PreeditActive){return false;}
@@ -491,6 +540,11 @@ pub class TextDocument {
     private HistoryDirection:int32;private HistoryOutcome:string;
     pub fn Span()->SelectionSpan{return self.State.Span(self.Map);}
     pub fn Preedit()->PreeditView{return self.State.Preedit(self.Map);}
+    // App-owned overlay only; never edits document, selection, or history.
+    pub fn CompositionPreview(revision:int64,compositionSerial:int64,maxPreviewBytes:int32)->CompositionPreviewView{
+        var limit=maxPreviewBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}
+        return self.State.PreviewComposition(self.Map,revision,compositionSerial,limit);
+    }
     pub fn SetCaretByte(revision:int64,offset:int32,extend:bool)->bool{const ok=self.State.SetCaretByte(self.Map,revision,offset,extend);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{const ok=self.State.MoveLogical(self.Map,revision,delta,extend);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn SelectAll(revision:int64)->bool{const ok=self.State.SelectAll(self.Map,revision);if(ok){self.PreferredColumn= -1;}return ok;}

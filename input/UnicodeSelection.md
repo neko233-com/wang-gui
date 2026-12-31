@@ -205,3 +205,35 @@ rectangles, detached observation mutation, stale/reflow/selection/IME/pending,
 capture loss/cancel/dropped release/retarget/reset and prior keyboard/scroll
 regressions. No physical pointer or system capture, focus, user data, shaping,
 bidi or renderer claim.
+
+## Read-only IME composition projection
+
+`TextDocument.CompositionPreview(revision,compositionSerial,maxPreviewBytes)`
+returns a detached display-only string for an exact active composition over
+the existing owned document and selection. The original text is replaced
+virtually on the current selected EGC range (including reverse selection).
+There is no new composition state and no mutation of document, selection,
+history, serial or provider sequence. Repeated reads are allowed.
+
+- Original replacement, projected composing text and projected composing
+  selection each expose half-open start/end byte and UTF16 offsets.
+  Composition-local selection remains the provider's UTF8 scalar boundary
+  range, not EGC, glyph, ink, bidi or candidate geometry.
+- Stale document revision or composition serial, inactive/cancelled/committed
+  or pending edit refuse without state change. Empty active composition is
+  distinct from cancellation. Wrong cap refuses without a partial projection.
+- Output cap is the minimum of caller limit, owned document max and 8MiB.
+  Scalar lower bound rejects impossible output before the temporary UTF8 copy
+  (at most 32MiB); exact byte extent checked before the projected allocation.
+  The returned string and ranges are detached from all owned state.
+- Existing `UpdatePreedit`, `CancelPreedit`, commit, exact acknowledgement,
+  abort and directional undo remain the sole mutation/transaction authorities.
+  This does not calculate the OS IME candidate anchor or perform rendering.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 strict363/9 and366/10 zero
+diagnostics, new3 + prior45 affected each Source/WBC/native (144 actual).
+Mixed Han/emoji exact UTF8 and UTF16, combining scalar, empty active preview,
+reverse selection, detached result, stale/cap/cancel, refused edit ack/abort
+and one exact committed undo. Initial input byte-length trap retained in
+local raw evidence and fixed using exact UTF8 length before output allocation;
+no test weakened. No physical input or system IME/native rendering claim.
