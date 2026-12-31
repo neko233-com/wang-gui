@@ -475,6 +475,7 @@ fn VisualHitOrdinal(v:VisualIndex,row:int32,x:int64)->int32{
 }
 pub class VisualCaretHit{Ok:bool;Code:string;Row:int32;Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;XQ8:int64;YQ8:int64;HeightQ8:int64;}
 fn BadVisualHit(code:string)->VisualCaretHit{return new VisualCaretHit{Ok:false,Code:code,Row:-1,Ordinal:-1,ByteOffset:0,Utf16Offset:0,XQ8:0,YQ8:0,HeightQ8:0};}
+pub fn RefusedVisualHit(code:string)->VisualCaretHit{return BadVisualHit(code);}
 pub class VisualRect{Ok:bool;Code:string;Row:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;XQ8:int64;YQ8:int64;WidthQ8:int64;HeightQ8:int64;}
 fn BadVisualRect(code:string)->VisualRect{return new VisualRect{Ok:false,Code:code,Row:-1,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
 fn MakeVisualRect(v:VisualIndex,map:BoundaryMap,row:int32,start:int32,end:int32,width:int64)->VisualRect{
@@ -513,6 +514,21 @@ pub class TextDocument {
         const hit=self.HitVisualCaret(revision,layoutRevision,xQ8,yQ8);if(!hit.Ok){return hit;}
         if(!self.State.SetExactOrdinal(self.Map,revision,hit.Ordinal,extend)){return BadVisualHit("selection_unavailable");}
         self.PreferredColumn= -1;return hit;
+    }
+    // Trusted document route used by the reducer's actual fresh pointer
+    // slot. Not authentication of arbitrary caller coordinates or OS capture.
+    pub fn VisualPointerBinding(surface:int64,targetRevision:int64,sequence:int64,revision:int64,layoutRevision:int64)->bool{
+        return self.State.InputMatches(surface,targetRevision,sequence)&&self.VisualAvailable(revision,layoutRevision);
+    }
+    pub fn RetireVisualPointerObservation(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64)->bool{
+        if(!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return false;}
+        self.State.InputLastSequence=sequence;return true;
+    }
+    pub fn RouteVisualPointer(surface:int64,targetRevision:int64,sequence:int64,revision:int64,layoutRevision:int64,serial:int64,xQ8:int64,yQ8:int64,extend:bool)->VisualCaretHit{
+        if(!self.VisualPointerBinding(surface,targetRevision,sequence,revision,layoutRevision)||!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return BadVisualHit("stale_visual_pointer");}
+        self.State.InputLastSequence=sequence;
+        const hit=self.SetCaretFromVisualHit(revision,layoutRevision,xQ8,yQ8,extend);
+        if(!hit.Ok){return hit;}self.State.LastSerial=serial;return hit;
     }
     // The shared wrap boundary has two measured positions; explicit affinity
     // chooses earlier/later row. The app supplies positive caret stroke width.

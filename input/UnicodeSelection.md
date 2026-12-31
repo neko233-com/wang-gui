@@ -157,3 +157,51 @@ nearest ties/clamp, directional selection same rectangle geometry, detached
 caller mutation, invalid/reflow/IME/pending and tiny33-row paging verified.
 Only virtual over-cap checks; no giant actual allocation, glyph/physical
 rendering, shaping, bidi, IME caret provider or system input claims.
+
+## Bound visual pointer selection
+
+After the application has focused, armed and bound the text document on the
+exact active target and prepared current visual layout, call
+`keyboard.DispatchVisualPointer(doc,scope,documentRevision,layoutRevision,serial,session,captureOwned)`
+only for the latest actually reduced pointer observation. No caller X/Y or
+detached action is accepted; the method reads the matching current internal
+WGIE observation in the reducer's owned batch. The app already owns the hit
+target and must supply its trusted capture state, not a native capture proof.
+First-click focus routing remains application policy.
+
+- Fresh button1 down (no duplicate held edge), plain or Shift with Caps
+  ignored: plain collapses to measured hit, Shift extends existing anchor.
+  Valid bound down consumes a strictly increasing app session, exact input
+  observation and, only on successful hit, selection serial. Drag ownership
+  begins only on successful hit and captureOwned=true. No guessed mutation,
+  no arbitrary pointer coordinates.
+- Captured move and actual primary release use the same session, document
+  owner/target/scope/revision/layout and exact previous anchor/caret. Recompute
+  measured hit and extend from the retained anchor; successful selection
+  consumes the serial, with no text/history mutation. Bound gap/outside Y
+  consumes event but not serial, preserves selection; move remains active,
+  release always closes. An unhandled delivered release closes before the
+  next batch/observation/frame. X clamp and row affinity remain the measured
+  layout contract; no automatic scroll/drag auto-pan or visual bidi.
+- Wrong scope/session/caller stamp/serial before admission refuses without
+  effect; same fresh observation cannot be dispatched twice once admitted.
+  Actual current document/reflow or anchor/caret mismatch closes the session
+  and retires the original observation in the document when its original
+  binding/availability and serial still permit (never mutate a newer or
+  unbound document). This compares current selection endpoints, not hidden
+  history of an arbitrary caller changing and restoring them.
+- Capture loss and actual pointer cancel (kind14) close without rollback;
+  explicit `CancelVisualPointer(session)` allows proactive app cancellation.
+  `ActiveVisualPointerSession()` exposes current session or zero. Focus/hide,
+  reset/close/retarget/disarm, key/composition/commit/window resize and other
+  button activity cancel before further routing. Existing keyboard/action/
+  WGIE and scroll behavior unchanged. Trusted low-level document helpers are
+  not authentication or native input authority.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 new3 and prior44 affected
+Source/WBC/native cases all green. Synthetic plain/Shift-click, forward and
+reverse drag across measured wrap rows, exact UTF8/UTF16 and same selection
+rectangles, detached observation mutation, stale/reflow/selection/IME/pending,
+capture loss/cancel/dropped release/retarget/reset and prior keyboard/scroll
+regressions. No physical pointer or system capture, focus, user data, shaping,
+bidi or renderer claim.

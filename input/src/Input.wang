@@ -187,6 +187,8 @@ pub class FocusPlan{
 }
 fn BadFocusPlan(code:string)->FocusPlan{return new FocusPlan{Ok:false,Code:code,OrderIdentity:"",LayoutRevision:0,Surface:0,Scope:0,FromTarget:0,FromTargetRevision:0,ObservationSequence:0,ToTarget:0,Reverse:false,AllowWrap:false,Wrapped:false};}
 fn SameFocusPlan(a:FocusPlan,b:FocusPlan)->bool{return a.Ok&&b.Ok&&a.Code==b.Code&&a.OrderIdentity==b.OrderIdentity&&a.LayoutRevision==b.LayoutRevision&&a.Surface==b.Surface&&a.Scope==b.Scope&&a.FromTarget==b.FromTarget&&a.FromTargetRevision==b.FromTargetRevision&&a.ObservationSequence==b.ObservationSequence&&a.ToTarget==b.ToTarget&&a.Reverse==b.Reverse&&a.AllowWrap==b.AllowWrap&&a.Wrapped==b.Wrapped;}
+// App-owned text selection gesture receipt, not native capture authority.
+pub class VisualPointerResult{Ok:bool;Code:string;Consumed:bool;Dragging:bool;Session:int64;Hit:TextSelection.VisualCaretHit;}
 pub class KeyboardInput {
     private Valid:bool;private Error:string;private Cursor:EventCursor;
     private Batch:List<InputEvent>;private At:int32;private LastDeliveredSequence:int64;
@@ -202,10 +204,35 @@ pub class KeyboardInput {
     private FrameOpen:bool;private FrameId:int64;private FrameTime:int64;private FrameScan:int32;private FrameRemaining:int32;private FrameStart:int32;private FrameEmitted:int32;
     private SkippedClockRepeats:int64;private LastTabPressSequence:int64;private TextPressSequence:int64;private TextPressKey:int32;
 
+    private VisualPointerSequence:int64;private PointerButtonHeld:bool;private PointerSession:int64;private PointerCancelSession:int64;private LastPointerSession:int64;
+    private PointerRevision:int64;private PointerLayout:int64;private PointerAnchor:int32;private PointerCaret:int32;
     fn Pending()->bool{return self.At<self.Batch.Len();}
+    fn ClearPointerDrag(){self.PointerSession=0;}
+    fn ClearPointerInput(){self.ClearPointerDrag();self.PointerCancelSession=0;self.VisualPointerSequence=0;self.PointerButtonHeld=false;}
+    // A delivered but unhandled primary release must close the gesture
+    // before any later observation/frame can be routed.
+    fn RetirePointerSlot(){
+        if(self.VisualPointerSequence>0&&self.PointerSession>0&&self.At>0){
+            const old=self.Batch.Get(self.At-1);
+            if(old.Sequence==self.VisualPointerSequence&&old.Kind==3&&old.A==1){self.ClearPointerDrag();}
+        }
+        self.VisualPointerSequence=0;self.PointerCancelSession=0;
+    }
+    fn ObserveVisualPointer(e:InputEvent){
+        if((e.Kind>=5&&e.Kind<=9)||e.Kind==11||e.Kind==12){self.ClearPointerDrag();return;}
+        if(e.Kind==14){self.PointerCancelSession=self.PointerSession;self.ClearPointerDrag();self.PointerButtonHeld=false;
+            if(self.Focused&&!self.Hidden&&self.TextArmed&&!self.PreeditActive&&self.PointerCancelSession>0){self.VisualPointerSequence=e.Sequence;}return;}
+        if(!self.Focused||self.Hidden){return;}
+        var eligible=false;
+        if(e.Kind==2&&e.A==1){if(!self.PointerButtonHeld){self.PointerButtonHeld=true;eligible=true;}}
+        else if(e.Kind==3&&e.A==1){if(self.PointerButtonHeld){self.PointerButtonHeld=false;eligible=true;}}
+        else if(e.Kind==1&&self.PointerButtonHeld&&self.PointerSession>0){eligible=true;}
+        else if((e.Kind==2||e.Kind==3)&&e.A!=1){self.ClearPointerDrag();}
+        if(eligible&&self.TextArmed&&!self.PreeditActive&&self.Target>0){self.VisualPointerSequence=e.Sequence;}
+    }
     fn ClearPreedit(){self.PreeditActive=false;self.Preedit="";self.PreeditStart=0;self.PreeditLength=0;}
     fn ClearInput(){
-        self.CancelledKeys=self.HeldCount;self.CancelledPreedit=self.PreeditActive;
+        self.CancelledKeys=self.HeldCount;self.CancelledPreedit=self.PreeditActive;self.ClearPointerInput();
         for key in 4..232{self.Held[key]=0;self.Allowed[key]=0;self.Due.Set(key,0);}
         self.HeldCount=0;self.CurrentModifiers=0;self.ModifierSequence=0;self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;
         self.TextArmed=false;self.LogicalPrimaryLayout=0;self.ClearPreedit();self.FrameOpen=false;self.FrameStart=4;
@@ -232,7 +259,7 @@ pub class KeyboardInput {
         if(self.Pending()){self.Error="pending_observations";return false;}
         const accepted=self.Cursor.Accept(raw);
         if(!accepted.Ok){self.Error=accepted.Code;return false;}
-        self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;
+        self.RetirePointerSlot();self.FrameOpen=false;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;
         self.Batch=accepted.Events;self.At=0;self.Error="";
         if(accepted.ResetRequired){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;self.LastDeliveredSequence=accepted.LastSequence;}
         return true;
@@ -322,6 +349,64 @@ pub class KeyboardInput {
         if(command==""){return document.RetireLogicalPrimaryObservation(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial);}
         return document.RoutePrimaryShortcut(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,command);
     }
+    fn VisualPointerReceipt(ok:bool,code:string,consumed:bool,session:int64,hit:TextSelection.VisualCaretHit)->VisualPointerResult{
+        const detached=new TextSelection.VisualCaretHit{Ok:hit.Ok,Code:hit.Code,Row:hit.Row,Ordinal:hit.Ordinal,ByteOffset:hit.ByteOffset,Utf16Offset:hit.Utf16Offset,XQ8:hit.XQ8,YQ8:hit.YQ8,HeightQ8:hit.HeightQ8};
+        return new VisualPointerResult{Ok:ok,Code:code,Consumed:consumed,Dragging:self.PointerSession>0,Session:session,Hit:detached};
+    }
+    fn RefuseVisualPointer(code:string)->VisualPointerResult{return self.VisualPointerReceipt(false,code,false,0,TextSelection.RefusedVisualHit(code));}
+    pub fn ActiveVisualPointerSession()->int64{return self.PointerSession;}
+    // App may proactively cancel on reflow/capture loss. No rollback or reuse
+    // of the old fresh slot; session high-water remains.
+    pub fn CancelVisualPointer(session:int64)->bool{
+        if(session<=0||session!=self.PointerSession){return false;}self.ClearPointerDrag();self.RetirePointerSlot();return true;
+    }
+    // Route the latest actual internal primary pointer observation to the
+    // already focused/armed bound document. CaptureOwned is a trusted app
+    // assertion, not native capture; no caller coordinates or detached action.
+    pub fn DispatchVisualPointer(document:TextSelection.TextDocument,scope:int64,documentRevision:int64,layoutRevision:int64,serial:int64,session:int64,captureOwned:bool)->VisualPointerResult{
+        if(!self.Valid||self.Closed||!self.Focused||self.Hidden||self.Cursor.ResetPending||!self.TextArmed||self.PreeditActive||self.Target<=0||scope!=self.Scope||
+            self.VisualPointerSequence<=0||self.VisualPointerSequence!=self.LastDeliveredSequence||self.At<=0||session<=0){return self.RefuseVisualPointer("pointer_input_unavailable");}
+        const e=self.Batch.Get(self.At-1);if(e.Sequence!=self.VisualPointerSequence){return self.RefuseVisualPointer("pointer_input_unavailable");}
+        const down=e.Kind==2&&e.A==1;const move=e.Kind==1;const up=e.Kind==3&&e.A==1;const cancel=e.Kind==14;
+        if(!down&&!move&&!up&&!cancel){return self.RefuseVisualPointer("pointer_input_unavailable");}
+        const span=document.Span();if(!span.Ok||span.Owner!=self.Target){return self.RefuseVisualPointer("stale_pointer_owner");}
+        if(down){
+            if(self.PointerSession!=0||session<=self.LastPointerSession||!self.PointerButtonHeld){return self.RefuseVisualPointer("stale_pointer_session");}
+            const mods=e.Modifiers%16;if(mods!=0&&mods!=1){return self.RefuseVisualPointer("pointer_modifiers");}
+            if(span.Revision!=documentRevision||!document.VisualPointerBinding(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,layoutRevision)||
+                !document.CanRoutePrimaryShortcut(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,serial)){return self.RefuseVisualPointer("stale_pointer_document");}
+            self.VisualPointerSequence=0;self.LastPointerSession=session;
+            if(!captureOwned){
+                document.RetireVisualPointerObservation(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,serial);
+                return self.VisualPointerReceipt(false,"capture_lost",true,session,TextSelection.RefusedVisualHit("capture_lost"));
+            }
+            const hit=document.RouteVisualPointer(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,layoutRevision,serial,e.XQ8 as int64,e.YQ8 as int64,mods==1);
+            if(hit.Ok){const next=document.Span();self.PointerSession=session;self.PointerRevision=documentRevision;self.PointerLayout=layoutRevision;self.PointerAnchor=next.AnchorByte;self.PointerCaret=next.CaretByte;}
+            return self.VisualPointerReceipt(hit.Ok,hit.Code,true,session,hit);
+        }
+        const expected=self.PointerSession;if(cancel){if(session!=self.PointerCancelSession){return self.RefuseVisualPointer("stale_pointer_session");}}
+        else if(session!=expected){return self.RefuseVisualPointer("stale_pointer_session");}
+        if(documentRevision!=self.PointerRevision||layoutRevision!=self.PointerLayout){return self.RefuseVisualPointer("stale_pointer_stamp");}
+        if(span.Revision!=documentRevision||span.AnchorByte!=self.PointerAnchor||span.CaretByte!=self.PointerCaret||
+            !document.VisualPointerBinding(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,layoutRevision)){
+            self.ClearPointerDrag();self.VisualPointerSequence=0;self.PointerCancelSession=0;
+            // If the original document revision/binding still exists, retire
+            // its observation too; never mutate a newer or unbound document.
+            if(span.Revision==documentRevision){document.RetireVisualPointerObservation(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,serial);}
+            return self.VisualPointerReceipt(false,"pointer_context_changed",true,session,TextSelection.RefusedVisualHit("pointer_context_changed"));
+        }
+        if(!document.CanRoutePrimaryShortcut(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,serial)){return self.RefuseVisualPointer("stale_pointer_serial");}
+        self.VisualPointerSequence=0;self.PointerCancelSession=0;
+        if(cancel||!captureOwned){
+            self.ClearPointerDrag();document.RetireVisualPointerObservation(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,serial);
+            var code="capture_lost";if(cancel){code="pointer_cancelled";}
+            return self.VisualPointerReceipt(false,code,true,session,TextSelection.RefusedVisualHit(code));
+        }
+        const hit=document.RouteVisualPointer(self.Cursor.SurfaceHandle,self.TargetRevision,e.Sequence,documentRevision,layoutRevision,serial,e.XQ8 as int64,e.YQ8 as int64,true);
+        if(up){self.ClearPointerDrag();}
+        else if(hit.Ok){const next=document.Span();self.PointerAnchor=next.AnchorByte;self.PointerCaret=next.CaretByte;}
+        return self.VisualPointerReceipt(hit.Ok,hit.Code,true,session,hit);
+    }
     // Explicit word modifier independent of Ctrl/Super primary policy.
     // Left/Right follow logical default boundaries, not visual bidi arrows.
     pub fn DispatchWordCommand(document:TextSelection.TextDocument,wordModifier:string,scope:int64,documentRevision:int64,serial:int64,maxResultBytes:int32)->TextSelection.PrimaryShortcutResult{
@@ -364,7 +449,7 @@ pub class KeyboardInput {
     }
     pub fn DisarmText(revision:int64)->bool{
         if(!self.Valid||self.Closed||revision!=self.TargetRevision){return false;}
-        self.CancelledPreedit=self.PreeditActive;self.ClearPreedit();self.TextArmed=false;self.LogicalPrimaryLayout=0;self.TextPressSequence=0;self.TextPressKey=0;return true;
+        self.ClearPointerDrag();self.RetirePointerSlot();self.CancelledPreedit=self.PreeditActive;self.ClearPreedit();self.TextArmed=false;self.LogicalPrimaryLayout=0;self.TextPressSequence=0;self.TextPressKey=0;return true;
     }
     // Only a recognized held non-modifier key can be made repeat-eligible
     // by the application after routing its original press. No auto-typing.
@@ -381,7 +466,7 @@ pub class KeyboardInput {
     }
     pub fn Next()->KeyboardAction{
         if(!self.Valid||self.Closed||self.Cursor.ResetPending||!self.Pending()){return self.Empty("no_observation");}
-        const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;
+        self.RetirePointerSlot();const e=self.Batch.Get(self.At);self.At+=1;self.LastDeliveredSequence=e.Sequence;self.CancelledKeys=0;self.CancelledPreedit=false;self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;
         if(e.Kind==10){
             if(e.A==0&&self.Focused){self.ClearInput();self.Focused=false;self.Target=0;self.Scope=0;return self.Action(e,"FocusLost",0,false,"",0,0);}
             if(e.A==1&&!self.Focused){self.ClearInput();self.Focused=true;self.Target=0;self.Scope=0;return self.Action(e,"FocusGained",0,false,"",0,0);}
@@ -393,6 +478,7 @@ pub class KeyboardInput {
             return self.Action(e,"VisibilityUnchanged",0,false,"",0,0);
         }
         if(self.Focused&&!self.Hidden&&e.Kind>=1&&e.Kind<=8){self.Modifiers(e.Modifiers,e.Sequence);}
+        self.ObserveVisualPointer(e);
         if(e.Kind<5||e.Kind>9){return self.Action(e,"Observation",0,false,"",0,0);}
         // Every observation is still returned to the app, but inactive or
         // disarmed keyboard/text never creates a semantic action.
@@ -436,7 +522,7 @@ pub class KeyboardInput {
     pub fn BeginFrame(frameId:int64,now:int64)->bool{
         if(!self.Valid||self.Closed||self.Pending()||self.Cursor.ResetPending||!self.Focused||self.Hidden||self.RepeatMode!=2||
             frameId<=self.FrameId||now<self.Cursor.LastTimeMicros||now<self.FrameTime){return false;}
-        self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
+        self.RetirePointerSlot();self.LastTabPressSequence=0;self.TextPressSequence=0;self.TextPressKey=0;self.FrameId=frameId;self.FrameTime=now;self.FrameScan=self.FrameStart;self.FrameRemaining=220;self.FrameEmitted=0;self.FrameOpen=true;return true;
     }
     pub fn NextClockRepeat()->KeyboardAction{
         if(!self.FrameOpen||self.PreeditActive||self.FrameEmitted>=self.MaxRepeats){self.FrameOpen=false;return self.Empty("repeat_frame_done");}
@@ -451,7 +537,7 @@ pub class KeyboardInput {
                 else{self.SkippedClockRepeats+=skipped;}
                 if(self.FrameTime>9223372036854775807-self.IntervalMicros){self.Allowed[key]=0;}
                 else{self.Due.Set(key,self.FrameTime+self.IntervalMicros);}
-                self.FrameEmitted+=1;
+                self.ClearPointerDrag();self.FrameEmitted+=1;
                 return new KeyboardAction{Ok:true,Code:"",HasObservation:false,Observation:EmptyObservation(),Action:"KeyRepeat",SurfaceHandle:self.Cursor.SurfaceHandle,
                     Target:self.Target,Scope:self.Scope,TargetRevision:self.TargetRevision,KeyUsage:key,Modifiers:self.CurrentModifiers,TimeMicros:self.FrameTime,
                     ShortcutEligible:true,Text:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false};
@@ -487,7 +573,7 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
     return new KeyboardInput{Valid:valid,Error:code,Cursor:CreateCursor(surface),Batch:List.New(),At:0,LastDeliveredSequence:0,Focused:false,Hidden:false,Closed:false,Target:0,Scope:0,TargetRevision:0,
         CurrentModifiers:0,ModifierSequence:0,Held:Bytes.New(count),Allowed:Bytes.New(count),PressMods:Bytes.New(count),PressModifierSequence:stamps,
         PressTime:times,Due:due,HeldCount:0,TextArmed:false,LogicalPrimaryLayout:0,PreeditActive:false,Preedit:"",PreeditStart:0,PreeditLength:0,CancelledKeys:0,CancelledPreedit:false,
-        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0,LastTabPressSequence:0,TextPressSequence:0,TextPressKey:0};
+        RepeatMode:repeatMode,DelayMicros:delayMicros,IntervalMicros:intervalMicros,MaxRepeats:maxRepeats,FrameOpen:false,FrameId:0,FrameTime:0,FrameScan:4,FrameRemaining:0,FrameStart:4,FrameEmitted:0,SkippedClockRepeats:0,LastTabPressSequence:0,TextPressSequence:0,TextPressKey:0,VisualPointerSequence:0,PointerButtonHeld:false,PointerSession:0,PointerCancelSession:0,LastPointerSession:0,PointerRevision:0,PointerLayout:0,PointerAnchor:0,PointerCaret:0};
 }
 
 // Reusable text-editing facade. Other UI frameworks may own layout/shaping

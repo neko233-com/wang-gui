@@ -144,6 +144,8 @@ IME observation routing, plus 766 official conformance vectors. All 766 vectors 
 provider acceptance remains pending.
 Caller-measured LTR visual rows, caret hits and bounded selection rectangles
 are described in [Visual text geometry](UnicodeSelection.md#caller-measured-visual-text-geometry-monotone-ltr).
+Bound fresh pointer click/drag selection is described in
+[Visual pointer selection](UnicodeSelection.md#bound-visual-pointer-selection).
 
 ## Text edit history
 
