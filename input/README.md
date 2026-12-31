@@ -142,6 +142,8 @@ See [UnicodeSelection.md](UnicodeSelection.md) for the pinned Unicode 17
 segmenter, exact UTF-8/UTF-16 cluster offsets, revisioned selection and
 IME observation routing, plus 766 official conformance vectors. All 766 vectors passed actual official 1.0.11 VM, WBC and native; physical
 provider acceptance remains pending.
+Caller-measured LTR visual rows, caret hits and bounded selection rectangles
+are described in [Visual text geometry](UnicodeSelection.md#caller-measured-visual-text-geometry-monotone-ltr).
 
 ## Text edit history
 

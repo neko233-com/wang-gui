@@ -408,9 +408,83 @@ fn BytesEqual(a:bytes,b:bytes)->bool{
 // Undo/Redo still require the existing exact CompleteEdit/AbortPlan transaction.
 pub class PrimaryShortcutResult{Ok:bool;Code:string;Command:string;Consumed:bool;NeedsCommit:bool;Plan:EditPlan;}
 pub fn RefusedPrimaryShortcut(code:string)->PrimaryShortcutResult{return new PrimaryShortcutResult{Ok:false,Code:code,Command:"",Consumed:false,NeedsCommit:false,Plan:BadPlan(code)};}
+// Caller-measured, monotone LTR visual rows. One X stop for each exact
+// owned EGC boundary covered by a row, including both endpoints.
+pub class VisualRowInput{StartByte:int32;EndByte:int32;TopQ8:int64;HeightQ8:int64;}
+class VisualRowState{Start:int32;End:int32;Top:int64;Height:int64;StopBase:int32;}
+class VisualIndex{
+    Valid:bool;Owner:int64;Revision:int64;SegmentationRevision:int64;Identity:string;LayoutRevision:int64;
+    Rows:List<VisualRowState>;X:List<int64>;
+}
+fn EmptyVisualIndex()->VisualIndex{return new VisualIndex{Valid:false,Owner:0,Revision:0,SegmentationRevision:0,Identity:"",LayoutRevision:0,Rows:List.New(),X:List.New()};}
+fn VisualCoordinate(v:int64)->bool{return v>= -256000000&&v<=256000000;}
+fn VisualIndexMatches(v:VisualIndex,map:BoundaryMap,layoutRevision:int64)->bool{
+    return v.Valid&&map.Valid&&v.Owner==map.Owner&&v.Revision==map.Revision&&v.SegmentationRevision==map.SegmentationRevision&&v.Identity==map.Identity&&v.LayoutRevision==layoutRevision;
+}
+fn BuildVisualIndex(map:BoundaryMap,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32)->VisualIndex{
+    if(!map.Valid||map.Kind!="unicode17-default-egc"||map.Offsets.Len()<1||map.Offsets.Len()>1048577||layoutRevision<=0||
+        maxRows<1||maxRows>65536||maxStops<1||maxStops>1114112||rows.Len()<1||rows.Len()>maxRows||stops.Len()<1||stops.Len()>maxStops){return EmptyVisualIndex();}
+    const last=map.Offsets.Len()-1;
+    // Complete coverage, plus one duplicate wrap endpoint per row join.
+    if(stops.Len()!=last+rows.Len()||(last==0&&rows.Len()!=1)){return EmptyVisualIndex();}
+    // Validate the complete bounded plan before allocating retained row/stop lists.
+    var ordinal:int32=0;var used:int32=0;var bottom:int64= -256000000;
+    for i in 0..rows.Len(){
+        const r=rows[i];const end=ResolveExact(map,r.EndByte);
+        if(r.StartByte!=map.Offsets.Get(ordinal)||end<ordinal||(end==ordinal&&last!=0)||
+            !VisualCoordinate(r.TopQ8)||r.HeightQ8<=0||r.HeightQ8>512000000||r.TopQ8<bottom||!VisualCoordinate(r.TopQ8+r.HeightQ8)){return EmptyVisualIndex();}
+        const count=end-ordinal+1;if(count>stops.Len()-used){return EmptyVisualIndex();}
+        var before:int64= -256000000;
+        for j in 0..count{const x=stops[used+j];if(!VisualCoordinate(x)||x<before){return EmptyVisualIndex();}before=x;}
+        ordinal=end;used+=count;bottom=r.TopQ8+r.HeightQ8;
+    }
+    if(ordinal!=last||used!=stops.Len()){return EmptyVisualIndex();}
+    const ownedRows:List<VisualRowState> = List.New();const ownedX:List<int64> = List.New();
+    ordinal=0;used=0;
+    for i in 0..rows.Len(){
+        const r=rows[i];const end=ResolveExact(map,r.EndByte);
+        ownedRows.Push(new VisualRowState{Start:ordinal,End:end,Top:r.TopQ8,Height:r.HeightQ8,StopBase:used});
+        used+=end-ordinal+1;ordinal=end;
+    }
+    for i in 0..stops.Len(){ownedX.Push(stops[i]);}
+    return new VisualIndex{Valid:true,Owner:map.Owner,Revision:map.Revision,SegmentationRevision:map.SegmentationRevision,Identity:map.Identity,LayoutRevision:layoutRevision,Rows:ownedRows,X:ownedX};
+}
+fn VisualRowForY(v:VisualIndex,y:int64)->int32{
+    var lo:int32=0;var hi=v.Rows.Len();
+    while(lo<hi){const mid=lo+(hi-lo)/2;const r=v.Rows.Get(mid);if(r.Top+r.Height<=y){lo=mid+1;}else{hi=mid;}}
+    if(lo>=v.Rows.Len()||y<v.Rows.Get(lo).Top){return -1;}return lo;
+}
+fn VisualRowForOrdinal(v:VisualIndex,ordinal:int32,preferPrevious:bool)->int32{
+    var lo:int32=0;var hi=v.Rows.Len();
+    while(lo<hi){const mid=lo+(hi-lo)/2;if(v.Rows.Get(mid).End<ordinal){lo=mid+1;}else{hi=mid;}}
+    if(lo>=v.Rows.Len()||ordinal<v.Rows.Get(lo).Start){return -1;}
+    if(!preferPrevious&&lo+1<v.Rows.Len()&&ordinal==v.Rows.Get(lo).End){return lo+1;}return lo;
+}
+fn VisualX(v:VisualIndex,row:int32,ordinal:int32)->int64{const r=v.Rows.Get(row);return v.X.Get(r.StopBase+ordinal-r.Start);}
+fn VisualStopLowerBound(v:VisualIndex,row:int32,x:int64)->int32{
+    const r=v.Rows.Get(row);var lo=r.Start;var hi=r.End+1;
+    while(lo<hi){const mid=lo+(hi-lo)/2;if(VisualX(v,row,mid)<x){lo=mid+1;}else{hi=mid;}}return lo;
+}
+fn VisualHitOrdinal(v:VisualIndex,row:int32,x:int64)->int32{
+    const r=v.Rows.Get(row);
+    if(x<VisualX(v,row,r.Start)){return r.Start;}if(x>VisualX(v,row,r.End)){return r.End;}
+    const at=VisualStopLowerBound(v,row,x);
+    if(at==r.Start||VisualX(v,row,at)==x){return at;}
+    const left=VisualX(v,row,at-1);const right=VisualX(v,row,at);
+    if(x-left<=right-x){return VisualStopLowerBound(v,row,left);}return at;
+}
+pub class VisualCaretHit{Ok:bool;Code:string;Row:int32;Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;XQ8:int64;YQ8:int64;HeightQ8:int64;}
+fn BadVisualHit(code:string)->VisualCaretHit{return new VisualCaretHit{Ok:false,Code:code,Row:-1,Ordinal:-1,ByteOffset:0,Utf16Offset:0,XQ8:0,YQ8:0,HeightQ8:0};}
+pub class VisualRect{Ok:bool;Code:string;Row:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;XQ8:int64;YQ8:int64;WidthQ8:int64;HeightQ8:int64;}
+fn BadVisualRect(code:string)->VisualRect{return new VisualRect{Ok:false,Code:code,Row:-1,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
+fn MakeVisualRect(v:VisualIndex,map:BoundaryMap,row:int32,start:int32,end:int32,width:int64)->VisualRect{
+    const r=v.Rows.Get(row);return new VisualRect{Ok:true,Code:"",Row:row,StartByte:map.Offsets.Get(start),EndByte:map.Offsets.Get(end),StartUtf16:map.Utf16Offsets.Get(start),EndUtf16:map.Utf16Offsets.Get(end),XQ8:VisualX(v,row,start),YQ8:r.Top,WidthQ8:width,HeightQ8:r.Height};
+}
+pub class VisualSelectionPage{Ok:bool;Code:string;Offset:int32;TotalRows:int32;NextOffset:int32;Rects:List<VisualRect>;}
+fn BadVisualPage(code:string)->VisualSelectionPage{return new VisualSelectionPage{Ok:false,Code:code,Offset:0,TotalRows:0,NextOffset:-1,Rects:List.New()};}
 pub class TextDocument {
     private Map:BoundaryMap;private State:Selection;private MaxTextBytes:int32;private MaxBoundaries:int32;
-    private HardLines:HardLineIndex;private PreferredColumn:int32;private Words:WordIndex;
+    private HardLines:HardLineIndex;private PreferredColumn:int32;private Words:WordIndex;private Visual:VisualIndex;private VisualHighWater:int64;
     private History:List<HistoryEntry>;private HistoryLimit:int32;private HistoryBudget:int64;
     private HistoryHead:int32;private HistoryCount:int32;private HistoryCursor:int32;private HistoryBytes:int64;
     private HistoryDirection:int32;private HistoryOutcome:string;
@@ -420,6 +494,51 @@ pub class TextDocument {
     pub fn MoveLogical(revision:int64,delta:int64,extend:bool)->bool{const ok=self.State.MoveLogical(self.Map,revision,delta,extend);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn SelectAll(revision:int64)->bool{const ok=self.State.SelectAll(self.Map,revision);if(ok){self.PreferredColumn= -1;}return ok;}
     pub fn MoveDocumentEdge(revision:int64,end:bool,extend:bool)->bool{const ok=self.State.MoveDocumentEdge(self.Map,revision,end,extend);if(ok){self.PreferredColumn= -1;}return ok;}
+    // New caller-measured immutable detached geometry is published only
+    // after exact bounded validation. Old geometry survives a refusal.
+    pub fn PrepareVisualLayout(revision:int64,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32)->bool{
+        if(!self.State.Available(self.Map,revision)||layoutRevision<=self.VisualHighWater){return false;}
+        const next=BuildVisualIndex(self.Map,layoutRevision,rows,stops,maxRows,maxStops);if(!next.Valid){return false;}
+        self.Visual=next;self.VisualHighWater=layoutRevision;return true;
+    }
+    fn VisualAvailable(revision:int64,layoutRevision:int64)->bool{return self.State.Available(self.Map,revision)&&VisualIndexMatches(self.Visual,self.Map,layoutRevision);}
+    pub fn HitVisualCaret(revision:int64,layoutRevision:int64,xQ8:int64,yQ8:int64)->VisualCaretHit{
+        if(!self.VisualAvailable(revision,layoutRevision)||!VisualCoordinate(xQ8)||!VisualCoordinate(yQ8)){return BadVisualHit("visual_unavailable");}
+        const row=VisualRowForY(self.Visual,yQ8);if(row<0){return BadVisualHit("outside_visual_rows");}
+        const at=VisualHitOrdinal(self.Visual,row,xQ8);const r=self.Visual.Rows.Get(row);
+        return new VisualCaretHit{Ok:true,Code:"",Row:row,Ordinal:at,ByteOffset:self.Map.Offsets.Get(at),Utf16Offset:self.Map.Utf16Offsets.Get(at),XQ8:VisualX(self.Visual,row,at),YQ8:r.Top,HeightQ8:r.Height};
+    }
+    // Recompute from exact current geometry, never admit detached hit objects.
+    pub fn SetCaretFromVisualHit(revision:int64,layoutRevision:int64,xQ8:int64,yQ8:int64,extend:bool)->VisualCaretHit{
+        const hit=self.HitVisualCaret(revision,layoutRevision,xQ8,yQ8);if(!hit.Ok){return hit;}
+        if(!self.State.SetExactOrdinal(self.Map,revision,hit.Ordinal,extend)){return BadVisualHit("selection_unavailable");}
+        self.PreferredColumn= -1;return hit;
+    }
+    // The shared wrap boundary has two measured positions; explicit affinity
+    // chooses earlier/later row. The app supplies positive caret stroke width.
+    pub fn VisualCaretRect(revision:int64,layoutRevision:int64,preferPrevious:bool,caretWidthQ8:int64)->VisualRect{
+        if(!self.VisualAvailable(revision,layoutRevision)||caretWidthQ8<=0||caretWidthQ8>4096){return BadVisualRect("visual_unavailable");}
+        const caret=self.State.AvailableCaretOrdinal(self.Map,revision);const row=VisualRowForOrdinal(self.Visual,caret,preferPrevious);
+        if(row<0||!VisualCoordinate(VisualX(self.Visual,row,caret)+caretWidthQ8)){return BadVisualRect("caret_extent");}
+        return MakeVisualRect(self.Visual,self.Map,row,caret,caret,caretWidthQ8);
+    }
+    // Page by intersecting row ordinal, with at most 32 exact rectangles.
+    // Zero advance remains a zero-width geometric interval, not fake ink.
+    pub fn VisualSelectionRects(revision:int64,layoutRevision:int64,offset:int32,limit:int32)->VisualSelectionPage{
+        if(!self.VisualAvailable(revision,layoutRevision)||offset<0||limit<1||limit>32){return BadVisualPage("visual_unavailable");}
+        const first=self.State.Minimum();const last=self.State.Maximum();const rects:List<VisualRect> = List.New();
+        if(first==last){if(offset!=0){return BadVisualPage("visual_offset");}return new VisualSelectionPage{Ok:true,Code:"",Offset:0,TotalRows:0,NextOffset:-1,Rects:rects};}
+        const a=VisualRowForOrdinal(self.Visual,first,false);const b=VisualRowForOrdinal(self.Visual,last,true);
+        if(a<0||b<a){return BadVisualPage("visual_unavailable");}
+        const total=b-a+1;if(offset>total){return BadVisualPage("visual_offset");}
+        var count=total-offset;if(count>limit){count=limit;}
+        for i in 0..count{
+            const row=a+offset+i;const r=self.Visual.Rows.Get(row);var start=first;var end=last;if(start<r.Start){start=r.Start;}if(end>r.End){end=r.End;}
+            rects.Push(MakeVisualRect(self.Visual,self.Map,row,start,end,VisualX(self.Visual,row,end)-VisualX(self.Visual,row,start)));
+        }
+        var next:int32= -1;if(offset+count<total){next=offset+count;}
+        return new VisualSelectionPage{Ok:true,Code:"",Offset:offset,TotalRows:total,NextOffset:next,Rects:rects};
+    }
     // Optional explicit line budget; normal operations lazily build once
     // per exact owned map with the bounded default. Failed prepare keeps old cache/selection.
     pub fn PrepareHardLines(revision:int64,maxLines:int32)->bool{
@@ -568,7 +687,7 @@ pub class TextDocument {
         const next=CreateGraphemeMap(segmenter,self.Map.Owner,revision,segmentationRevision,text,self.MaxTextBytes,self.MaxBoundaries);
         if(!self.State.BindDocument(self.Map,next,caretByte)){return false;}
         if(self.HistoryLimit>0){self.ClearHistory("external_bind");}
-        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.Visual=EmptyVisualIndex();self.PreferredColumn= -1;return true;
     }
     pub fn CompleteEdit(segmenter:Grapheme.Segmenter,revision:int64,segmentationRevision:int64,text:string,serial:int64)->bool{
         if(!self.State.CanComplete(revision,segmentationRevision,serial)){return false;}
@@ -584,7 +703,7 @@ pub class TextDocument {
             if(!self.State.CompleteEdit(self.Map,next,serial)){return false;}
             if(self.HistoryLimit>0){self.RecordHistory(next,a,c);}
         }
-        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.PreferredColumn= -1;return true;
+        self.Map=next;self.HardLines=EmptyHardLines();self.Words=EmptyWordIndex();self.Visual=EmptyVisualIndex();self.PreferredColumn= -1;return true;
     }
     // Same explicit app-owned keyboard text binding and sequence high-water as
     // routed commit. The reducer owns fresh observation admission; this is
@@ -652,5 +771,5 @@ pub class TextDocument {
 pub fn CreateDocument(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32,caretByte:int32)->TextDocument{
     const map=CreateGraphemeMap(segmenter,owner,revision,segmentationRevision,text,maxTextBytes,maxBoundaries);
     const state=CreateSelection(map,caretByte);
-    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1,Words:EmptyWordIndex(),History:List.New(),HistoryLimit:0,HistoryBudget:0,HistoryHead:0,HistoryCount:0,HistoryCursor:0,HistoryBytes:0,HistoryDirection:0,HistoryOutcome:"disabled"};
+    return new TextDocument{Map:map,State:state,MaxTextBytes:maxTextBytes,MaxBoundaries:maxBoundaries,HardLines:EmptyHardLines(),PreferredColumn: -1,Words:EmptyWordIndex(),Visual:EmptyVisualIndex(),VisualHighWater:0,History:List.New(),HistoryLimit:0,HistoryBudget:0,HistoryHead:0,HistoryCount:0,HistoryCursor:0,HistoryBytes:0,HistoryDirection:0,HistoryOutcome:"disabled"};
 }

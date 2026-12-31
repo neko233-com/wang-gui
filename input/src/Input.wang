@@ -492,6 +492,12 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
 
 // Reusable text-editing facade. Other UI frameworks may own layout/shaping
 // and route only exact admitted semantic actions through this model.
+// Measured visual geometry remains caller-owned until TextDocument copies
+// and validates it against its exact current EGC map.
+pub fn CreateVisualRows()->List<TextSelection.VisualRowInput>{return List.New();}
+pub fn CreateVisualRow(startByte:int32,endByte:int32,topQ8:int64,heightQ8:int64)->TextSelection.VisualRowInput{
+    return new TextSelection.VisualRowInput{StartByte:startByte,EndByte:endByte,TopQ8:topQ8,HeightQ8:heightQ8};
+}
 pub fn CreateGraphemeSegmenter()->Grapheme.Segmenter{return Grapheme.Create();}
 pub fn CreateWordSegmenter()->WordBoundary.Segmenter{return WordBoundary.Create();}
 pub fn CreateGraphemeBoundaryMap(segmenter:Grapheme.Segmenter,owner:int64,revision:int64,segmentationRevision:int64,text:string,maxTextBytes:int32,maxBoundaries:int32)->TextSelection.BoundaryMap{

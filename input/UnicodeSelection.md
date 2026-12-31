@@ -105,3 +105,55 @@ replacement, directional EGC selection restoration and bounded opt-in history.
 History never substitutes a raw inverse splice that could split a merged grapheme.
 Actual six new and fourteen unchanged affected cases passed official Wang 1.0.11
 Source, WBC and native; no system shortcut or physical input claim.
+
+## Caller-measured visual text geometry (monotone LTR)
+
+The text document already owns the exact Unicode17 EGC byte/UTF16 boundary
+map. An editor may supply its own measured visual row/stop geometry with
+`Input.CreateVisualRows()`, `Input.CreateVisualRow(startByte,endByte,topQ8,heightQ8)`
+and a flat ordered `List<int64>` of X stops, then call
+`doc.PrepareVisualLayout(revision,layoutRevision,rows,stops,maxRows,maxStops)`.
+This is not shaping, line breaking, font/raster metrics or visual bidi. The
+caller chooses rows and coordinates based on its own measured layout.
+
+- Each row covers a contiguous nonempty interval of exact EGC boundaries;
+  all rows partition the entire document. The empty document alone has one
+  empty row with one stop. Every row carries one X stop per covered editing
+  ordinal including both endpoints, so shared wrap boundary appears in both
+  rows. X nondecreasing (zero advance valid), rows ordered in Y with positive
+  height and no overlap. Q8 coordinates and extents bounded ±256,000,000.
+  Explicit caps 1..65,536 rows, 1..1,114,112 stops (up to 1,048,576 EGCs
+  plus row endpoints); full validation before retained row/stop list allocation,
+  then detached copy. No retained caller objects; invalid plan preserves old
+  geometry and highwater. New layoutRevision strictly increases on successful
+  publish across document edits; accepted newer text/segmentation invalidates
+  geometry. No geometry inference after reflow.
+- `HitVisualCaret(revision,layoutRevision,xQ8,yQ8)` returns current exact
+  row/ordinal/byte/UTF16 and measured x/top/height. Half-open Y rows, gaps and
+  outside Y refuse; X strictly beyond row endpoints clamps to first/last
+  ordinal. Inside row nearest stop, ties (including equal x) choose earliest
+  logical ordinal. Binary row/stop lookup, no scan or resegmentation per hit.
+  `SetCaretFromVisualHit(...,extend)` recomputes against current owned geometry
+  and sets exact caret/anchor via existing EGC selection; no detached hit
+  argument can forge selection. No pointer-session or native input injection.
+- `VisualCaretRect(revision,layoutRevision,preferPrevious,caretWidthQ8)`
+  returns current measured caret rectangle using caller stroke width1..4096
+  Q8 and bounded extent. At shared wrap endpoint explicit affinity chooses
+  prior row or following row. Hit exposes its row so caller can choose affinity.
+  No implicit bidi direction or glyph ink bounds.
+- `VisualSelectionRects(revision,layoutRevision,offset,limit)` returns
+  directional selection's interval intersected with measured rows, up to32
+  rectangles per page in row order, exact byte/UTF16 interval and X/Y/W/H
+  including zero-width geometry (not fake ink). Offset indexes intersecting
+  rows, explicit total/next offset; collapsed selection empty. Caller keeps
+  selection stable across pages; layout revision is geometry authority, not
+  a selection snapshot. Stale document/layout, invalid caps, pending edit
+  or active preedit refuse all geometry calls without changing selection.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 new3 and prior32 affected
+Source/WBC/native cases all green. Synthetic mixed combining Latin/Han/ZWJ
+emoji, soft wrap same byte with two measured positions, zero advance,
+nearest ties/clamp, directional selection same rectangle geometry, detached
+caller mutation, invalid/reflow/IME/pending and tiny33-row paging verified.
+Only virtual over-cap checks; no giant actual allocation, glyph/physical
+rendering, shaping, bidi, IME caret provider or system input claims.
