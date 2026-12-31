@@ -203,3 +203,11 @@ up to64 sorted disjoint exact old-document EGC edits with expected original
 text, full byte/range/cap validation, detached smallest enclosing one-splice
 transaction with exact completion/abort and directional undo. No file editing
 or scripts/system input. Actual stock1.0.11 new3+prior54 each Source/WBC/native.
+
+## Literal document search
+
+See [UnicodeSelection.md](UnicodeSelection.md#bounded-literal-search-and-exact-egc-pages):
+bounded case-sensitive UTF8 literal search, exact EGC/UTF16 result spans,
+nonoverlapping accepted hits and explicit cursor paging with bounded lookahead.
+No raw text echo or mutation; existing batch planner separately revalidates
+expected text and ranges. Actual stock1.0.11 new3+prior57 each Source/WBC/native.

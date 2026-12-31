@@ -102,6 +102,15 @@ fn BadSelectedText(code:string)->SelectedTextView{
 }
 // App-owned batch row in exact original-document EGC byte coordinates.
 pub class BatchTextEdit{StartByte:int32;EndByte:int32;ExpectedText:string;Replacement:string;}
+// Detached exact committed matches; no source text or needle echo.
+pub class LiteralHit{StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;}
+pub class LiteralSearchPage{
+    Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
+    NextByte:int32;ScannedBytes:int32;Hits:List<LiteralHit>;
+}
+fn BadLiteralPage(code:string)->LiteralSearchPage{
+    return new LiteralSearchPage{Ok:false,Code:code,Owner:0,Revision:0,SegmentationRevision:0,NextByte: -1,ScannedBytes:0,Hits:List.New()};
+}
 pub class EditPlan {
     readonly Ok:bool;readonly Code:string;readonly Owner:int64;readonly Revision:int64;
     readonly Serial:int64;readonly StartByte:int32;readonly EndByte:int32;readonly Replacement:string;
@@ -789,6 +798,59 @@ pub class TextDocument {
     }
     pub fn PlanUndo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,-1);}
     pub fn PlanRedo(revision:int64,serial:int64)->EditPlan{return self.PlanHistoryMove(revision,serial,1);}
+    // Exact literal, case-sensitive UTF8 search over the owned committed
+    // map. Candidate starts belong to [fromByte,cut), with bounded lookahead
+    // so a byte-budget seam cannot lose a match. No source text echo.
+    pub fn FindLiteral(revision:int64,segmentationRevision:int64,owner:int64,needle:string,fromByte:int32,maxScanBytes:int32,maxHits:int32)->LiteralSearchPage{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||self.Map.SegmentationRevision!=segmentationRevision){return BadLiteralPage("search_unavailable");}
+        if(maxScanBytes<1||maxScanBytes>1048576||maxHits<1||maxHits>32||needle.Len()<1||needle.Len()>4096){return BadLiteralPage("search_limit");}
+        if(ResolveExact(self.Map,fromByte)<0){return BadLiteralPage("search_cursor");}
+        // Scalar length lower-bounds bytes; the temporary is at most16KiB.
+        const pattern=needle.AsBytes();const length=pattern.Len();
+        if(length<1||length>4096||Utf8.first_error(pattern)>=0){return BadLiteralPage("search_needle");}
+        const hits:List<LiteralHit> = List.New();const total=self.Map.Text.Len();
+        if(fromByte==total){return new LiteralSearchPage{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,NextByte: -1,ScannedBytes:0,Hits:hits};}
+        var cut64:int64=(fromByte as int64)+(maxScanBytes as int64);
+        if(cut64>total as int64){cut64=total as int64;}const cut=cut64 as int32;
+        var scan64:int64=cut64+(length as int64)-1;
+        if(scan64>total as int64){scan64=total as int64;}const scanEnd=scan64 as int32;
+        // KMP failure table: linear byte scan with bounded prefix storage.
+        const prefix:List<int32> = List.New();for i in 0..length{prefix.Push(0);}
+        var k:int32=0;
+        for i in 1..length{
+            while(k>0&&pattern[i]!=pattern[k]){k=prefix.Get(k-1);}
+            if(pattern[i]==pattern[k]){k+=1;}prefix.Set(i,k);
+        }
+        var at=fromByte;var matched:int32=0;var lastEnd=fromByte;
+        while(at<scanEnd){
+            const value=self.Map.Text[at];
+            while(matched>0&&value!=pattern[matched]){matched=prefix.Get(matched-1);}
+            if(value==pattern[matched]){matched+=1;}at+=1;
+            if(matched==length){
+                const first=at-length;var accepted=false;
+                if(first<cut){
+                    const a=ResolveExact(self.Map,first);const b=ResolveExact(self.Map,at);
+                    if(a>=0&&b>=0){
+                        hits.Push(new LiteralHit{StartByte:first,EndByte:at,StartUtf16:self.Map.Utf16Offsets.Get(a),EndUtf16:self.Map.Utf16Offsets.Get(b)});
+                        accepted=true;lastEnd=at;
+                    }
+                }
+                if(accepted){
+                    // Accepted hits never overlap. Rejected interiors still
+                    // use failure fallback, preserving overlapping candidates.
+                    matched=0;
+                    if(hits.Len()==maxHits){
+                        var next=at;if(next==total){next= -1;}
+                        return new LiteralSearchPage{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,NextByte:next,ScannedBytes:at-fromByte,Hits:hits};
+                    }
+                }else{matched=prefix.Get(length-1);}
+            }
+        }
+        // Advance to first EGC boundary at/after candidate-start cut, or
+        // after the last accepted match if it crossed that cut.
+        var next=self.Map.Offsets.Get(LowerBound(self.Map,cut));if(lastEnd>next){next=lastEnd;}if(next==total){next= -1;}
+        return new LiteralSearchPage{Ok:true,Code:"",Owner:owner,Revision:revision,SegmentationRevision:segmentationRevision,NextByte:next,ScannedBytes:at-fromByte,Hits:hits};
+    }
     // Pure copy of a nonempty committed selection. No clipboard or owner mutation.
     pub fn SelectedText(revision:int64,maxBytes:int32)->SelectedTextView{
         if(!self.State.Available(self.Map,revision)){return BadSelectedText("selection_unavailable");}

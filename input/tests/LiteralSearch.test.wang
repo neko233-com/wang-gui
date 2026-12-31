@@ -1,0 +1,41 @@
+import "../src/Input.wang" as Input;
+@Test
+fn MixedHanEmojiCombiningCrossingPageAndExactUtf16(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,601,1,1,"A中👩‍💻e\u{301}中Z",64,32,4);
+    const a=doc.FindLiteral(1,1,601,"中",0,2,32);Assert(a.Ok);AssertEq(a.Owner,601);AssertEq(a.Revision,1);AssertEq(a.SegmentationRevision,1);
+    AssertEq(a.Hits.Len(),1);AssertEq(a.ScannedBytes,4);AssertEq(a.NextByte,4);const h=a.Hits.Get(0);AssertEq(h.StartByte,1);AssertEq(h.EndByte,4);AssertEq(h.StartUtf16,1);AssertEq(h.EndUtf16,2);
+    const empty=doc.FindLiteral(1,1,601,"中",a.NextByte,1,32);Assert(empty.Ok);AssertEq(empty.Hits.Len(),0);AssertEq(empty.ScannedBytes,3);AssertEq(empty.NextByte,15);
+    const b=doc.FindLiteral(1,1,601,"中",empty.NextByte,4,32);Assert(b.Ok);AssertEq(b.Hits.Len(),1);AssertEq(b.Hits.Get(0).StartByte,18);AssertEq(b.Hits.Get(0).EndByte,21);AssertEq(b.Hits.Get(0).StartUtf16,9);AssertEq(b.Hits.Get(0).EndUtf16,10);AssertEq(b.NextByte,21);
+    const end=doc.FindLiteral(1,1,601,"中",b.NextByte,1,32);Assert(end.Ok);AssertEq(end.NextByte,-1);AssertEq(end.Hits.Len(),0);AssertEq(end.ScannedBytes,1);
+    AssertEq(doc.FindLiteral(1,1,601,"中",22,1,32).NextByte,-1);AssertEq(doc.FindLiteral(1,1,601,"👩",0,64,32).Hits.Len(),0);AssertEq(doc.FindLiteral(1,1,601,"💻",0,64,32).Hits.Len(),0);AssertEq(doc.FindLiteral(1,1,601,"e",0,64,32).Hits.Len(),0);AssertEq(doc.FindLiteral(1,1,601,"\u{301}",0,64,32).Hits.Len(),0);
+    const e=doc.FindLiteral(1,1,601,"e\u{301}",0,64,32);Assert(e.Ok);AssertEq(e.Hits.Get(0).StartByte,15);AssertEq(e.Hits.Get(0).EndByte,18);AssertEq(e.Hits.Get(0).StartUtf16,7);AssertEq(e.Hits.Get(0).EndUtf16,9);
+    AssertEq(doc.Span().CaretByte,4);
+}
+@Test
+fn NonoverlapAndRejectedInteriorFailureFallback(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,602,1,1,"aaaaaa",32,32,0);
+    const a=doc.FindLiteral(1,1,602,"aa",0,1,1);Assert(a.Ok);AssertEq(a.Hits.Len(),1);AssertEq(a.Hits.Get(0).StartByte,0);AssertEq(a.Hits.Get(0).EndByte,2);AssertEq(a.NextByte,2);AssertEq(a.ScannedBytes,2);
+    const b=doc.FindLiteral(1,1,602,"aa",a.NextByte,32,1);Assert(b.Ok);AssertEq(b.Hits.Get(0).StartByte,2);AssertEq(b.NextByte,4);
+    const c=doc.FindLiteral(1,1,602,"aa",b.NextByte,32,1);Assert(c.Ok);AssertEq(c.Hits.Get(0).StartByte,4);AssertEq(c.NextByte,-1);
+    const all=doc.FindLiteral(1,1,602,"aa",0,32,32);Assert(all.Ok);AssertEq(all.Hits.Len(),3);AssertEq(all.Hits.Get(1).StartByte,2);AssertEq(all.NextByte,-1);
+    AssertEq(doc.FindLiteral(1,1,602,"A",0,32,32).Hits.Len(),0);
+    // U+0600 Prepend + first a share EGC; byte start2 is inside.
+    // Rejected 'aa' at2 overlaps accepted 'aa' at3, requiring KMP fallback.
+    const p=Input.CreateTextDocument(g,603,1,1,"\u{600}aaa",16,16,0);
+    const fallback=p.FindLiteral(1,1,603,"aa",0,16,32);Assert(fallback.Ok);AssertEq(fallback.Hits.Len(),1);AssertEq(fallback.Hits.Get(0).StartByte,3);AssertEq(fallback.Hits.Get(0).EndByte,5);AssertEq(fallback.Hits.Get(0).StartUtf16,2);AssertEq(fallback.NextByte,-1);
+    const none=Input.CreateTextDocument(g,604,1,1,"",16,16,0);const eof=none.FindLiteral(1,1,604,"a",0,1,1);Assert(eof.Ok);AssertEq(eof.Hits.Len(),0);AssertEq(eof.NextByte,-1);AssertEq(eof.ScannedBytes,0);
+}
+@Test
+fn StaleCapsImePendingAndSearchSpansFeedExistingBatch(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,605,1,1,"中x中",32,16,0);Assert(doc.ConfigureHistory(1,4,64));
+    Assert(!doc.FindLiteral(2,1,605,"中",0,32,32).Ok);Assert(!doc.FindLiteral(1,2,605,"中",0,32,32).Ok);Assert(!doc.FindLiteral(1,1,606,"中",0,32,32).Ok);
+    Assert(!doc.FindLiteral(1,1,605,"中",1,32,32).Ok);Assert(!doc.FindLiteral(1,1,605,"",0,32,32).Ok);Assert(!doc.FindLiteral(1,1,605,"中",0,0,32).Ok);Assert(!doc.FindLiteral(1,1,605,"中",0,1048577,32).Ok);Assert(!doc.FindLiteral(1,1,605,"中",0,32,33).Ok);
+    var tooLong="";for i in 0..1366{tooLong+="中";}Assert(!doc.FindLiteral(1,1,605,tooLong,0,32,32).Ok);
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));Assert(!doc.FindLiteral(1,1,605,"中",0,32,32).Ok);Assert(doc.CancelPreedit(1,2));
+    const page=doc.FindLiteral(1,1,605,"中",0,32,32);Assert(page.Ok);AssertEq(page.Hits.Len(),2);
+    const rows=Input.CreateBatchEdits();const first=page.Hits.Get(0);const last=page.Hits.Get(1);first.StartByte=1; // detached, invalid if trusted blindly
+    rows.Push(Input.CreateBatchEdit(first.StartByte,first.EndByte,"中","汉"));rows.Push(Input.CreateBatchEdit(last.StartByte,last.EndByte,"中","汉"));Assert(!doc.PlanBatchEdits(1,1,605,3,rows,2,32).Ok);
+    const fresh=doc.FindLiteral(1,1,605,"中",0,32,32);rows.Set(0,Input.CreateBatchEdit(fresh.Hits.Get(0).StartByte,fresh.Hits.Get(0).EndByte,"中","汉"));
+    const plan=doc.PlanBatchEdits(1,1,605,3,rows,2,32);Assert(plan.Ok);AssertEq(plan.Replacement,"汉x汉");Assert(!doc.FindLiteral(1,1,605,"中",0,32,32).Ok);
+    Assert(doc.CompleteEdit(g,2,2,"汉x汉",3));Assert(!doc.FindLiteral(1,1,605,"中",0,32,32).Ok);AssertEq(doc.FindLiteral(2,2,605,"汉",0,32,32).Hits.Len(),2);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+}

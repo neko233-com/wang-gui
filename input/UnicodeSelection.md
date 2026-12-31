@@ -348,3 +348,40 @@ reverse selection, detached rows, exact one ack/undo/redo, touching and
 combining seam, stale/late wrong expected/range/order/duplicate/cap/
 IME/pending/abort controls. No large actual allocation, file editing,
 system input, provider or core changes.
+
+## Bounded literal search and exact EGC pages
+
+`TextDocument.FindLiteral(revision,segmentationRevision,owner,needle,fromByte,maxScanBytes,maxHits)`
+is read-only, exact case-sensitive UTF8 search on the current owned committed
+document. Nonempty needle at most4096 UTF8 bytes; scalar lower bound before
+bounded temporary conversion (at most16KiB). Exact current owner, document
+and segmentation revisions, no pending edit or active preedit, and cursor
+must be an actual EGC byte boundary. No regex, normalization, case-folding,
+word/dictionary inference or text echo.
+
+- Candidate starts belong to half-open [fromByte,cut), where cut is the
+  smaller of document length and fromByte+maxScanBytes (1..1MiB).
+  Exact checked lookahead at most needle byte length minus one ensures a
+  hit straddling the candidate-start budget is not lost. KMP prefix table
+  at most4096 entries and linear byte traversal; candidate endpoints are
+  independently checked against the existing EGC map. Only both exact
+  endpoints can yield a hit. Accepted hits are nonoverlapping, while a
+  rejected interior candidate uses normal prefix fallback so it does
+  not suppress a valid overlapping candidate. At most32 returned spans.
+- Detached result includes owner/revisions, each half-open UTF8/UTF16
+  range, actual ScannedBytes (including lookahead) and NextByte.
+  When hit cap reached, resume at accepted end; otherwise resume at first
+  EGC at/after cut or last accepted end if beyond cut. NextByte strictly
+  advances or is -1 at EOF, including empty pages and empty document.
+  Same needle/revisions and returned cursor give continuous nonoverlapping
+  traversal, not a promise about edited or differently queried text.
+- No selection, serial, document or history mutation. A detached search
+  hit is not edit authority. Apps may pass exact ranges with expected old
+  text to existing PlanBatchEdits, which must independently revalidate.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 strict376/9 and379/10, new3
++ prior57 each Source/WBC/native (180 executions) green. Tiny mixed Han,
+ZWJ emoji, combining selection, byte budget crossing/empty advance/EOF,
+nonoverlap and U+0600 Prepend rejected-interior overlap fallback, exact
+UTF16 offsets, stale/owner/cap/IME/pending, detached result and existing
+verified batch edit. No giant actual allocation, file or system access.
