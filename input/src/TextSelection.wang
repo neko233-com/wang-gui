@@ -100,6 +100,8 @@ fn BadSelectedText(code:string)->SelectedTextView{
     return new SelectedTextView{Ok:false,Code:code,Text:"",Owner:0,Revision:0,SegmentationRevision:0,
         StartByte:0,EndByte:0,AnchorByte:0,CaretByte:0,StartUtf16:0,EndUtf16:0,AnchorUtf16:0,CaretUtf16:0};
 }
+// App-owned batch row in exact original-document EGC byte coordinates.
+pub class BatchTextEdit{StartByte:int32;EndByte:int32;ExpectedText:string;Replacement:string;}
 pub class EditPlan {
     readonly Ok:bool;readonly Code:string;readonly Owner:int64;readonly Revision:int64;
     readonly Serial:int64;readonly StartByte:int32;readonly EndByte:int32;readonly Replacement:string;
@@ -815,6 +817,54 @@ pub class TextDocument {
         const raw=acknowledgedText.AsBytes();if(raw.Len()!=count){return BadPlan("copy_payload_mismatch");}
         for i in 0..count{if(raw[i]!=self.Map.Text[span.StartByte+i]){return BadPlan("copy_payload_mismatch");}}
         return self.State.PlanSplice(self.Map,revision,serial,self.State.Minimum(),self.State.Maximum(),"",limit);
+    }
+    // Validate all rows against the same owned original snapshot before
+    // creating a single smallest-enclosing ordinary splice. No pending or
+    // history state until the sole existing PlanSplice admits it.
+    pub fn PlanBatchEdits(revision:int64,segmentationRevision:int64,owner:int64,serial:int64,edits:ReadOnlyList<BatchTextEdit>,maxEdits:int32,maxBytes:int32)->EditPlan{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||self.Map.SegmentationRevision!=segmentationRevision||
+            serial<=self.State.LastSerial||revision==9223372036854775807||segmentationRevision==9223372036854775807){return BadPlan("batch_unavailable");}
+        if(maxEdits<1||maxEdits>64||edits.Len()<1||edits.Len()>maxEdits||maxBytes<0){return BadPlan("batch_limit");}
+        var limit=maxBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}if(limit>8388608){limit=8388608;}
+        var first:int32= -1;var last:int32= -1;var previousStart:int32= -1;var previousEnd:int32=0;var removed:int64=0;
+        // Structural EGC/range/order preflight. Touching is deterministic,
+        // equal start (including duplicate insert) is deliberately refused.
+        for i in 0..edits.Len(){
+            const row=edits[i];const a=ResolveExact(self.Map,row.StartByte);const b=ResolveExact(self.Map,row.EndByte);
+            if(a<0||b<a||row.StartByte<=previousStart||(i>0&&row.StartByte<previousEnd)||
+                (row.StartByte==row.EndByte&&row.Replacement=="")){return BadPlan("batch_range");}
+            if(i==0){first=a;}last=b;removed+=(row.EndByte-row.StartByte) as int64;
+            previousStart=row.StartByte;previousEnd=row.EndByte;
+        }
+        const start=self.Map.Offsets.Get(first);const end=self.Map.Offsets.Get(last);const enclosure=(end-start) as int64;
+        if(enclosure>limit as int64){return BadPlan("batch_limit");}
+        var replacementBytes:int64=0;
+        // Exact expected payload and replacement preflight. Scalar lengths
+        // lower-bound UTF8 bytes, keeping temporary conversion at most 4x
+        // the already bounded admitted source/replacement capacity.
+        for i in 0..edits.Len(){
+            const row=edits[i];const count=row.EndByte-row.StartByte;
+            if(row.ExpectedText.Len()>count){return BadPlan("batch_expected");}
+            const expected=row.ExpectedText.AsBytes();if(expected.Len()!=count){return BadPlan("batch_expected");}
+            for j in 0..count{if(expected[j]!=self.Map.Text[row.StartByte+j]){return BadPlan("batch_expected");}}
+            if((row.Replacement.Len() as int64)>(limit as int64)-replacementBytes){return BadPlan("batch_limit");}
+            const replacement=row.Replacement.AsBytes();if(Utf8.first_error(replacement)>=0){return BadPlan("batch_replacement");}
+            replacementBytes+=replacement.Len() as int64;if(replacementBytes>limit as int64){return BadPlan("batch_limit");}
+        }
+        const stitchedSize=enclosure-removed+replacementBytes;
+        const resultSize=(self.Map.Text.Len() as int64)-removed+replacementBytes;
+        if(stitchedSize>limit as int64||resultSize>limit as int64){return BadPlan("batch_limit");}
+        // All validated before assembling the detached enclosing replacement.
+        // ReadOnlyList is synchronous caller-owned input, never retained.
+        const stitched=Bytes.New(stitchedSize as int32);var at:int32=0;var before=start;
+        for i in 0..edits.Len(){
+            const row=edits[i];const gap=row.StartByte-before;
+            for j in 0..gap{stitched[at+j]=self.Map.Text[before+j];}at+=gap;
+            const replacement=row.Replacement.AsBytes();
+            for j in 0..replacement.Len(){stitched[at+j]=replacement[j];}at+=replacement.Len();before=row.EndByte;
+        }
+        if(at!=stitched.Len()){return BadPlan("batch_extent");}
+        return self.State.PlanSplice(self.Map,revision,serial,first,last,stitched.AsString(),limit);
     }
     pub fn PlanEdit(revision:int64,serial:int64,action:string,replacement:string,maxResultBytes:int32)->EditPlan{
         var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}

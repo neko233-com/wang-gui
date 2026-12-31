@@ -580,6 +580,10 @@ pub fn CreateKeyboard(surface:int64,repeatMode:int32,delayMicros:int64,intervalM
 // and route only exact admitted semantic actions through this model.
 // Measured visual geometry remains caller-owned until TextDocument copies
 // and validates it against its exact current EGC map.
+pub fn CreateBatchEdits()->List<TextSelection.BatchTextEdit>{return List.New();}
+pub fn CreateBatchEdit(startByte:int32,endByte:int32,expectedText:string,replacement:string)->TextSelection.BatchTextEdit{
+    return new TextSelection.BatchTextEdit{StartByte:startByte,EndByte:endByte,ExpectedText:expectedText,Replacement:replacement};
+}
 pub fn CreateVisualRows()->List<TextSelection.VisualRowInput>{return List.New();}
 pub fn CreateVisualRow(startByte:int32,endByte:int32,topQ8:int64,heightQ8:int64)->TextSelection.VisualRowInput{
     return new TextSelection.VisualRowInput{StartByte:startByte,EndByte:endByte,TopQ8:topQ8,HeightQ8:heightQ8};

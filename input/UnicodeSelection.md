@@ -305,3 +305,46 @@ huge positive/negative delta clamp, same-row outward no mutation, stale/
 reflow/IME/pending/edit and original hard-line regressions. No actual large
 allocation, keyboard dispatch, shaping/bidi, native provider/renderer or
 physical input claim.
+
+## Bounded atomic multi-range edit
+
+`TextDocument.PlanBatchEdits(revision,segmentationRevision,owner,serial,edits,maxEdits,maxBytes)`
+accepts 1..64 caller-owned `BatchTextEdit` rows in exact original-document
+EGC byte coordinates. Build rows with `Input.CreateBatchEdits()` and
+`Input.CreateBatchEdit(startByte,endByte,expectedText,replacement)`.
+Each row uses old-document coordinates, required exact old UTF8 payload
+(empty for insert) and valid UTF8 replacement (empty for delete).
+The rows must have strictly increasing starts and no overlap. Touching
+is deterministic; identical starts including duplicate insertion locations,
+empty no-op insertion and interior EGC endpoints refuse. This API does
+not search, refactor source files, evaluate scripts or infer any ranges.
+
+- Exact current owner, document/segmentation revisions, fresh serial,
+  no preedit or pending edit. Complete structural range/order validation
+  before converting payloads; compare required expected UTF8 bytes against
+  the actual owned map. Scalar lower bounds cap temporary UTF8 copies
+  (at most 4×8MiB); exact replacement sum, original enclosing span,
+  stitched span and final result are bounded by caller, document and
+  8MiB. All validation before one stitched replacement allocation.
+  ReadOnlyList is synchronous caller-owned input, never retained.
+- Assemble only the smallest enclosing splice (first start through last
+  end), preserving exact untouched middle bytes. Call existing PlanSplice
+  once; no extra pending state or journal. No speculative selection or
+  document/history mutation. A late invalid row does not publish any edit
+  or consume serial. Accepted plan uses one serial and the existing
+  exact app CompleteEdit/AbortPlan. Final caret after last replacement
+  uses existing first actual EGC boundary at/after insertion end; undo
+  restores exact pre-existing directional selection. One actual changed
+  committed document records one history entry within existing budget.
+- Rejected acknowledgements preserve pending state until exact completion
+  or abort; aborted serial cannot replay. Caller row mutation after plan
+  cannot alter retained plan bytes. Same text still follows existing
+  unchanged-history policy.
+
+Actual official Wang1.0.11 Mac ARM64 CWANG=0 strict374/9 and377/10,
+new3 + prior54 affected each Source/WBC/native (171 executions) green.
+Tiny disjoint Han/emoji/combining exact replacement and preserved middle,
+reverse selection, detached rows, exact one ack/undo/redo, touching and
+combining seam, stale/late wrong expected/range/order/duplicate/cap/
+IME/pending/abort controls. No large actual allocation, file editing,
+system input, provider or core changes.

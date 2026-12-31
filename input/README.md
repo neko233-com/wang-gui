@@ -195,3 +195,11 @@ See [UnicodeSelection.md](UnicodeSelection.md#measured-visual-vertical-navigatio
 explicit actual caret row/wrap affinity, caller-owned preferred measured Q8 X,
 wide/short row movement and exact measured row start/end; no keyboard mapping,
 shaping or system input. Actual stock1.0.11 new3+prior51 each Source/WBC/native.
+
+## Atomic multi-range edit plan
+
+See [UnicodeSelection.md](UnicodeSelection.md#bounded-atomic-multi-range-edit):
+up to64 sorted disjoint exact old-document EGC edits with expected original
+text, full byte/range/cap validation, detached smallest enclosing one-splice
+transaction with exact completion/abort and directional undo. No file editing
+or scripts/system input. Actual stock1.0.11 new3+prior54 each Source/WBC/native.

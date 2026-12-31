@@ -1,0 +1,36 @@
+import "../src/Input.wang" as Input;
+@Test
+fn MixedDisjointBatchExactSingleAckUndoAndDetachedRows(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,501,1,1,"A中🙂e\u{301}Z!",64,32,12);
+    Assert(doc.SetCaretByte(1,1,true));Assert(doc.ConfigureHistory(1,4,128));
+    const rows=Input.CreateBatchEdits();rows.Push(Input.CreateBatchEdit(1,4,"中","汉"));rows.Push(Input.CreateBatchEdit(8,8,"","拼"));rows.Push(Input.CreateBatchEdit(11,12,"Z",""));
+    const plan=doc.PlanBatchEdits(1,1,501,1,rows,3,15);Assert(plan.Ok);AssertEq(plan.StartByte,1);AssertEq(plan.EndByte,12);AssertEq(plan.Replacement,"汉🙂拼e\u{301}");AssertEq(plan.ExpectedBytes,15);
+    AssertEq(doc.Span().AnchorByte,12);AssertEq(doc.Span().CaretByte,1);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    rows.Get(0).Replacement="X";rows.Clear();Assert(!doc.CompleteEdit(g,2,2,"A汉🙂拼e\u{301}?",1));Assert(doc.Span().PendingEdit);
+    Assert(doc.CompleteEdit(g,2,2,"A汉🙂拼e\u{301}!",1));AssertEq(doc.Span().CaretByte,14);AssertEq(doc.Span().CaretUtf16,7);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanUndo(2,2).Ok);Assert(doc.CompleteEdit(g,3,3,"A中🙂e\u{301}Z!",2));AssertEq(doc.Span().AnchorByte,12);AssertEq(doc.Span().CaretByte,1);AssertEq(doc.HistoryStatus(3).RedoCount,1);
+    Assert(doc.PlanRedo(3,3).Ok);Assert(doc.CompleteEdit(g,4,4,"A汉🙂拼e\u{301}!",3));AssertEq(doc.Span().CaretByte,14);
+}
+@Test
+fn LateInvalidExpectedRangeDuplicateCapAndAbort(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,502,1,1,"A中🙂B",64,32,4);Assert(doc.ConfigureHistory(1,4,128));
+    const rows=Input.CreateBatchEdits();rows.Push(Input.CreateBatchEdit(1,4,"中","汉"));rows.Push(Input.CreateBatchEdit(5,8,"🙂","!"));
+    Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);rows.Set(1,Input.CreateBatchEdit(4,8,"错","!"));Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);
+    rows.Set(1,Input.CreateBatchEdit(4,8,"🙂","!"));Assert(!doc.PlanBatchEdits(2,1,502,1,rows,2,32).Ok);Assert(!doc.PlanBatchEdits(1,2,502,1,rows,2,32).Ok);Assert(!doc.PlanBatchEdits(1,1,503,1,rows,2,32).Ok);
+    Assert(!doc.PlanBatchEdits(1,1,502,1,rows,1,32).Ok);Assert(!doc.PlanBatchEdits(1,1,502,1,rows,65,32).Ok);Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,6).Ok);
+    rows.Set(1,Input.CreateBatchEdit(1,1,"","X"));Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);rows.Set(1,Input.CreateBatchEdit(0,1,"A","X"));Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);
+    rows.Set(0,Input.CreateBatchEdit(4,4,"","X"));rows.Set(1,Input.CreateBatchEdit(4,4,"","Y"));Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);
+    rows.Set(0,Input.CreateBatchEdit(1,4,"中","汉"));rows.Set(1,Input.CreateBatchEdit(4,8,"🙂","!"));Assert(!doc.Span().PendingEdit);AssertEq(doc.Span().CaretByte,4);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    const ok=doc.PlanBatchEdits(1,1,502,1,rows,2,32);Assert(ok.Ok);AssertEq(ok.Replacement,"汉!");Assert(!doc.PlanBatchEdits(1,1,502,2,rows,2,32).Ok);Assert(doc.AbortPlan(1));
+    Assert(!doc.PlanBatchEdits(1,1,502,1,rows,2,32).Ok);AssertEq(doc.HistoryStatus(1).UndoCount,0);Assert(doc.PlanBatchEdits(1,1,502,2,rows,2,32).Ok);Assert(doc.CompleteEdit(g,2,2,"A汉!B",2));
+}
+@Test
+fn TouchingRowsCombiningSeamAndImeSeparate(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,503,1,1,"A\n\u{301}B",16,16,2);Assert(doc.ConfigureHistory(1,4,32));
+    const rows=Input.CreateBatchEdits();rows.Push(Input.CreateBatchEdit(0,1,"A","X"));rows.Push(Input.CreateBatchEdit(1,2,"\n",""));
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));Assert(!doc.PlanBatchEdits(1,1,503,2,rows,2,16).Ok);Assert(doc.CancelPreedit(1,2));
+    const p=doc.PlanBatchEdits(1,1,503,3,rows,2,16);Assert(p.Ok);AssertEq(p.StartByte,0);AssertEq(p.EndByte,2);AssertEq(p.Replacement,"X");AssertEq(p.ExpectedBytes,4);
+    Assert(doc.CompleteEdit(g,2,2,"X\u{301}B",3));AssertEq(doc.Span().CaretByte,3);AssertEq(doc.Span().CaretUtf16,2);AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanUndo(2,4).Ok);Assert(doc.CompleteEdit(g,3,3,"A\n\u{301}B",4));AssertEq(doc.Span().CaretByte,2);
+    rows.Clear();Assert(!doc.PlanBatchEdits(3,3,503,5,rows,1,16).Ok);rows.Push(Input.CreateBatchEdit(2,2,"",""));Assert(!doc.PlanBatchEdits(3,3,503,5,rows,1,16).Ok);
+}
