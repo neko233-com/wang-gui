@@ -104,6 +104,14 @@ fn BadSelectedText(code:string)->SelectedTextView{
 pub class BatchTextEdit{StartByte:int32;EndByte:int32;ExpectedText:string;Replacement:string;}
 // Detached exact committed matches; no source text or needle echo.
 pub class LiteralHit{StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;}
+// Complete bounded literal-replace admission, not partial search results.
+pub class LiteralReplaceResult {
+    readonly Ok:bool;readonly Code:string;readonly MatchCount:int32;readonly ScannedBytes:int32;
+    readonly Plan:EditPlan;
+}
+fn BadLiteralReplace(code:string)->LiteralReplaceResult{
+    return new LiteralReplaceResult{Ok:false,Code:code,MatchCount:0,ScannedBytes:0,Plan:BadPlan(code)};
+}
 pub class LiteralSearchPage{
     Ok:bool;Code:string;Owner:int64;Revision:int64;SegmentationRevision:int64;
     NextByte:int32;ScannedBytes:int32;Hits:List<LiteralHit>;
@@ -1079,6 +1087,31 @@ pub class TextDocument {
         }
         if(at!=stitched.Len()){return BadPlan("batch_extent");}
         return self.State.PlanSplice(self.Map,revision,serial,first,last,stitched.AsString(),limit);
+    }
+    // Whole-document exact literal replace. Never plan a partially searched
+    // page: completeness requires the search's terminal continuation sentinel.
+    pub fn PlanDocumentLiteralReplaceAll(revision:int64,segmentationRevision:int64,owner:int64,serial:int64,needle:string,replacement:string,maxScanBytes:int32,maxHits:int32,maxResultBytes:int32)->LiteralReplaceResult{
+        if(!self.State.Available(self.Map,revision)||self.Map.Owner!=owner||
+            self.Map.SegmentationRevision!=segmentationRevision||serial<=self.State.LastSerial){
+            return BadLiteralReplace("document_unavailable");
+        }
+        if(maxScanBytes<1||maxScanBytes>1048576||maxHits<1||maxHits>32||
+            maxResultBytes<0||needle.Len()<1||needle.Len()>4096){return BadLiteralReplace("search_limit");}
+        var limit=maxResultBytes;if(limit>self.MaxTextBytes){limit=self.MaxTextBytes;}if(limit>8388608){limit=8388608;}
+        if(replacement.Len()>limit){return BadLiteralReplace("batch_limit");}
+        if(needle==replacement){return BadLiteralReplace("no_change");}
+        const page=self.FindLiteral(revision,segmentationRevision,owner,needle,0,maxScanBytes,maxHits);
+        if(!page.Ok){return BadLiteralReplace(page.Code);}
+        if(page.NextByte!= -1){return BadLiteralReplace("search_incomplete");}
+        if(page.Hits.Len()==0){return BadLiteralReplace("no_match");}
+        const rows:List<BatchTextEdit> = List.New();
+        for i in 0..page.Hits.Len(){
+            const hit=page.Hits.Get(i);
+            rows.Push(new BatchTextEdit{StartByte:hit.StartByte,EndByte:hit.EndByte,ExpectedText:needle,Replacement:replacement});
+        }
+        const plan=self.PlanBatchEdits(revision,segmentationRevision,owner,serial,rows,maxHits,limit);
+        if(!plan.Ok){return BadLiteralReplace(plan.Code);}
+        return new LiteralReplaceResult{Ok:true,Code:"",MatchCount:page.Hits.Len(),ScannedBytes:page.ScannedBytes,Plan:plan};
     }
     // Trusted app-owned single-range convenience for the existing atomic batch
     // planner. Resolve both coordinates without mutating the live selection.

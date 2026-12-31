@@ -1,0 +1,48 @@
+import "../src/Input.wang" as Input;
+@Test
+fn CompleteUnicodeLiteralReplacementAndUndo(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,91,1,1,"汉x汉\r\n汉",64,64,0);
+    Assert(doc.ConfigureHistory(1,4,128));Assert(doc.SetDocumentSelectionRange(1,1,91,1,"Byte",4,0).Changed);
+    const result=doc.PlanDocumentLiteralReplaceAll(1,1,91,2,"汉","界",64,3,64);
+    Assert(result.Ok&&result.Plan.Ok);AssertEq(result.MatchCount,3);AssertEq(result.ScannedBytes,12);
+    AssertEq(result.Plan.StartByte,0);AssertEq(result.Plan.EndByte,12);AssertEq(result.Plan.ExpectedBytes,12);
+    AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,0);Assert(doc.Span().PendingEdit);
+    Assert(!doc.CompleteEdit(g,2,2,"界x文\r\n界",2));
+    Assert(doc.CompleteEdit(g,2,2,"界x界\r\n界",2));AssertEq(doc.HistoryStatus(2).UndoCount,1);
+    Assert(doc.PlanUndo(2,3).Ok);Assert(doc.CompleteEdit(g,3,3,"汉x汉\r\n汉",3));
+    AssertEq(doc.Span().AnchorByte,4);AssertEq(doc.Span().CaretByte,0);
+}
+@Test
+fn IncompleteSearchAndLimitsNeverAdmitPartialPlan(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,92,1,1,"aba aba",32,32,0);
+    const byHit=doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","x",32,1,32);
+    Assert(!byHit.Ok&&!byHit.Plan.Ok);AssertEq(byHit.Code,"search_incomplete");AssertEq(byHit.MatchCount,0);AssertEq(byHit.ScannedBytes,0);
+    AssertEq(doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","x",2,32,32).Code,"search_incomplete");
+    AssertEq(doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"z","x",32,32,32).Code,"no_match");
+    AssertEq(doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","aba",32,32,32).Code,"no_change");
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"","x",32,32,32).Ok);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","x",32,33,32).Ok);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,93,1,"aba","x",32,32,32).Ok);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(2,1,92,1,"aba","x",32,32,32).Ok);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,2,92,1,"aba","x",32,32,32).Ok);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","longer",32,32,8).Ok);
+    Assert(!doc.Span().PendingEdit);AssertEq(doc.Span().CaretByte,0);
+    const ok=doc.PlanDocumentLiteralReplaceAll(1,1,92,1,"aba","x",32,2,32);
+    Assert(ok.Ok);AssertEq(ok.MatchCount,2);Assert(doc.CompleteEdit(g,2,2,"x x",1));
+}
+@Test
+fn LiteralReplaceRespectsNonOverlapGraphemeCompositionAndAbort(){
+    const g=Input.CreateGraphemeSegmenter();const doc=Input.CreateTextDocument(g,93,1,1,"aaaa",32,32,0);
+    const pairs=doc.PlanDocumentLiteralReplaceAll(1,1,93,1,"aa","b",4,2,32);
+    Assert(pairs.Ok);AssertEq(pairs.MatchCount,2);
+    Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,93,2,"a","b",32,32,32).Ok);
+    Assert(doc.AbortPlan(1));Assert(!doc.PlanDocumentLiteralReplaceAll(1,1,93,1,"aa","b",4,2,32).Ok);
+    const retry=doc.PlanDocumentLiteralReplaceAll(1,1,93,2,"aa","b",4,2,32);Assert(retry.Ok);Assert(doc.CompleteEdit(g,2,2,"bb",2));
+    const remove=doc.PlanDocumentLiteralReplaceAll(2,2,93,3,"b","",2,2,32);Assert(remove.Ok);AssertEq(remove.MatchCount,2);Assert(doc.CompleteEdit(g,3,3,"",3));
+    const combined=Input.CreateTextDocument(g,94,1,1,"a\u{301}a",32,32,0);
+    Assert(combined.UpdatePreedit(1,1,"拼",0,3,16));Assert(!combined.PlanDocumentLiteralReplaceAll(1,1,94,2,"a","z",32,32,32).Ok);
+    Assert(combined.CancelPreedit(1,2));
+    const exact=combined.PlanDocumentLiteralReplaceAll(1,1,94,3,"a","z",32,1,32);
+    Assert(exact.Ok);AssertEq(exact.MatchCount,1);AssertEq(exact.Plan.StartByte,3);AssertEq(exact.Plan.EndByte,4);
+    Assert(combined.CompleteEdit(g,2,2,"a\u{301}z",3));
+}

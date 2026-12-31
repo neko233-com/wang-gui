@@ -203,3 +203,38 @@ and native (3/3 each, zero failures/skipped/unsupported; all four stderr
 streams empty). Exact seven source files and only the new test in owned
 scratch, cleaned after use. No old test rerun, installed-consumer, other
 platform/provider claim or toolchain sidecar migration.
+
+## Trusted app-owned bounded complete literal replace
+
+`TextDocument.PlanDocumentLiteralReplaceAll(revision, segmentationRevision,
+owner, serial, needle, replacement, maxScanBytes, maxHits, maxResultBytes)`
+is an explicit whole-document, case-sensitive literal edit. It reuses existing
+`FindLiteral` from byte zero with 1–1,048,576 candidate-start bytes, at most
+32 nonoverlapping exact EGC hits, and its bounded needle lookahead (needle
+UTF-8 length up to 4096 bytes). A page with a continuation is refused as
+`search_incomplete`, even if there might be no later match. There is no partial
+hit plan or automatic repeated page/committed-edit loop. A cap reached exactly
+at terminal completion may succeed. Empty needle, equal needle/replacement, no match,
+invalid owner/revisions/serial, IME or pending edit, and bounds fail closed.
+An equal nonempty needle and replacement is refused as a non-edit, not proof
+of source equality. An empty replacement is an explicit deletion.
+
+Only after the complete admitted search creates a bounded ordered list of
+new owned rows (exact expected needle), it calls existing `PlanBatchEdits`.
+The same effective byte cap applies to the enclosing edit extent and final
+document; no alternate splice/history or unbounded allocation. Refusal returns
+neutral MatchCount/ScannedBytes and a refused plan without live state changes.
+Successful result reports exact MatchCount and observed ScannedBytes plus
+the existing admitted EditPlan. Caller acknowledges exact committed text or
+aborts using existing ownership/serial semantics. Current directional
+selection is untouched before acknowledgement. No raw search result payload
+on refusal, no clipboard/Dev/CLI/network/device authority, no regular expression
+or case-folding. Scoped actual official Wang 1.1.0 Linux x64 native cloud
+compiler SHA256 `63412b8b59ceaf38681620231b38f37ca93f5346ed38fa10aa49f06042dce6fc`,
+CWANG=0, empty PATH, one worker: strict ownership 397 functions/10 modules,
+zero diagnostics; the three new LiteralReplaceAll tests each Source/WBC/native
+3/3 (9 actual tests, no failures, skipped or unsupported). Exact seven source
+files and only new test staged with Git/SHA/byte checks, all four stderr streams
+empty, owned scratch and staging files cleaned. Old tests not rerun; toolchain
+sidecar retained. No Kiri, Mac, other-platform, physical input, installed-consumer
+or provider qualification claim.
