@@ -422,6 +422,20 @@ pub class KeyboardInput {
         const sequence=self.ConsumeTextCommand();
         return document.RouteLogicalEditCommand(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,command,extend,maxResultBytes);
     }
+    // Explicit measured visual policy. The same fresh text command slot
+    // serves this route and the hard-line route; no automatic fallback.
+    pub fn DispatchVisualNavigation(document:TextSelection.TextDocument,scope:int64,documentRevision:int64,serial:int64,layoutRevision:int64,fromRow:int32,usePreferredX:bool,preferredXQ8:int64)->TextSelection.VisualKeyResult{
+        if(!self.TextCommandAvailable(scope)){return TextSelection.RefusedVisualKey("visual_key_input_unavailable");}
+        const mods=self.CurrentModifiers%16;const key=self.TextPressKey;var command="";
+        if(mods==0||mods==1){
+            if(key==74){command="VisualRowStart";}else if(key==77){command="VisualRowEnd";}
+            else if(key==82){command="VisualRowPrevious";}else if(key==81){command="VisualRowNext";}
+        }
+        if(command==""){return TextSelection.RefusedVisualKey("unmatched_visual_key_chord");}
+        if(!self.TextCommandDocument(document,documentRevision,serial)){return TextSelection.RefusedVisualKey("stale_visual_key_document");}
+        const sequence=self.ConsumeTextCommand();
+        return document.RouteVisualNavigation(self.Cursor.SurfaceHandle,self.TargetRevision,sequence,documentRevision,serial,layoutRevision,fromRow,command,mods==1,usePreferredX,preferredXQ8);
+    }
     // Explicit hard-line editor policy; no visual soft-wrap/bidi mapping.
     pub fn DispatchHardLineEditCommand(document:TextSelection.TextDocument,scope:int64,documentRevision:int64,serial:int64,maxLines:int32)->TextSelection.PrimaryShortcutResult{
         if(!self.TextCommandAvailable(scope)){return TextSelection.RefusedPrimaryShortcut("hard_line_input_unavailable");}

@@ -648,6 +648,22 @@ fn MakeVisualNavigation(v:VisualIndex,map:BoundaryMap,row:int32,ordinal:int32,pr
     return new VisualNavigationResult{Ok:true,Code:"",Row:row,Ordinal:ordinal,ByteOffset:map.Offsets.Get(ordinal),Utf16Offset:map.Utf16Offsets.Get(ordinal),
         XQ8:VisualX(v,row,ordinal),YQ8:r.Top,HeightQ8:r.Height,PreferredXQ8:preferred};
 }
+// Detached app-facing keyboard navigation receipt. Changed also means
+// a row-affinity move at the same logical EGC boundary; caller owns affinity.
+pub class VisualKeyResult{
+    Ok:bool;Code:string;Command:string;Consumed:bool;Changed:bool;
+    Row:int32;Ordinal:int32;ByteOffset:int32;Utf16Offset:int32;
+    XQ8:int64;YQ8:int64;HeightQ8:int64;PreferredXQ8:int64;
+}
+fn BadVisualKey(code:string,command:string,consumed:bool)->VisualKeyResult{
+    return new VisualKeyResult{Ok:false,Code:code,Command:command,Consumed:consumed,Changed:false,Row:-1,Ordinal:-1,ByteOffset:0,Utf16Offset:0,XQ8:0,YQ8:0,HeightQ8:0,PreferredXQ8:0};
+}
+pub fn RefusedVisualKey(code:string)->VisualKeyResult{return BadVisualKey(code,"",false);}
+fn MakeVisualKey(v:VisualIndex,map:BoundaryMap,row:int32,ordinal:int32,preferred:int64,command:string,changed:bool)->VisualKeyResult{
+    const r=v.Rows.Get(row);var code="";if(!changed){code="visual_no_change";}
+    return new VisualKeyResult{Ok:true,Code:code,Command:command,Consumed:true,Changed:changed,Row:row,Ordinal:ordinal,ByteOffset:map.Offsets.Get(ordinal),Utf16Offset:map.Utf16Offsets.Get(ordinal),
+        XQ8:VisualX(v,row,ordinal),YQ8:r.Top,HeightQ8:r.Height,PreferredXQ8:preferred};
+}
 pub class VisualRect{Ok:bool;Code:string;Row:int32;StartByte:int32;EndByte:int32;StartUtf16:int32;EndUtf16:int32;XQ8:int64;YQ8:int64;WidthQ8:int64;HeightQ8:int64;}
 fn BadVisualRect(code:string)->VisualRect{return new VisualRect{Ok:false,Code:code,Row:-1,StartByte:0,EndByte:0,StartUtf16:0,EndUtf16:0,XQ8:0,YQ8:0,WidthQ8:0,HeightQ8:0};}
 fn MakeVisualRect(v:VisualIndex,map:BoundaryMap,row:int32,start:int32,end:int32,width:int64)->VisualRect{
@@ -1227,6 +1243,35 @@ pub class TextDocument {
         if(!self.MoveLogical(revision,direction,extend)){return new PrimaryShortcutResult{Ok:false,Code:"selection_unavailable",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_unavailable")};}
         self.State.LastSerial=serial;
         return new PrimaryShortcutResult{Ok:true,Code:"",Command:command,Consumed:true,NeedsCommit:false,Plan:BadPlan("selection_only")};
+    }
+    // Trusted app-side bound measured navigation, not authentication of
+    // OS key events. Caller supplies explicit current row affinity and X;
+    // a valid bound command retires its observation even if geometry refuses.
+    pub fn RouteVisualNavigation(surface:int64,targetRevision:int64,sequence:int64,revision:int64,serial:int64,layoutRevision:int64,fromRow:int32,command:string,extend:bool,usePreferredX:bool,preferredXQ8:int64)->VisualKeyResult{
+        const edge=command=="VisualRowStart"||command=="VisualRowEnd";
+        if((!edge&&command!="VisualRowPrevious"&&command!="VisualRowNext")||!self.CanRoutePrimaryShortcut(surface,targetRevision,sequence,revision,serial)){return RefusedVisualKey("stale_visual_key_command");}
+        self.State.InputLastSequence=sequence;
+        const caret=self.VisualNavigationCaret(revision,layoutRevision,fromRow);
+        if(caret<0||(!usePreferredX&&preferredXQ8!=0)||(usePreferredX&&!VisualCoordinate(preferredXQ8))){return BadVisualKey("visual_navigation_unavailable",command,true);}
+        var row=fromRow;var ordinal=caret;var preferred=preferredXQ8;
+        if(edge){
+            ordinal=self.Visual.Rows.Get(fromRow).Start;
+            if(command=="VisualRowEnd"){ordinal=self.Visual.Rows.Get(fromRow).End;}
+            preferred=VisualX(self.Visual,fromRow,ordinal);
+        }else{
+            if(!usePreferredX){preferred=VisualX(self.Visual,fromRow,caret);}
+            var delta:int64= -1;if(command=="VisualRowNext"){delta=1;}
+            row=ClampOrdinal(fromRow,delta,self.Visual.Rows.Len()-1);
+            // Match MoveVisualRows: outward same-row clamp never collapses
+            // an existing selection or mutates its hard-line preference.
+            if(row==fromRow){return MakeVisualKey(self.Visual,self.Map,row,caret,preferred,command,false);}
+            ordinal=VisualHitOrdinal(self.Visual,row,preferred);
+        }
+        const changed=row!=fromRow||ordinal!=caret||(!extend&&self.State.Anchor!=caret);
+        if(!changed){return MakeVisualKey(self.Visual,self.Map,row,ordinal,preferred,command,false);}
+        if(!self.State.SetExactOrdinal(self.Map,revision,ordinal,extend)){return BadVisualKey("selection_unavailable",command,true);}
+        self.PreferredColumn= -1;self.State.LastSerial=serial;
+        return MakeVisualKey(self.Visual,self.Map,row,ordinal,preferred,command,true);
     }
     // Trusted bound hard-line navigation, not visual rows or OS input.
     // Preflight the exact target without changing selection or preferred column.

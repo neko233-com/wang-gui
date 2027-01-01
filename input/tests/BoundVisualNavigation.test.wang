@@ -1,0 +1,117 @@
+import "../src/Input.wang" as Input;
+import "../src/TextSelection.wang" as TextSelection;
+fn Event(kind:int32,flags:int32,mods:int32,seq:int64,a:int32,b:int32,text:string)->Input.InputEvent{
+    return new Input.InputEvent{Kind:kind,Flags:flags,Modifiers:mods,Sequence:seq,TimeMicros:seq,XQ8:0,YQ8:0,A:a,B:b,C:0,D:0,Text:text};
+}
+fn Single(surface:int64,base:int64,event:Input.InputEvent)->bytes{
+    const rows:List<Input.InputEvent> = List.New();
+    rows.Push(new Input.InputEvent{Kind:event.Kind,Flags:event.Flags,Modifiers:event.Modifiers,Sequence:event.Sequence,TimeMicros:event.TimeMicros,XQ8:0,YQ8:0,A:event.A,B:event.B,C:0,D:0,Text:event.Text});
+    const batch=Input.Encode(surface,base,base,rows);Assert(batch.Ok);return batch.Data;
+}
+fn Key(k:Input.KeyboardInput,surface:int64,seq:int64,kind:int32,flags:int32,mods:int32,usage:int32){
+    Assert(k.Begin(Single(surface,seq-1,Event(kind,flags,mods,seq,usage,0,""))));k.Next();
+}
+fn Arm(k:Input.KeyboardInput,doc:TextSelection.TextDocument,surface:int64,owner:int64,scope:int64){
+    Assert(k.Begin(Single(surface,0,Event(10,0,0,1,1,0,""))));k.Next();
+    Assert(k.SetTarget(owner,scope,1));Assert(k.ArmText(1,1));Assert(Input.BindKeyboardSelection(doc,k));
+}
+fn Rows()->List<TextSelection.VisualRowInput>{
+    const r=Input.CreateVisualRows();r.Push(Input.CreateVisualRow(0,5,100,200));r.Push(Input.CreateVisualRow(5,16,400,256));r.Push(Input.CreateVisualRow(16,21,800,300));return r;
+}
+fn Stops()->List<int64>{
+    const x:List<int64> = List.New();x.Push(0);x.Push(500);x.Push(1000);x.Push(1300);
+    x.Push(10);x.Push(100);
+    x.Push(0);x.Push(600);x.Push(1000);x.Push(1200);return x;
+}
+@Test
+fn BoundMixedVisualRowsPreferredXAndDirection(){
+    // A(1)中(3)B(1) 👩‍💻(11) C(1)é(3)Z(1), exact existing EGC geometry.
+    const g=Input.CreateGraphemeSegmenter();
+    const doc=Input.CreateTextDocument(g,501,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,4);
+    const k=Input.CreateKeyboard(201,0,0,0,0);
+    const rows=Rows();const x=Stops();Assert(doc.ConfigureHistory(1,4,128));Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));Arm(k,doc,201,501,7);
+    Key(k,201,2,5,0,0,81);
+    const d=k.DispatchVisualNavigation(doc,7,1,1,1,0,false,0);
+    Assert(d.Ok&&d.Consumed&&d.Changed);AssertEq(d.Command,"VisualRowNext");AssertEq(d.Row,1);
+    AssertEq(d.ByteOffset,16);AssertEq(d.Utf16Offset,8);AssertEq(d.XQ8,100);AssertEq(d.YQ8,400);AssertEq(d.HeightQ8,256);AssertEq(d.PreferredXQ8,1000);
+    Assert(!k.DispatchHardLineEditCommand(doc,7,1,2,4).Consumed);
+    Assert(!doc.RouteVisualNavigation(201,1,2,1,2,1,1,"VisualRowNext",false,true,1000).Consumed);
+    Assert(!doc.PlanEdit(1,1,"Replace","X",64).Ok);
+    Key(k,201,3,6,0,0,81);Key(k,201,4,5,0,1,81);
+    const e=k.DispatchVisualNavigation(doc,7,1,2,1,d.Row,true,d.PreferredXQ8);
+    Assert(e.Ok&&e.Changed);AssertEq(e.Row,2);AssertEq(e.ByteOffset,20);AssertEq(e.Utf16Offset,11);AssertEq(e.PreferredXQ8,1000);
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,20);
+    Key(k,201,5,6,0,1,81);Key(k,201,6,5,0,1,82);
+    const u=k.DispatchVisualNavigation(doc,7,1,3,1,e.Row,true,e.PreferredXQ8);
+    Assert(u.Ok&&u.Changed);AssertEq(u.Row,1);AssertEq(u.ByteOffset,16);AssertEq(doc.Span().AnchorByte,16);
+    Key(k,201,7,6,0,1,82);Key(k,201,8,5,0,1,82);
+    const back=k.DispatchVisualNavigation(doc,7,1,4,1,u.Row,true,u.PreferredXQ8);
+    Assert(back.Ok&&back.Changed);AssertEq(back.Row,0);AssertEq(back.ByteOffset,4);AssertEq(back.Utf16Offset,2);
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,4);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Key(k,201,9,6,0,1,82);Key(k,201,10,5,0,0,82);
+    const clamp=k.DispatchVisualNavigation(doc,7,1,5,1,back.Row,true,back.PreferredXQ8);
+    Assert(clamp.Ok&&clamp.Consumed&&!clamp.Changed);AssertEq(clamp.Code,"visual_no_change");AssertEq(clamp.Row,0);
+    AssertEq(doc.Span().AnchorByte,16);AssertEq(doc.Span().CaretByte,4);
+}
+@Test
+fn BoundWrapAffinityEdgesAndReflowRetirement(){
+    const g=Input.CreateGraphemeSegmenter();
+    const doc=Input.CreateTextDocument(g,502,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,5);
+    const k=Input.CreateKeyboard(202,0,0,0,0);const rows=Rows();const x=Stops();Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));Arm(k,doc,202,502,8);
+    Key(k,202,2,5,0,0,82);
+    const earlier=k.DispatchVisualNavigation(doc,8,1,1,1,1,true,1300);
+    Assert(earlier.Ok&&earlier.Changed);AssertEq(earlier.Row,0);AssertEq(earlier.ByteOffset,5);AssertEq(earlier.XQ8,1300);
+    Assert(!doc.PlanEdit(1,1,"Replace","X",64).Ok);
+    Key(k,202,3,6,0,0,82);Key(k,202,4,5,0,0,81);
+    const later=k.DispatchVisualNavigation(doc,8,1,2,1,0,true,10);
+    Assert(later.Ok&&later.Changed);AssertEq(later.Row,1);AssertEq(later.ByteOffset,5);AssertEq(later.XQ8,10);
+    Key(k,202,5,6,0,0,81);Key(k,202,6,5,0,0,74);
+    const home=k.DispatchVisualNavigation(doc,8,1,3,1,1,true,1300);
+    Assert(home.Ok&&home.Consumed&&!home.Changed);AssertEq(home.Code,"visual_no_change");AssertEq(home.Command,"VisualRowStart");AssertEq(home.PreferredXQ8,10);
+    Key(k,202,7,6,0,0,74);Key(k,202,8,5,0,1,77);
+    const end=k.DispatchVisualNavigation(doc,8,1,3,1,1,true,1300);
+    Assert(end.Ok&&end.Changed);AssertEq(end.Command,"VisualRowEnd");AssertEq(end.ByteOffset,16);AssertEq(end.PreferredXQ8,100);AssertEq(doc.Span().AnchorByte,5);
+    Key(k,202,9,6,0,1,77);Key(k,202,10,5,0,0,82);
+    Assert(doc.PrepareVisualLayout(1,2,rows,x,3,10));
+    const stale=k.DispatchVisualNavigation(doc,8,1,4,1,1,true,1000);
+    Assert(!stale.Ok&&stale.Consumed&&!stale.Changed);AssertEq(stale.Code,"visual_navigation_unavailable");AssertEq(stale.Row,-1);AssertEq(doc.Span().CaretByte,16);
+    Assert(!k.DispatchHardLineEditCommand(doc,8,1,4,4).Consumed);
+    Key(k,202,11,6,0,0,82);Key(k,202,12,5,0,0,82);
+    const bad=k.DispatchVisualNavigation(doc,8,1,4,2,1,false,1);
+    Assert(!bad.Ok&&bad.Consumed);AssertEq(bad.Row,-1);
+    Key(k,202,13,6,0,0,82);Key(k,202,14,5,0,0,82);
+    const recovered=k.DispatchVisualNavigation(doc,8,1,4,2,1,true,1000);
+    Assert(recovered.Ok&&recovered.Changed);AssertEq(recovered.ByteOffset,4);AssertEq(recovered.Row,0);AssertEq(doc.Span().AnchorByte,4);
+}
+@Test
+fn BoundVisualGuardsAndExplicitHardLineChoice(){
+    const g=Input.CreateGraphemeSegmenter();
+    const doc=Input.CreateTextDocument(g,503,1,1,"A中B👩‍💻Ce\u{301}Z",64,32,4);
+    const k=Input.CreateKeyboard(203,1,0,0,0);Assert(doc.ConfigureHistory(1,4,128));
+    const rows=Rows();const x=Stops();Assert(doc.PrepareVisualLayout(1,1,rows,x,3,10));Arm(k,doc,203,503,9);
+    Key(k,203,2,5,0,2,81);
+    Assert(!k.DispatchVisualNavigation(doc,9,1,1,1,0,false,0).Consumed);
+    Key(k,203,3,6,0,2,81);Key(k,203,4,5,0,0,81);
+    Assert(!k.DispatchVisualNavigation(doc,10,1,1,1,0,false,0).Consumed);
+    Assert(!k.DispatchVisualNavigation(doc,9,2,1,1,0,false,0).Consumed);
+    Assert(doc.PlanEdit(1,1,"Replace","X",64).Ok);
+    Assert(!k.DispatchVisualNavigation(doc,9,1,2,1,0,false,0).Consumed);
+    Assert(doc.AbortPlan(1));Key(k,203,5,6,0,0,81);
+    Assert(k.Begin(Single(203,5,Event(8,0,0,6,0,3,"拼"))));const ime=k.Next();Assert(Input.UpdateKeyboardPreedit(doc,ime,203,1,1,2,16));
+    Key(k,203,7,5,0,0,82);Assert(!k.DispatchVisualNavigation(doc,9,1,3,1,0,false,0).Consumed);Assert(doc.Preedit().Active);
+    Key(k,203,8,6,0,0,82);
+    Assert(k.Begin(Single(203,8,Event(9,0,0,9,0,0,""))));const cancel=k.Next();Assert(Input.CancelKeyboardPreedit(doc,cancel,203,1,1,3));
+    Key(k,203,10,5,0,2,74);Assert(!k.DispatchVisualNavigation(doc,9,1,4,1,0,false,0).Consumed);
+    Key(k,203,11,6,0,2,74);Key(k,203,12,5,0,0,81);
+    Assert(!doc.RouteVisualNavigation(204,1,12,1,4,1,0,"VisualRowNext",false,false,0).Consumed);
+    const stale=k.DispatchVisualNavigation(doc,9,1,4,9,0,false,0);Assert(!stale.Ok&&stale.Consumed);
+    Assert(!doc.RouteVisualNavigation(203,1,12,1,4,1,0,"VisualRowNext",false,false,0).Consumed);
+    Assert(k.AllowRepeat(81,1,true));Key(k,203,13,5,1,0,81);Assert(!k.DispatchVisualNavigation(doc,9,1,4,1,0,false,0).Consumed);
+    Key(k,203,14,6,0,0,81);Key(k,203,15,5,0,0,74);
+    const old=k.DispatchHardLineEditCommand(doc,9,1,4,4);Assert(old.Ok&&old.Consumed);AssertEq(old.Command,"HardLineStart");
+    Assert(!k.DispatchVisualNavigation(doc,9,1,5,1,0,false,0).Consumed);AssertEq(doc.Span().CaretByte,0);AssertEq(doc.HistoryStatus(1).UndoCount,0);
+    Key(k,203,16,6,0,0,74);Key(k,203,17,5,0,0,81);
+    Assert(k.SetTarget(503,10,2));Assert(doc.ReleaseInput(203,1,17));Assert(k.ArmText(2,17));Assert(Input.BindKeyboardSelection(doc,k));
+    Assert(!k.DispatchVisualNavigation(doc,10,1,5,1,0,false,0).Consumed);
+    Assert(k.Begin(Input.EncodeReset(203,17,18).Data));Assert(!k.DispatchVisualNavigation(doc,10,1,5,1,0,false,0).Consumed);Assert(doc.ReleaseInput(203,2,18));
+}
