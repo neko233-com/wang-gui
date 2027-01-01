@@ -1,0 +1,7 @@
+[package]
+name = "wang-gui-graphics"
+version = "0.1.0"
+entry = "src/GraphicsPacket.wang"
+description = "Pure bounded fixed offscreen mesh packet and CPU diagnostic reference"
+
+[dependencies]

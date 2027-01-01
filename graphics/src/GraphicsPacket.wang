@@ -1,0 +1,266 @@
+// WGGB/1 + WGGF/1: bounded fixed-pipeline offscreen mesh diagnostic.
+// Pure Wang packet/reference only. No native handles, GPU or provider authority.
+import Binary;
+@Version("1")
+
+const MAX_VERTICES:int32=4096;
+const MAX_INDICES:int32=12288;
+const MAX_JOINTS:int32=128;
+const MAX_DRAWS:int32=16;
+const MAX_GEOMETRY:int32=426016;
+const MAX_FRAME:int32=98864;
+const SLOTS:int32=8;
+const MAX_GENERATION:int64=2147483647;
+
+fn U(raw:bytes,at:int32,count:int32)->int64{return Binary.read_le(raw,at,count);}
+fn W(raw:bytes,at:int32,count:int32,value:int64){Binary.write_le(raw,at,count,value);}
+fn F(raw:bytes,at:int32)->float64{return Math.Float32FromBits(U(raw,at,4) as uint32) as float64;}
+fn finite(v:float64,bound:float64)->bool{return v-v==0.0&&Math.Abs(v)<=bound;}
+fn Opaque(rgba:int64)->bool{return rgba>=0&&rgba<=4294967295&&rgba/16777216==255;}
+fn Copy(raw:bytes)->bytes{
+    const b=Bytes.New(raw.Len());Assert(Binary.copy(b,0,raw,0,raw.Len()));return b;
+}
+pub class Packet { Ok:bool;Code:string;Data:bytes; }
+fn Bad(code:string)->Packet{return new Packet{Ok:false,Code:code,Data:Bytes.New(0)};}
+fn Magic(raw:bytes,last:int32)->bool{return raw[0]==87&&raw[1]==71&&raw[2]==71&&raw[3]==last;}
+
+pub class GeometryInfo { Ok:bool;Code:string;Vertices:int32;Indices:int32;Joints:int32; }
+fn GeometryBad(code:string)->GeometryInfo{return new GeometryInfo{Ok:false,Code:code,Vertices:0,Indices:0,Joints:0};}
+pub fn InspectGeometry(raw:bytes)->GeometryInfo{
+    if(raw.Len()<32||raw.Len()>MAX_GEOMETRY){return GeometryBad("geometry_extent");}
+    if(!Magic(raw,66)||U(raw,4,2)!=1||U(raw,6,2)!=1||U(raw,8,4)!=raw.Len()||
+       U(raw,24,2)!=80||U(raw,26,2)!=12||U(raw,28,2)!=4||U(raw,30,2)!=0){return GeometryBad("geometry_header");}
+    const v=U(raw,12,4);const n=U(raw,16,4);const j=U(raw,20,4);
+    if(v<3||v>MAX_VERTICES||n<3||n>MAX_INDICES||n%3!=0||j<1||j>MAX_JOINTS||
+       raw.Len()!=32+92*v+4*n){return GeometryBad("geometry_shape");}
+    const vertices=v as int32;const indices=n as int32;const joints=j as int32;
+    const delta=32+vertices*80;const index=delta+vertices*12;
+    for k in 0..vertices{
+        const at=32+k*80;var sum=0.0;
+        for lane in 0..3{
+            if(!finite(F(raw,at+4*lane),1000000.0)||!finite(F(raw,at+12+4*lane),1.0)||
+               !finite(F(raw,delta+k*12+4*lane),1000000.0)){return GeometryBad("geometry_finite");}
+        }
+        // Fixed flat, opaque, untextured profile: no silent use of UV or
+        // colored vertex materials. Normal is finite metadata, not lighting.
+        if(F(raw,at+72)!=0.0||F(raw,at+76)!=0.0){return GeometryBad("geometry_texture");}
+        for lane in 0..4{
+            const color=F(raw,at+24+4*lane);const slot=F(raw,at+40+4*lane);const weight=F(raw,at+56+4*lane);
+            if(color!=1.0||!finite(slot,128.0)||slot<0.0||slot>=joints as float64||
+               (slot as int32) as float64!=slot||!finite(weight,1.0)||weight<0.0){return GeometryBad("geometry_lane");}
+            sum+=weight;
+        }
+        if(Math.Abs(sum-1.0)>0.00001){return GeometryBad("geometry_weight_sum");}
+    }
+    var k:int32=0;
+    while(k<indices){
+        const a=U(raw,index+k*4,4);const b=U(raw,index+(k+1)*4,4);const c=U(raw,index+(k+2)*4,4);
+        if(a>=vertices||b>=vertices||c>=vertices||a==b||a==c||b==c){return GeometryBad("geometry_index");}
+        k+=3;
+    }
+    return new GeometryInfo{Ok:true,Code:"",Vertices:vertices,Indices:indices,Joints:joints};
+}
+pub fn Geometry(base:bytes,delta:bytes,indices:bytes,joints:int32)->Packet{
+    if(base.Len()%80!=0||base.Len()/80<3||base.Len()/80>MAX_VERTICES||
+       delta.Len()!=base.Len()/80*12||indices.Len()%12!=0||indices.Len()<12||
+       indices.Len()/4>MAX_INDICES||joints<1||joints>MAX_JOINTS){return Bad("geometry_shape");}
+    const raw=Bytes.New(32+base.Len()+delta.Len()+indices.Len());
+    raw[0]=87;raw[1]=71;raw[2]=71;raw[3]=66;W(raw,4,2,1);W(raw,6,2,1);W(raw,8,4,raw.Len());W(raw,12,4,base.Len()/80);W(raw,16,4,indices.Len()/4);W(raw,20,4,joints);
+    W(raw,24,2,80);W(raw,26,2,12);W(raw,28,2,4);
+    Assert(Binary.copy(raw,32,base,0,base.Len()));
+    Assert(Binary.copy(raw,32+base.Len(),delta,0,delta.Len()));
+    Assert(Binary.copy(raw,32+base.Len()+delta.Len(),indices,0,indices.Len()));
+    const checked=InspectGeometry(raw);if(!checked.Ok){return Bad(checked.Code);}return new Packet{Ok:true,Code:"",Data:raw};
+}
+
+pub class Draw { Handle:int64;Actor:int32;RGBA:int64;Weight:float64;Palette:bytes; }
+pub class FrameInfo { Ok:bool;Code:string;Owner:int64;Sequence:int64;Width:int32;Height:int32;Draws:int32; }
+fn FrameBad(code:string)->FrameInfo{return new FrameInfo{Ok:false,Code:code,Owner:0,Sequence:0,Width:0,Height:0,Draws:0};}
+fn HandleShape(handle:int64)->bool{
+    if(handle<17||handle>MAX_GENERATION*16+SLOTS){return false;}
+    const slot=handle%16;return slot>=1&&slot<=SLOTS;
+}
+fn Extent(w:int64,h:int64)->bool{return w>=1&&w<=2048&&h>=1&&h<=2048&&w*h<=1048576;}
+pub fn InspectFrame(raw:bytes)->FrameInfo{
+    if(raw.Len()<48||raw.Len()>MAX_FRAME){return FrameBad("frame_extent");}
+    if(!Magic(raw,70)||U(raw,4,2)!=1||U(raw,6,2)!=1||U(raw,8,4)!=raw.Len()||U(raw,44,4)!=0){return FrameBad("frame_header");}
+    const draws=U(raw,12,4);const owner=U(raw,16,8);const seq=U(raw,24,8);const w=U(raw,32,4);const h=U(raw,36,4);
+    if(draws<1||draws>MAX_DRAWS||owner<=0||seq<=0||!Extent(w,h)||!Opaque(U(raw,40,4))){return FrameBad("frame_shape");}
+    // Actor groups are contiguous 0..7, draw order preserved; per actor
+    // identical flat color and morph weight bits, unique resource slot.
+    var at:int32=48;var actor:int64= -1;var color:int64=0;var weightBits:int64=0;
+    var seen:int64=0;
+    for i in 0..draws{
+        if(at>raw.Len()-32){return FrameBad("draw_extent");}
+        const handle=U(raw,at,8);const a=U(raw,at+8,4);const c=U(raw,at+12,4);
+        const bits=U(raw,at+16,4);const weight=F(raw,at+16);const j=U(raw,at+20,4);const len=U(raw,at+24,4);
+        if(!HandleShape(handle)||a<0||a>=SLOTS||!Opaque(c)||!finite(weight,1024.0)||
+           j<1||j>MAX_JOINTS||len!=48*j||U(raw,at+28,4)!=0||len>raw.Len()-at-32){return FrameBad("draw_shape");}
+        if(a!=actor){if(a!=actor+1){return FrameBad("actor_order");}actor=a;color=c;weightBits=bits;seen=0;}
+        if(c!=color||bits!=weightBits){return FrameBad("actor_mismatch");}
+        var bit:int64=1;for k in 1..(handle%16){bit*=2;}
+        if((seen/bit)%2!=0){return FrameBad("duplicate_actor_resource");}seen+=bit;
+        for k in 0..(len/4){if(!finite(F(raw,at+32+(k as int32)*4),4096.0)){return FrameBad("palette_finite");}}
+        at+=32+(len as int32);
+    }
+    if(at!=raw.Len()){return FrameBad("frame_tail");}
+    return new FrameInfo{Ok:true,Code:"",Owner:owner,Sequence:seq,Width:w as int32,Height:h as int32,Draws:draws as int32};
+}
+pub fn Frame(owner:int64,sequence:int64,width:int32,height:int32,clear:int64,draws:List<Draw>)->Packet{
+    if(owner<=0||sequence<=0||!Extent(width,height)||!Opaque(clear)||draws.Len()<1||draws.Len()>MAX_DRAWS){return Bad("frame_shape");}
+    var total:int32=48;
+    for i in 0..draws.Len(){
+        const d=draws.Get(i);const len=d.Palette.Len();
+        if(!HandleShape(d.Handle)||d.Actor<0||d.Actor>=SLOTS||!Opaque(d.RGBA)||!finite(d.Weight,1024.0)||
+           len<48||len>MAX_JOINTS*48||len%48!=0||total>MAX_FRAME-32-len){return Bad("draw_shape");}
+        total+=32+len;
+    }
+    const raw=Bytes.New(total);raw[0]=87;raw[1]=71;raw[2]=71;raw[3]=70;W(raw,4,2,1);W(raw,6,2,1);W(raw,8,4,raw.Len());W(raw,12,4,draws.Len());W(raw,16,8,owner);W(raw,24,8,sequence);
+    W(raw,32,4,width);W(raw,36,4,height);W(raw,40,4,clear);
+    var at:int32=48;
+    for i in 0..draws.Len(){
+        const d=draws.Get(i);const len=d.Palette.Len();W(raw,at,8,d.Handle);W(raw,at+8,4,d.Actor);W(raw,at+12,4,d.RGBA);
+        W(raw,at+16,4,Math.Float32ToBits(d.Weight as float32) as int64);W(raw,at+20,4,len/48);W(raw,at+24,4,len);
+        Assert(Binary.copy(raw,at+32,d.Palette,0,len));at+=32+len;
+    }
+    const checked=InspectFrame(raw);if(!checked.Ok){return Bad(checked.Code);}return new Packet{Ok:true,Code:"",Data:raw};
+}
+
+// Pure provider-protocol model. Owner is an explicit test identity, not
+// generated or trusted native authority. No platform or GPU calls.
+class Slot {
+    generation:int64;live:bool;vertices:int32;indices:int32;joints:int32;raw:bytes;
+    fn Load(data:bytes)->bool{
+        if(data.Len()<32||data.Len()>MAX_GEOMETRY){return false;}
+        const held=Copy(data);const info=InspectGeometry(held);
+        if(!info.Ok){return false;}
+        self.raw=held;self.vertices=info.Vertices;self.indices=info.Indices;self.joints=info.Joints;self.live=true;return true;
+    }
+    fn Retire(){
+        self.raw=Bytes.New(0);self.vertices=0;self.indices=0;self.joints=0;self.live=false;
+        if(self.generation==MAX_GENERATION){self.generation=0;}else{self.generation+=1;}
+    }
+}
+pub class Point { Ok:bool;X:float64;Y:float64;Z:float64; }
+fn BadPoint()->Point{return new Point{Ok:false,X:0.0,Y:0.0,Z:0.0};}
+fn Transform(data:bytes,vertices:int32,vertex:int32,palette:bytes,at:int32,weight:float64)->Point{
+    const base=32+vertex*80;const delta=32+vertices*80+vertex*12;
+    // Independent ideal arithmetic oracle over exact stored binary32 lanes:
+    // morph POSITION in bind space, then the local affine joint palette.
+    const x=F(data,base)+weight*F(data,delta);
+    const y=F(data,base+4)+weight*F(data,delta+4);
+    const z=F(data,base+8)+weight*F(data,delta+8);
+    var ox=0.0;var oy=0.0;var oz=0.0;
+    for lane in 0..4{
+        const slot=F(data,base+40+lane*4) as int32;const w=F(data,base+56+lane*4);
+        const p=at+slot*48;
+        ox+=w*(x*F(palette,p)+y*F(palette,p+4)+z*F(palette,p+8)+F(palette,p+12));
+        oy+=w*(x*F(palette,p+16)+y*F(palette,p+20)+z*F(palette,p+24)+F(palette,p+28));
+        oz+=w*(x*F(palette,p+32)+y*F(palette,p+36)+z*F(palette,p+40)+F(palette,p+44));
+    }
+    return new Point{Ok:true,X:ox,Y:oy,Z:oz};
+}
+pub class Probe { Ok:bool;Code:string;RGBA:int64; }
+fn BadProbe(code:string)->Probe{return new Probe{Ok:false,Code:code,RGBA:0};}
+fn Edge(a:Point,b:Point,x:float64,y:float64)->float64{return (b.X-a.X)*(y-a.Y)-(b.Y-a.Y)*(x-a.X);}
+// 0 outside, 1 interior, 2 near coverage boundary. No GPU edge rule guessed.
+fn Coverage(a:Point,b:Point,c:Point,x:float64,y:float64)->int32{
+    const area=Edge(a,b,c.X,c.Y);
+    if(Math.Abs(area)<=0.000000001){return 0;}
+    var sign=1.0;if(area<0.0){sign= -1.0;}
+    const eps=Math.Max(1.0,Math.Abs(area))*0.000001;
+    const e0=Edge(a,b,x,y)*sign;const e1=Edge(b,c,x,y)*sign;const e2=Edge(c,a,x,y)*sign;
+    if(e0< -eps||e1< -eps||e2< -eps){return 0;}
+    if(e0<=eps||e1<=eps||e2<=eps){return 2;}return 1;
+}
+pub class ReferenceModel {
+    private valid:bool;private owner:int64;private width:int32;private height:int32;
+    private last:int64;private slots:List<Slot>;
+    pub fn Ready()->bool{return self.valid;}
+    pub fn LastSequence()->int64{return self.last;}
+    pub fn ResourceCount()->int32{
+        var n:int32=0;for i in 0..self.slots.Len(){if(self.slots.Get(i).live){n+=1;}}return n;
+    }
+    fn Resolve(handle:int64)->int32{
+        if(!self.valid||!HandleShape(handle)){return -1;}
+        const i=(handle%16-1) as int32;const s=self.slots.Get(i);
+        if(!s.live||s.generation!=handle/16){return -1;}return i;
+    }
+    // Returns a model-local generation word, never a GPU address.
+    pub fn Upload(owner:int64,raw:bytes)->int64{
+        if(!self.valid||owner!=self.owner){return 0;}
+        for i in 0..self.slots.Len(){
+            const s=self.slots.Get(i);
+            if(!s.live&&s.generation>0){
+                if(!s.Load(raw)){return 0;}return s.generation*16+i+1;
+            }
+        }
+        return 0;
+    }
+    pub fn Retire(owner:int64,handle:int64)->bool{
+        if(owner!=self.owner){return false;}
+        const i=self.Resolve(handle);if(i<0){return false;}self.slots.Get(i).Retire();return true;
+    }
+    pub fn Close(owner:int64)->bool{
+        if(!self.valid||owner!=self.owner){return false;}
+        for i in 0..self.slots.Len(){const s=self.slots.Get(i);if(s.live){s.Retire();}}
+        self.valid=false;return true;
+    }
+    pub fn CheckFrame(raw:bytes)->bool{
+        if(!self.valid||self.last==9223372036854775807){return false;}
+        const f=InspectFrame(raw);
+        if(!f.Ok||f.Owner!=self.owner||f.Sequence!=self.last+1||f.Width!=self.width||f.Height!=self.height){return false;}
+        var at:int32=48;
+        for k in 0..f.Draws{
+            const i=self.Resolve(U(raw,at,8));if(i<0){return false;}
+            const s=self.slots.Get(i);if(s.joints!=U(raw,at+20,4)){return false;}
+            at+=32+(U(raw,at+24,4) as int32);
+        }
+        return true;
+    }
+    // Logical sequence commit only; no backend submit, fence or readback.
+    pub fn Submit(raw:bytes)->bool{
+        if(!self.CheckFrame(raw)){return false;}self.last+=1;return true;
+    }
+    pub fn Coordinate(owner:int64,handle:int64,palette:bytes,weight:float64,vertex:int32)->Point{
+        if(owner!=self.owner||!finite(weight,1024.0)){return BadPoint();}
+        const i=self.Resolve(handle);if(i<0){return BadPoint();}
+        const s=self.slots.Get(i);
+        if(vertex<0||vertex>=s.vertices||palette.Len()!=s.joints*48){return BadPoint();}
+        for j in 0..(palette.Len()/4){if(!finite(F(palette,j*4),4096.0)){return BadPoint();}}
+        return Transform(s.raw,s.vertices,vertex,palette,0,(weight as float32) as float64);
+    }
+    // CPU ideal point-sample oracle for the next prospective frame, never
+    // a readback. XY skin output is in top-left pixel coordinates; z is
+    // not depth-tested. Opaque draws overwrite in declared order, no cull.
+    // Independent explicit triangle budget; no full raster allocation.
+    pub fn ProbePixel(raw:bytes,x:int32,y:int32,maxTriangles:int32)->Probe{
+        if(x<0||x>=self.width||y<0||y>=self.height||maxTriangles<1||maxTriangles>4096||!self.CheckFrame(raw)){return BadProbe("probe_scope");}
+        const f=InspectFrame(raw);var at:int32=48;var total:int32=0;
+        for k in 0..f.Draws{
+            const s=self.slots.Get(self.Resolve(U(raw,at,8)));const n=s.indices/3;
+            if(n>maxTriangles-total){return BadProbe("probe_budget");}total+=n;
+            at+=32+(U(raw,at+24,4) as int32);
+        }
+        const px=(x as float64)+0.5;const py=(y as float64)+0.5;var rgba=U(raw,40,4);at=48;
+        for k in 0..f.Draws{
+            const s=self.slots.Get(self.Resolve(U(raw,at,8)));
+            const weight=F(raw,at+16);const index=32+s.vertices*92;var j:int32=0;
+            while(j<s.indices){
+                const a=Transform(s.raw,s.vertices,U(s.raw,index+j*4,4) as int32,raw,at+32,weight);
+                const b=Transform(s.raw,s.vertices,U(s.raw,index+(j+1)*4,4) as int32,raw,at+32,weight);
+                const c=Transform(s.raw,s.vertices,U(s.raw,index+(j+2)*4,4) as int32,raw,at+32,weight);
+                const covered=Coverage(a,b,c,px,py);
+                if(covered==2){return BadProbe("coverage_boundary");}
+                if(covered==1){rgba=U(raw,at+12,4);}j+=3;
+            }
+            at+=32+(U(raw,at+24,4) as int32);
+        }
+        return new Probe{Ok:true,Code:"",RGBA:rgba};
+    }
+}
+pub fn CreateReference(owner:int64,width:int32,height:int32)->ReferenceModel{
+    const slots:List<Slot> = List.New();const ok=owner>0&&Extent(width,height);
+    if(ok){for i in 0..SLOTS{slots.Push(new Slot{generation:1,live:false,vertices:0,indices:0,joints:0,raw:Bytes.New(0)});}}
+    return new ReferenceModel{valid:ok,owner:owner,width:width,height:height,last:0,slots:slots};
+}

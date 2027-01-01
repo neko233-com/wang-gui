@@ -1,0 +1,5 @@
+schema = "wang-toolchain/1"
+
+[wang]
+version = "1.1.0"
+tag = "v1.1.0"

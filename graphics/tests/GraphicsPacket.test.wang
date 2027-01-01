@@ -1,0 +1,95 @@
+import "../src/GraphicsPacket.wang" as Graphics;
+import Binary;
+@Version("1")
+
+const CLEAR:int64=4278387201; // RGBA bytes 1,2,3,255
+const RED:int64=4278190335;
+const BLUE:int64=4294901760;
+fn Put(raw:bytes,at:int32,v:float64){Binary.write_le(raw,at,4,Math.Float32ToBits(v as float32) as int64);}
+fn Triangle(y:float64)->Graphics.Packet{
+    const base=Bytes.New(240);const delta=Bytes.New(36);const idx=Bytes.New(12);
+    for i in 0..3{
+        const a=i*80;var x=1.0;var yy=y;
+        if(i==1){x=3.0;}if(i==2){yy=y+2.0;}
+        Put(base,a,x);Put(base,a+4,yy);Put(base,a+20,1.0);
+        for lane in 0..4{Put(base,a+24+lane*4,1.0);}
+        Put(base,a+56,1.0);Put(delta,i*12,2.0);Binary.write_le(idx,i*4,4,i);
+    }
+    return Graphics.Geometry(base,delta,idx,1);
+}
+fn Palette()->bytes{
+    const p=Bytes.New(48);Put(p,0,2.0);Put(p,12,1.0);Put(p,20,1.0);Put(p,40,1.0);return p;
+}
+fn Draw(h:int64,a:int32,c:int64,w:float64,p:bytes)->Graphics.Draw{
+    const kept=Bytes.New(p.Len());Assert(Binary.copy(kept,0,p,0,p.Len()));
+    return new Graphics.Draw{Handle:h,Actor:a,RGBA:c,Weight:w,Palette:kept};
+}
+fn Actors(a:int64,b:int64,swap:bool)->List<Graphics.Draw>{
+    const p=Palette();var w0=0.0;var w1=0.5;if(swap){w0=0.5;w1=0.0;}
+    const rows:List<Graphics.Draw> = List.New();
+    rows.Push(Draw(a,0,RED,w0,p));rows.Push(Draw(b,0,RED,w0,p));
+    rows.Push(Draw(a,1,BLUE,w1,p));rows.Push(Draw(b,1,BLUE,w1,p));return rows;
+}
+fn Pixel(m:Graphics.ReferenceModel,raw:bytes,x:int32,y:int32,rgba:int64){
+    const p=m.ProbePixel(raw,x,y,4);Assert(p.Ok);AssertEq(p.RGBA,rgba);
+}
+@Test
+fn OddExtentReferenceMorphBeforeSkinAndActorSwap(){
+    const a=Triangle(3.0);const b=Triangle(10.0);
+    Assert(a.Ok&&b.Ok&&a.Data.Len()==320&&b.Data.Len()==320);
+    const m=Graphics.CreateReference(7,33,17);Assert(m.Ready());
+    const h=m.Upload(7,a.Data);const k=m.Upload(7,b.Data);AssertEq(h,17);AssertEq(k,18);
+    AssertEq(m.ResourceCount(),2);
+    // Mutating caller packet after upload cannot change held geometry.
+    a.Data[0]=0;Assert(!Graphics.InspectGeometry(a.Data).Ok);
+    const p=Palette();const x=m.Coordinate(7,h,p,0.5,0);const z=m.Coordinate(7,h,p,0.0,0);
+    Assert(x.Ok&&z.Ok&&x.X==5.0&&z.X==3.0&&x.Y==3.0&&z.Y==3.0);
+    // Incorrect post-skin delta would give x=4, not x=5.
+    const f=Graphics.Frame(7,1,33,17,CLEAR,Actors(h,k,false));
+    Assert(f.Ok&&m.CheckFrame(f.Data));AssertEq(f.Data.Len(),368);
+    Assert(!m.ProbePixel(f.Data,3,3,3).Ok);
+    Pixel(m,f.Data,2,3,CLEAR);Pixel(m,f.Data,3,3,RED);Pixel(m,f.Data,7,3,BLUE);
+    Pixel(m,f.Data,3,10,RED);Pixel(m,f.Data,7,10,BLUE);Pixel(m,f.Data,32,16,CLEAR);
+    Assert(m.Submit(f.Data)&&m.LastSequence()==1&&!m.Submit(f.Data));
+    const g=Graphics.Frame(7,2,33,17,CLEAR,Actors(h,k,true));Assert(g.Ok&&m.CheckFrame(g.Data));
+    Pixel(m,g.Data,3,3,BLUE);Pixel(m,g.Data,7,3,RED);
+    Pixel(m,g.Data,3,10,BLUE);Pixel(m,g.Data,7,10,RED);Pixel(m,g.Data,32,16,CLEAR);
+    Assert(m.Submit(g.Data)&&m.LastSequence()==2&&m.ResourceCount()==2);
+}
+@Test
+fn ClosedPacketsAndAtomicFrameRefusal(){
+    const a=Triangle(3.0);Assert(a.Ok);const m=Graphics.CreateReference(7,33,17);
+    const h=m.Upload(7,a.Data);const p=Palette();const rows:List<Graphics.Draw> = List.New();
+    rows.Push(Draw(h,0,RED,0.5,p));
+    const f=Graphics.Frame(7,1,33,17,CLEAR,rows);Assert(f.Ok&&m.CheckFrame(f.Data));
+    const wrong=Graphics.Frame(8,1,33,17,CLEAR,rows);Assert(wrong.Ok&&!m.Submit(wrong.Data));
+    const size=Graphics.Frame(7,1,32,17,CLEAR,rows);Assert(size.Ok&&!m.Submit(size.Data));
+    const skip=Graphics.Frame(7,2,33,17,CLEAR,rows);Assert(skip.Ok&&!m.Submit(skip.Data));
+    Assert(!m.Submit(f.Data.Slice(0,f.Data.Len()-1)));
+    f.Data[44]=1;Assert(!m.Submit(f.Data));f.Data[44]=0;
+    Binary.write_le(f.Data,64,4,2143289344);Assert(!m.Submit(f.Data));Put(f.Data,64,0.5);
+    Binary.write_le(a.Data,308,4,3);Assert(!Graphics.InspectGeometry(a.Data).Ok);
+    AssertEq(m.Upload(7,a.Data),0);AssertEq(m.ResourceCount(),1);AssertEq(m.LastSequence(),0);
+    Assert(m.Submit(f.Data)&&m.LastSequence()==1);
+    const dup:List<Graphics.Draw> = List.New();dup.Push(Draw(h,0,RED,0.5,p));dup.Push(Draw(h,0,RED,0.5,p));
+    Assert(!Graphics.Frame(7,2,33,17,CLEAR,dup).Ok);
+    const mismatch:List<Graphics.Draw> = List.New();mismatch.Push(Draw(h,0,RED,0.5,p));mismatch.Push(Draw(18,0,RED,0.0,p));
+    Assert(!Graphics.Frame(7,2,33,17,CLEAR,mismatch).Ok);
+}
+@Test
+fn GenerationalResourcesAndExplicitClose(){
+    const a=Triangle(3.0);const m=Graphics.CreateReference(99,33,17);
+    Assert(!Graphics.CreateReference(1,2048,2048).Ready());
+    AssertEq(m.Upload(100,a.Data),0);
+    const h=m.Upload(99,a.Data);AssertEq(h,17);Assert(!m.Retire(100,h));Assert(m.Retire(99,h));
+    Assert(!m.Retire(99,h));const k=m.Upload(99,a.Data);AssertEq(k,33);
+    Assert(!m.Coordinate(99,h,Palette(),0.5,0).Ok);
+    const rows:List<Graphics.Draw> = List.New();rows.Push(Draw(h,0,RED,0.5,Palette()));
+    const old=Graphics.Frame(99,1,33,17,CLEAR,rows);Assert(old.Ok&&!m.Submit(old.Data));AssertEq(m.LastSequence(),0);
+    rows.Clear();rows.Push(Draw(k,0,RED,0.5,Palette()));
+    const current=Graphics.Frame(99,1,33,17,CLEAR,rows);Assert(current.Ok&&m.Submit(current.Data));
+    for i in 0..7{Assert(m.Upload(99,a.Data)>0);}
+    AssertEq(m.ResourceCount(),8);AssertEq(m.Upload(99,a.Data),0);
+    Assert(!m.Close(100));Assert(m.Close(99)&&!m.Ready()&&m.ResourceCount()==0);
+    Assert(!m.Close(99)&&!m.Submit(current.Data)&&m.Upload(99,a.Data)==0);
+}
