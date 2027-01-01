@@ -1,5 +1,13 @@
 # wang-gui
 
+## 文字超高清与 Git / push 硬性规范
+
+- 文字质量优先于帧率、内存、功耗、带宽和包体，所有控件、菜单、图表、编辑器及辅助小字一视同仁。性能优化应减少重复工作、合批、复用同质量缓存或简化非文字特效，绝不能降低字形分辨率、相位精度、抗锯齿、字重、字号、对比度或整形质量。资源不足必须明确拒绝，不能静默降低画质。
+- 背景特效和文字分开合成；按目标物理密度和相位重新生成遮罩，保持原生笔画和灰度覆盖，不放大低清图集、不二次模糊、不跨字格采样。高 DPI、缩放、切换字体和动画均不得复用不匹配的字图。具体门禁见 [font](font/AGENTS.md) 和 [font-engine](font-engine/AGENTS.md)。
+- 授权 push 前核对仓库、可见性、分支和暂存范围，执行 `git diff --cached --check`。渲染或性能改动需记录字体身份、DPI/缩放、字号、后端与实测范围，原尺寸对照小字、中日韩混排、拉丁数字和符号，区分冷/热缓存、离屏、真实窗口及打包结果。不得靠刷新基线掩盖回归；仅文档更新核对链接与边界，不冒充渲染实测。禁止强推、移动已发布标签、混入私有资料或未授权资产。推送后核对远端提交，未经单独授权不打标签或发布。
+
+## 仓库与发布边界
+
 本库公开维护。只将本库的通用源码、许可资产、示例、规格和验证资料发布到 `neko233-com/wang-gui` 的 `main`。推送前核对公开远端、默认分支与授权，验收后发布新版本标签。已发布标签不移动。使用方以最新稳定 Release 标签和 wang.lock 中审核过的完整提交为准。
 
 纯 Wang 库，主实现目录 src/，仅显式独立模块 drawlist/src/、picker/src/、updater/src/、font/src/、font-engine/src/、surface/src/、surface/v1/src/、atlas/src/、input/src/、presentation/src/、window/src/、dev/src/ 作为同仓受控子包。禁止 C/C++/Rust/C#/JS 桥、生成其他语言代码、外部插件、浏览器或静默软件后端回退；显式 CPU 软件渲染和 Windows WARP 是目标能力。布局、控件与宿主隔离；平台 ABI 边界：src/Windows.wang 提供 Win32/WGL、AppKit/NSOpenGLView、X11/GLX 宿主（均用 Ptr 动态调用）；src/MetalHost.wang 是纯 Wang 原生 Metal 宿主（AppKit + CAMetalLayer + MSL 管线，仅 import os 与 Ptr.Resolve，不支持 GLSL mesh_shader 且不静默回退）。Windows x64 的 src/Dx12Host.wang 负责显式 Direct3D 12 宿主。控件模块只通过公开入口连接宿主。其他平台或未验证能力不可宣称支持。规范与记录在 openspec/changes/gpu-toolkit。
