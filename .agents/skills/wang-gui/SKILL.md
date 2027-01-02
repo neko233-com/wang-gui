@@ -182,5 +182,29 @@ Stable publication validates complete input first, then compares the exact order
   package/lock migration or new sidecar qualification; the input package
   retains its existing 1.0.11 declaration.
 
+- Detached measured caret viewport reveal (opt-in, read-only): call
+  `PlanVisualCaretReveal(revision, layoutRevision, preferPrevious, caretWidthQ8, viewport)`
+  on the exact current `CreateTextDocument` owner with installed measured
+  layout. `VisualViewportInput` uses the same measured content Q8 coordinate
+  frame as the caret rectangle: caller-owned current origin, positive
+  width/height and inclusive permitted origin bounds. Supply the explicit
+  preceding/later row affinity and satisfy the existing revision, selection,
+  edit/pending/composition barriers; invalid geometry and an oversized caret
+  refuse. Each axis chooses its nearest fully revealing origin, then clamps
+  to the supplied bounds. `Ok` means a geometric plan, not successful scroll:
+  `Changed` compares planned/current origin, `Clamped` means the nearest
+  desired origin was constrained by the allowed bounds, and `FullyVisible`
+  checks complete caret containment after clamping (it may be false). The plan neither applies scrolling nor changes
+  selection, layout, history or animation. Treat it as a sample of current
+  selection, affinity and viewport: recompute if any of those change, even at
+  unchanged document/layout revisions. Do not infer a ScrollMotion position,
+  coordinate conversion, widget/OS input, renderer, glyph or font behavior.
+  Scoped actual official Wang 1.1.0 Linux x64 CWANG=0: strict Input and new
+  fixture ownership checks passed without diagnostics; exact selected
+  `MeasuredCaretRevealPlansMinimalClampedViewport` passed Source, WBC and
+  Native 1/1 each, [run 53241649735](https://github.com/neko233-com/wang-gui/actions/runs/53241649735).
+  This does not qualify applied scroll or rendering, the old suite, other
+  platforms or a package/lock migration; existing input sidecar remains 1.0.11.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
