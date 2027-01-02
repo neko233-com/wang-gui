@@ -1,0 +1,165 @@
+// Optional one-line CPU reference paint from a current measured label and
+// already published editing geometry. No window, native renderer, selection
+// mutation, scroll, hidden blink timer or inferred glyph/cluster geometry.
+import "LabelMeasuredFlow.wang" as Measured;
+import "../input/src/TextSelection.wang" as Selection;
+import "../drawlist/src/DrawList.wang" as DrawList;
+
+pub class LabelEditingPaintOptions{
+    readonly Width:int64;readonly Height:int64;
+    readonly ClipX:int64;readonly ClipY:int64;readonly ClipWidth:int64;readonly ClipHeight:int64;
+    readonly ClearRGB:int64;readonly TextRGB:int64;readonly SelectionRGB:int64;readonly CaretRGB:int64;
+    readonly ShowCaret:bool;readonly MaxCommands:int32;
+}
+fn Bad(code:string)->DrawList.DrawPacket{
+    return new DrawList.DrawPacket{Ok:false,Error:code,Data:Bytes.New(0),Sha256:"",HitSha256:"",Commands:0,Hits:0};
+}
+fn Q8(v:int64)->bool{return v>= -256000000&&v<=256000000;}
+fn Pixel(v:int64)->bool{return v>= -1000000&&v<=1000000;}
+fn Color(v:int64)->bool{return v>=0&&v<=16777215;}
+fn FloorQ8(v:int64)->int64{if(v>=0){return v/256;}return -((-v+255)/256);}
+fn CeilQ8(v:int64)->int64{return -FloorQ8(-v);}
+fn Options(o:LabelEditingPaintOptions)->bool{
+    return o.Width>=1&&o.Width<=4096&&o.Height>=1&&o.Height<=4096&&
+        o.ClipX>=0&&o.ClipX<=o.Width&&o.ClipY>=0&&o.ClipY<=o.Height&&
+        o.ClipWidth>=1&&o.ClipWidth<=o.Width-o.ClipX&&o.ClipHeight>=1&&o.ClipHeight<=o.Height-o.ClipY&&
+        Color(o.ClearRGB)&&Color(o.TextRGB)&&Color(o.SelectionRGB)&&Color(o.CaretRGB)&&
+        o.MaxCommands>=1&&o.MaxCommands<=4096;
+}
+// Refuse unadmitted or altered measured geometry before constructing paint.
+// The label is a caller-owned fresh result, not an authentication token.
+// Bounds cap the reference path's repeated-mask pixel work, not a throughput
+// limit for the independent texture-atlas renderer.
+fn LayoutValid(m:Measured.MeasuredLabelFlow)->bool{
+    if(!m.Ok||!m.Layout.Ok||m.ClusterCount<0||m.ClusterCount>1024||m.TextBytes<0||m.TextBytes>4096||
+        !Q8(m.LeftQ8)||!Q8(m.BaselineQ8)||!Q8(m.EndXQ8)||
+        m.LeftQ8%4!=0||m.BaselineQ8%4!=0||m.EndXQ8%4!=0||
+        m.Layout.PpemQuarter<32||m.Layout.PpemQuarter>256||
+        m.Layout.EndPenXQ6!=m.EndXQ8/4||m.Layout.EndPenYQ6!=m.BaselineQ8/4||
+        m.Layout.Glyphs.Len()!=m.ClusterCount||m.Layout.Masks.Len()>1024||
+        m.Flow.length!=m.ClusterCount||m.Flow.clusters.Len()!=m.ClusterCount||m.Flow.count!=1||m.Flow.lines.Len()!=1||
+        m.Flow.truncated||m.Flow.wrap!="none"||m.Flow.mode!="clip"||m.Flow.limit!=0||m.Flow.marker!=0||m.Flow.width!=m.Flow.extent){return false;}
+    var total:int64=0;
+    for i in 0..m.Layout.Masks.Len(){
+        const mask=m.Layout.Masks[i];
+        if(!mask.Ok||mask.Width<1||mask.Width>128||mask.Height<1||mask.Height>128||
+            mask.Alpha.Len()!=mask.Width*mask.Height||mask.PpemQuarter!=m.Layout.PpemQuarter||
+            mask.Hint!=0||mask.PhaseX<0||mask.PhaseX>3||mask.PhaseY<0||mask.PhaseY>3){return false;}
+        total+=mask.Alpha.Len() as int64;if(total>2097152){return false;}
+    }
+    if(total!=m.Layout.AlphaBytes){return false;}
+    var work:int64=0;var extent:int64=0;var previousByte:int32= -1;
+    for i in 0..m.ClusterCount{
+        const g=m.Layout.Glyphs[i];const c=m.Flow.clusters.Get(i);
+        // A public mutable Flow cluster may contain arbitrary caller text.
+        // Do not convert or scan it here; SameDocument compares against
+        // exact bounded current EGC bytes and verifies the glyph ordinal.
+        if(c.hard||c.soft||g.Cluster<=previousByte||g.Cluster<0||g.Cluster>=m.TextBytes||
+            (i==0&&g.Cluster!=0)||c.offset!=extent||g.Glyph<1||g.Face<0||g.Face>1||
+            g.XAdvanceQ6<0||g.YAdvanceQ6!=0||c.advance!=(g.XAdvanceQ6 as int64)*4||
+            g.MaskIndex< -1||g.MaskIndex>=m.Layout.Masks.Len()||!Pixel(g.ScreenX)||!Pixel(g.ScreenY)){return false;}
+        previousByte=g.Cluster;extent+=c.advance;if(!Q8(m.LeftQ8+extent)){return false;}
+        if(g.MaskIndex>=0){
+            const mask=m.Layout.Masks[g.MaskIndex];var digest=m.Layout.PrimaryDigest;var face=m.Layout.PrimaryFaceIndex;
+            if(g.Face==1){digest=m.Layout.FallbackDigest;face=m.Layout.FallbackFaceIndex;}
+            if(mask.Digest!=digest||mask.FaceIndex!=face||mask.Glyph!=g.Glyph||
+                !Pixel(g.ScreenX+mask.Width)||!Pixel(g.ScreenY+mask.Height)){return false;}
+            work+=mask.Alpha.Len() as int64;if(work>262144){return false;}
+        }
+    }
+    if(extent!=m.Flow.extent||m.LeftQ8+extent!=m.EndXQ8){return false;}
+    const line=m.Flow.lines.Get(0);
+    return line.first==0&&line.last==m.ClusterCount&&line.left==m.ClusterCount&&line.right==m.ClusterCount&&
+        !line.marked&&line.width==extent&&line.prefix==extent;
+}
+fn Stop(m:Measured.MeasuredLabelFlow,ordinal:int32)->int64{
+    if(ordinal==m.ClusterCount){return m.EndXQ8;}
+    return m.LeftQ8+m.Flow.clusters.Get(ordinal).offset;
+}
+// Read exact current document EGCs in existing bounded pages. Do not
+// compare concatenated strings alone or derive boundaries from glyph codes.
+fn SameDocument(m:Measured.MeasuredLabelFlow,document:Selection.TextDocument,owner:int64,revision:int64,segRevision:int64)->bool{
+    const start=document.LocateDocumentBoundary(revision,segRevision,owner,"Ordinal",0,false);
+    if(!start.Ok||start.TotalClusters!=m.ClusterCount||start.TotalBytes!=m.TextBytes||start.ByteOffset!=0){return false;}
+    var ordinal:int32=0;var cursor:int32=0;
+    while(ordinal<m.ClusterCount){
+        const page=document.ReadDocumentPage(revision,segRevision,owner,cursor,m.TextBytes,4096,256);
+        if(!page.Ok||page.StartOrdinal!=ordinal||page.StartByte!=cursor||page.EndOrdinal<=ordinal||
+            page.EndOrdinal>m.ClusterCount||page.EndByte<=cursor||page.EndByte>m.TextBytes){return false;}
+        if(page.EndOrdinal==m.ClusterCount){if(page.NextByte!= -1||page.EndByte!=m.TextBytes){return false;}}
+        else if(page.NextByte!=page.EndByte){return false;}
+        const raw=page.Text.AsBytes();if(raw.Len()!=page.EndByte-cursor){return false;}
+        var offset:int32=0;
+        for i in ordinal..page.EndOrdinal{
+            const edge=document.LocateDocumentBoundary(revision,segRevision,owner,"Ordinal",(i as int64)+1,false);
+            if(!edge.Ok||edge.Ordinal!=i+1||edge.ByteOffset<=cursor+offset||edge.ByteOffset>page.EndByte){return false;}
+            const end=edge.ByteOffset-cursor;
+            const text=raw.Slice(offset,end).AsString();
+            const cluster=m.Flow.clusters.Get(i);
+            // Exact string equality against the bounded current document
+            // EGC, without materializing or scanning foreign text length.
+            // Delimiter scan uses only bounded text; glyph is its byte start.
+            if(cluster.text!=text||
+                text.Contains("\r")||text.Contains("\n")||
+                m.Layout.Glyphs[i].Cluster!=cursor+offset){return false;}
+            offset=end;
+        }
+        if(offset!=raw.Len()){return false;}
+        ordinal=page.EndOrdinal;cursor=page.EndByte;
+    }
+    return cursor==m.TextBytes;
+}
+// Caller supplies the same exact exclusive document and unchanged measured
+// label/Flow used for the current successful TextFlowInput/route publication.
+// Selection may change between calls. This samples current document/visual
+// state and checks exact selected endpoints and current caret against the
+// corresponding measured stops. No authority for host capture or renderer.
+// Physical Q8 selection is snapped outward, zero-width selection omitted;
+// visible caret snaps left to one device pixel. Row top/height share the
+// measured content Q8 frame; use explicit in-frame pixel clipping.
+pub fn BuildMeasuredLabelEditingPacket(m:Measured.MeasuredLabelFlow,document:Selection.TextDocument,owner:int64,revision:int64,
+    segRevision:int64,layoutRevision:int64,rowTopQ8:int64,rowHeightQ8:int64,options:LabelEditingPaintOptions)->DrawList.DrawPacket{
+    if(!Options(options)||!Q8(rowTopQ8)||rowHeightQ8<=0||rowHeightQ8>256000000||
+        !Q8(rowTopQ8+rowHeightQ8)||!LayoutValid(m)||m.BaselineQ8<rowTopQ8||m.BaselineQ8>=rowTopQ8+rowHeightQ8){return Bad("InvalidMeasuredPaint");}
+    const span=document.Span();
+    if(!span.Ok||span.Owner!=owner||span.Revision!=revision||span.SegmentationRevision!=segRevision||
+        span.PreeditActive||span.PendingEdit||span.Anchor<0||span.Anchor>m.ClusterCount||
+        span.Caret<0||span.Caret>m.ClusterCount||!SameDocument(m,document,owner,revision,segRevision)){return Bad("StaleMeasuredDocument");}
+    // One admitted row only, either affinity is identical. Require existing
+    // current visual layout, not a newly inferred or detached input hit.
+    const caret=document.VisualCaretRect(revision,layoutRevision,false,256);
+    if(!caret.Ok||caret.Row!=0||caret.StartByte!=span.CaretByte||caret.EndByte!=span.CaretByte||
+        caret.StartUtf16!=span.CaretUtf16||caret.EndUtf16!=span.CaretUtf16||
+        caret.XQ8!=Stop(m,span.Caret)||caret.YQ8!=rowTopQ8||caret.HeightQ8!=rowHeightQ8||caret.WidthQ8!=256){return Bad("StaleMeasuredCaret");}
+    const selected=document.VisualSelectionRects(revision,layoutRevision,0,1);
+    if(!selected.Ok||selected.Offset!=0||selected.NextOffset!= -1){return Bad("StaleMeasuredSelection");}
+    var a=span.Anchor;var b=span.Caret;if(a>b){a=span.Caret;b=span.Anchor;}
+    const low=Stop(m,a);const high=Stop(m,b);
+    if(a==b){
+        if(selected.TotalRows!=0||selected.Rects.Len()!=0){return Bad("StaleMeasuredSelection");}
+    }else{
+        if(selected.TotalRows!=1||selected.Rects.Len()!=1){return Bad("StaleMeasuredSelection");}
+        const r=selected.Rects.Get(0);
+        if(!r.Ok||r.Row!=0||r.StartByte!=span.StartByte||r.EndByte!=span.EndByte||
+            r.StartUtf16!=span.StartUtf16||r.EndUtf16!=span.EndUtf16||
+            r.XQ8!=low||r.WidthQ8!=high-low||r.YQ8!=rowTopQ8||r.HeightQ8!=rowHeightQ8){return Bad("StaleMeasuredSelection");}
+    }
+    const top=FloorQ8(rowTopQ8);const bottom=CeilQ8(rowTopQ8+rowHeightQ8);
+    const x=FloorQ8(caret.XQ8);
+    if(!Pixel(top)||!Pixel(bottom)||!Pixel(x)||!Pixel(x+1)||bottom<=top){return Bad("PaintCoordinate");}
+    const left=FloorQ8(low);const right=CeilQ8(high);
+    if(!Pixel(left)||!Pixel(right)){return Bad("PaintCoordinate");}
+    // Private packet construction: every failure returns no partial packet.
+    // Existing DrawList commands and budget enforce actual clipping/alpha.
+    var frame=DrawList.Create(options.Width,options.Height,options.ClearRGB,options.MaxCommands,0);
+    if(!frame.PushClip(options.ClipX,options.ClipY,options.ClipWidth,options.ClipHeight)){return Bad("PaintClip");}
+    if(a!=b&&high>low&&!frame.Rectangle(left,top,right-left,bottom-top,options.SelectionRGB,255)){return Bad("PaintBudget");}
+    for i in 0..m.Layout.Glyphs.Len(){
+        const g=m.Layout.Glyphs[i];if(g.MaskIndex<0){continue;}
+        const mask=m.Layout.Masks[g.MaskIndex];
+        if(!frame.AlphaMask(g.ScreenX,g.ScreenY,mask.Width,mask.Height,mask.Alpha,options.TextRGB,255)){return Bad("PaintBudget");}
+    }
+    if(options.ShowCaret&&!frame.Rectangle(x,top,1,bottom-top,options.CaretRGB,255)){return Bad("PaintBudget");}
+    if(!frame.PopClip()){return Bad("PaintClip");}
+    return frame.Packet();
+}

@@ -1,0 +1,139 @@
+// Exact small actual stock0 Mac ARM64 font + CPU editing paint reference.
+// No window, screenshot, physical input, GPU or subjective quality claim.
+import "../src/LabelMeasuredFlow.wang" as Measured;
+import "../src/LabelEditingPaint.wang" as Paint;
+import "../src/TextFlowInput.wang" as Bridge;
+import "../input/src/TextSelection.wang" as Selection;
+import "../input/src/Grapheme.wang" as Grapheme;
+import "../font-engine/src/FontEngine.wang" as FontEngine;
+import "../font-engine/src/LabelSegments.wang" as Segments;
+import "../drawlist/src/DrawList.wang" as DrawList;
+
+class ReferenceGlyph{X:int64;Y:int64;Width:int32;Height:int32;Alpha:bytes;}
+class Reference{Stops:[int64];Glyphs:[ReferenceGlyph];}
+fn Direct(m:Measured.MeasuredLabelFlow,primary:FontEngine.Face,fallback:FontEngine.Face)->Reference{
+    const text="A 𥫗B";const split=Segments.SegmentLabel(text,"zh-cn","en");
+    Assert(split.Ok);AssertEq(split.Runs.Len(),3);
+    const starts:[int32]=[0,2,6];const ends:[int32]=[2,6,7];const expectedFaces:[int32]=[0,0,1,0];const expectedByte:[int32]=[0,1,2,6];
+    var pen:int64=768;var cursor:int32=0;var refs:[ReferenceGlyph]=[];var stops:[int64]=[3072];const ppem:int32=60;
+    for i in 0..split.Runs.Len(){
+        const run=split.Runs[i];AssertEq(run.Start,starts[i]);AssertEq(run.End,ends[i]);
+        const tag=FontEngine.ScriptTag(run.Script);
+        var shaped=primary.Shape(run.Text,ppem,FontEngine.DirectionLeftToRight(),tag,run.Language,Bytes.New(0),FontEngine.HintNativeNormal());Assert(shaped.Ok);
+        var face:int32=0;
+        if(i==1){AssertEq(shaped.Missing,1);AssertEq(shaped.Glyphs.Len(),1);AssertEq(shaped.Glyphs[0].Glyph,0);}
+        else{AssertEq(shaped.Missing,0);}
+        if(shaped.Missing>0){face=1;shaped=fallback.Shape(run.Text,ppem,FontEngine.DirectionLeftToRight(),tag,run.Language,Bytes.New(0),FontEngine.HintNativeNormal());}
+        Assert(shaped.Ok&&shaped.Missing==0);AssertEq(shaped.InputBytes,run.End-run.Start);
+        for j in 0..shaped.Glyphs.Len(){
+            Assert(cursor<4);const g=shaped.Glyphs[j];const actual=m.Layout.Glyphs[cursor];const c=m.Flow.clusters.Get(cursor);
+            AssertEq(face,expectedFaces[cursor]);AssertEq(actual.Face,face);
+            AssertEq(actual.Cluster,run.Start+g.Cluster);AssertEq(actual.Cluster,expectedByte[cursor]);AssertEq(actual.Glyph,g.Glyph);
+            Assert(g.Glyph>0&&g.XAdvanceQ6>=0);AssertEq(g.YAdvanceQ6,0);AssertEq(actual.XAdvanceQ6,g.XAdvanceQ6);AssertEq(actual.YAdvanceQ6,0);
+            AssertEq(c.advance,(g.XAdvanceQ6 as int64)*4);AssertEq(c.offset,(pen-768)*4);
+            const px=FontEngine.PositionFromQ6(pen+g.XOffsetQ6 as int64);const py=FontEngine.PositionFromQ6(1920-(g.YOffsetQ6 as int64));Assert(px.Ok&&py.Ok);
+            var mask=primary.Raster(g.Glyph,ppem,px.Phase,py.Phase,FontEngine.HintNativeNormal());
+            if(face==1){mask=fallback.Raster(g.Glyph,ppem,px.Phase,py.Phase,FontEngine.HintNativeNormal());}
+            Assert(mask.Ok);AssertEq(mask.Alpha.Len(),mask.Width*mask.Height);
+            if(mask.Width==0||mask.Height==0){
+                AssertEq(mask.Width,0);AssertEq(mask.Height,0);AssertEq(actual.MaskIndex, -1);
+                AssertEq(actual.ScreenX,px.Pixel);AssertEq(actual.ScreenY,py.Pixel);
+            }else{
+                Assert(actual.MaskIndex>=0&&actual.MaskIndex<m.Layout.Masks.Len());const accepted=m.Layout.Masks[actual.MaskIndex];
+                AssertEq(accepted.Digest,mask.Digest);AssertEq(accepted.Glyph,mask.Glyph);AssertEq(accepted.PhaseX,mask.PhaseX);AssertEq(accepted.PhaseY,mask.PhaseY);
+                AssertEq(accepted.Width,mask.Width);AssertEq(accepted.Height,mask.Height);AssertEq(accepted.Alpha.Len(),mask.Alpha.Len());
+                for k in 0..mask.Alpha.Len(){AssertEq(accepted.Alpha[k],mask.Alpha[k]);}
+                const x=px.Pixel+mask.OffsetX;const y=py.Pixel+mask.OffsetY;
+                AssertEq(actual.ScreenX,x);AssertEq(actual.ScreenY,y);
+                refs.Push(new ReferenceGlyph{X:x,Y:y,Width:mask.Width,Height:mask.Height,Alpha:mask.Alpha.Slice(0,mask.Alpha.Len())});
+            }
+            Io.Println("PAINT_GLYPH ordinal="+ToString(cursor)+" byte="+ToString(actual.Cluster)+" face="+ToString(face)+" glyph="+ToString(g.Glyph)+" advance_q6="+ToString(g.XAdvanceQ6)+" stop_q8="+ToString(pen*4));
+            pen+=g.XAdvanceQ6 as int64;stops.Push(pen*4);cursor+=1;
+        }
+    }
+    AssertEq(cursor,4);AssertEq(refs.Len(),3);AssertEq(stops.Len(),5);AssertEq(m.EndXQ8,pen*4);
+    return new Reference{Stops:stops,Glyphs:refs};
+}
+fn Options(caret:bool,budget:int32)->Paint.LabelEditingPaintOptions{
+    return new Paint.LabelEditingPaintOptions{Width:128,Height:48,ClipX:8,ClipY:8,ClipWidth:104,ClipHeight:32,
+        ClearRGB:0x102030,TextRGB:0xe0d0c0,SelectionRGB:0x4060a0,CaretRGB:0xff8800,ShowCaret:caret,MaxCommands:budget};
+}
+fn Blend(dst:int64,src:int64,a:int64)->int64{
+    const r=(((src/65536)%256)*a+((dst/65536)%256)*(255-a)+127)/255;
+    const g=(((src/256)%256)*a+((dst/256)%256)*(255-a)+127)/255;
+    const b=((src%256)*a+(dst%256)*(255-a)+127)/255;
+    return r*65536+g*256+b;
+}
+// Independent per-pixel oracle from separately shaped/rasterized native
+// glyphs. No DrawList command decoding and no output-derived expected pixels.
+fn Verify(raw:bytes,reference:Reference,from:int32,to:int32,caretOrdinal:int32,showCaret:bool)->int32{
+    AssertEq(raw.Len(),24576);const sx=reference.Stops[from]/256;const ex=(reference.Stops[to]+255)/256;
+    const cx=reference.Stops[caretOrdinal]/256;
+    var ink:int32=0;var selected:int32=0;var carets:int32=0;
+    for y in 0..48{for x in 0..128{
+        var color:int64=0x102030;
+        const clipped=x>=8&&x<112&&y>=8&&y<40;
+        if(clipped){
+            if(from!=to&&reference.Stops[to]>reference.Stops[from]&&x>=sx&&x<ex&&y>=4&&y<44){color=0x4060a0;}
+            for g in 0..reference.Glyphs.Len(){
+                const mask=reference.Glyphs[g];
+                if(x>=mask.X&&x<mask.X+mask.Width&&y>=mask.Y&&y<mask.Y+mask.Height){
+                    const at=((y-mask.Y)*mask.Width+x-mask.X) as int32;const alpha=mask.Alpha[at] as int64;
+                    if(alpha>0){ink+=1;color=Blend(color,0xe0d0c0,alpha);}
+                }
+            }
+            if(showCaret&&x==cx&&y>=4&&y<44){color=0xff8800;carets+=1;}
+            if(color==0x4060a0){selected+=1;}
+        }
+        const at=(y*128+x)*4;AssertEq(raw[at],(color/65536)%256);AssertEq(raw[at+1],(color/256)%256);AssertEq(raw[at+2],color%256);AssertEq(raw[at+3],255);
+    }}
+    Assert(ink>0);if(from!=to){Assert(selected>0);}else{AssertEq(selected,0);}
+    if(showCaret){AssertEq(carets,32);}else{AssertEq(carets,0);}
+    return ink;
+}
+fn Frame(m:Measured.MeasuredLabelFlow,doc:Selection.TextDocument,reference:Reference,from:int32,to:int32,caret:int32,shown:bool)->bytes{
+    const packet=Paint.BuildMeasuredLabelEditingPacket(m,doc,41,1,1,1,1024,10240,Options(shown,4096));Assert(packet.Ok&&packet.Hits==0);
+    const raster=DrawList.RenderCpuV1(packet.Data,128,48,262144);Assert(raster.Ok);
+    const ink=Verify(raster.Data,reference,from,to,caret,shown);
+    Io.Println("PAINT_FRAME selection="+ToString(from)+":"+ToString(to)+" caret="+ToString(caret)+" shown="+ToString(shown)+" ink="+ToString(ink)+" rgba_sha="+Crypto.Sha256Hex(Crypto.HexEncode(raster.Data)));
+    return raster.Data.Slice(0,raster.Data.Len());
+}
+fn Refused(packet:DrawList.DrawPacket,code:string){Assert(!packet.Ok);AssertEq(packet.Error,code);AssertEq(packet.Data.Len(),0);AssertEq(packet.Commands,0);}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+    const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const primary=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,32,65536);
+    const fallback=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,32,65536);Assert(primary.Ready()&&fallback.Ready());
+    const segmenter=Grapheme.Create();const text="A 𥫗B";const exact=segmenter.SegmentText(text,16,8);Assert(exact.IsValid());AssertEq(exact.ClusterCount(),4);
+    const byteStops:[int32]=[0,1,2,6,7];const utf16Stops:[int32]=[0,1,2,4,5];
+    for i in 0..5{AssertEq(exact.ByteAt(i),byteStops[i]);AssertEq(exact.Utf16At(i),utf16Stops[i]);}
+    const measured=Measured.PrepareScaledLabelFlow(primary,fallback,segmenter,text,"zh-cn","en",768,125,100,768,1920,65536);
+    Assert(measured.Ok);AssertEq(measured.Layout.PpemQuarter,60);AssertEq(measured.ClusterCount,4);
+    Assert(Result.UnwrapOr(FontEngine.CloseCache(primary),false));Assert(Result.UnwrapOr(FontEngine.CloseCache(fallback),false));
+    const directPrimary=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0);
+    const directFallback=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sansPin,0);Assert(directPrimary.Ready()&&directFallback.Ready());
+    const reference=Direct(measured,directPrimary,directFallback);
+    Assert(Result.UnwrapOr(FontEngine.Close(directPrimary),false));Assert(Result.UnwrapOr(FontEngine.Close(directFallback),false));
+    const doc=Selection.CreateDocument(segmenter,41,1,1,text,16,8,0);
+    const row=new Bridge.TextFlowRowGeometry{LeftQ8:3072,TopQ8:1024,HeightQ8:10240};
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(doc,41,1,1,1,measured.Flow,[row],1,5));
+    Assert(doc.SetDocumentSelectionRange(1,1,41,1,"Byte",1,2).Ok);
+    const first=Frame(measured,doc,reference,1,2,2,true);
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,1,1,1,1024,10240,Options(true,1)),"PaintBudget");
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,1,1,2,1024,10240,Options(true,4096)),"StaleMeasuredCaret");
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,1,1,1,1280,10240,Options(true,4096)),"StaleMeasuredCaret");
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,2,1,1,1024,10240,Options(true,4096)),"StaleMeasuredDocument");
+    const other=Selection.CreateDocument(segmenter,41,1,1,"Z 𥫗B",16,8,0);
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,other,41,1,1,1,1024,10240,Options(true,4096)),"StaleMeasuredDocument");
+    Assert(doc.SetDocumentSelectionRange(1,1,41,2,"Byte",6,6).Ok);
+    const second=Frame(measured,doc,reference,3,3,3,true);
+    const hidden=Frame(measured,doc,reference,3,3,3,false);
+    var delta:int32=0;for i in 0..hidden.Len(){if(hidden[i]!=second[i]){delta+=1;}}Assert(delta>0);
+    var changed:int32=0;for i in 0..first.Len(){if(first[i]!=second[i]){changed+=1;}}Assert(changed>0);
+    Assert(doc.BindInput(11,1,0));Assert(doc.RoutedPreedit(11,1,1,1,3,"x",0,1,16));Assert(doc.Span().PreeditActive);
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,1,1,1,1024,10240,Options(true,4096)),"StaleMeasuredDocument");
+    Assert(doc.RoutedCancel(11,1,2,1,4));Assert(!doc.Span().PreeditActive);
+    const pending=doc.PlanDocumentRangeEdit(1,1,41,5,"Byte",0,1,"A","Z",16);Assert(pending.Ok&&doc.Span().PendingEdit);
+    Refused(Paint.BuildMeasuredLabelEditingPacket(measured,doc,41,1,1,1,1024,10240,Options(true,4096)),"StaleMeasuredDocument");
+    Io.Println("PAINT_PASS direct_fallback_and_cpu_editing_pixels");
+}
