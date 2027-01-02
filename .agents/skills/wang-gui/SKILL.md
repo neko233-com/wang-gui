@@ -298,5 +298,35 @@ Stable publication validates complete input first, then compares the exact order
   Source execution/VM/WBC not run; no renderer, pixel/font-quality, complex
   shaping, physical input, widget, performance or other-platform claim.
 
+- Explicit CPU reference editing paint (opt-in): import
+  `src/LabelEditingPaint.wang` directly and call
+  `BuildMeasuredLabelEditingPacket` with the same exclusive unchanged
+  `MeasuredLabelFlow` and current `TextDocument` already published via
+  the existing measured editing bridge. Supply current owner/document/
+  segmentation/layout revisions, actual row top/height in content Q8 and
+  explicit frame/pixel clip/colors/ShowCaret/command budget. Current
+  document EGC bytes, measured stops and the actual visual selection and
+  caret endpoints are checked; stamps do not authenticate foreign objects.
+  Refuse stale/mismatched geometry, preedit/pending edit and invalid bounds/
+  budget without returning a partial packet. Paint bounded single-row
+  selection outward to the device-pixel grid, omit zero-width selection,
+  then original unscaled physical glyph masks, then one-pixel caret
+  snapped left if caller requests it. Existing DrawList packet only; no
+  implicit selection/edit/scroll, blink clock, window or default renderer
+  change. The caller can reuse the unchanged measured generation.
+  Scoped actual official Wang 1.1.0 Mac ARM64 CWANG=0: both strict ownership
+  checks and direct native build/probe
+  `examples/LabelEditingPaintProbe.wang` passed. For mixed label
+  `A 𥫗B` at quarter ppem 60, reopened exact pinned Noto Serif/Sans
+  verified rare Han missing in primary and actual fallback glyph 30105;
+  face order 0/0/1/0 with exact UTF-8/UTF-16 EGC boundaries, advances and
+  native alpha-mask parity. Three 128×48 RGBA CPU readbacks (selection
+  and visible caret, collapsed visible caret, collapsed hidden caret)
+  matched an independent per-pixel compositing oracle with clipping;
+  stale/row/text mismatch, budget, preedit and pending edit refused.
+  [Exact source/probe commit](https://github.com/neko233-com/wang-gui/commit/ea82450175bdfe8ef8b48556bcdd3638550b7cc4).
+  Source execution/VM/WBC not run; no window/widget/physical input, GPU,
+  font-quality/performance, arbitrary shaping or other-platform claim.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
