@@ -1,0 +1,84 @@
+import "../src/Input.wang" as Input;
+import "../src/TextSelection.wang" as Selection;
+
+fn View(left:int64,top:int64,width:int64,height:int64,minLeft:int64,maxLeft:int64,minTop:int64,maxTop:int64)->Selection.VisualViewportInput{
+    return new Selection.VisualViewportInput{LeftQ8:left,TopQ8:top,WidthQ8:width,HeightQ8:height,
+        MinLeftQ8:minLeft,MaxLeftQ8:maxLeft,MinTopQ8:minTop,MaxTopQ8:maxTop};
+}
+
+@Test
+fn MeasuredCaretRevealPlansMinimalClampedViewport(){
+    const g=Input.CreateGraphemeSegmenter();
+    const doc=Input.CreateTextDocument(g,100,1,1,"汉\u{1F600}\r\n",64,64,9);
+    const rows=Input.CreateVisualRows();
+    rows.Push(Input.CreateVisualRow(0,3,0,256));
+    rows.Push(Input.CreateVisualRow(3,9,300,256));
+    rows.Push(Input.CreateVisualRow(9,9,800,256));
+    const stops:List<int64> = List.New();
+    stops.Push(0);stops.Push(512);stops.Push(100);stops.Push(700);stops.Push(700);stops.Push(-64);
+    Assert(doc.PrepareVisualLayoutWithTerminalLine(1,1,rows,stops,3,6));
+
+    // Terminal EOF visual rect is [-64,64) x [800,1056). Current
+    // view [128,640) x [256,576) needs left=-64 and top=736.
+    const initial=View(128,256,512,320,-128,512,0,900);
+    const terminal=doc.PlanVisualCaretReveal(1,1,false,128,initial);
+    Assert(terminal.Ok&&terminal.Changed&&terminal.FullyVisible&&!terminal.Clamped);
+    AssertEq(terminal.Revision,1);AssertEq(terminal.LayoutRevision,1);
+    AssertEq(terminal.Row,2);AssertEq(terminal.ByteOffset,9);AssertEq(terminal.Utf16Offset,5);
+    AssertEq(terminal.LeftQ8,-64);AssertEq(terminal.TopQ8,736);
+    // Earlier affinity at the same EOF is [700,828) x [300,556).
+    // Require only x=828-512=316, no unnecessary y movement.
+    const earlier=doc.PlanVisualCaretReveal(1,1,true,128,initial);
+    Assert(earlier.Ok&&earlier.Changed&&earlier.FullyVisible&&!earlier.Clamped);
+    AssertEq(earlier.Row,1);AssertEq(earlier.ByteOffset,9);AssertEq(earlier.Utf16Offset,5);
+    AssertEq(earlier.LeftQ8,316);AssertEq(earlier.TopQ8,256);
+    const inside=doc.PlanVisualCaretReveal(1,1,false,128,View(-64,736,512,320,-128,512,0,900));
+    Assert(inside.Ok&&!inside.Changed&&inside.FullyVisible&&!inside.Clamped);
+    // Bounds prevent full containment, but the closest attainable plan
+    // is still exact and reports false visibility, not bogus success.
+    const limited=doc.PlanVisualCaretReveal(1,1,false,128,View(128,256,512,320,0,512,0,650));
+    Assert(limited.Ok&&limited.Changed&&limited.Clamped&&!limited.FullyVisible);
+    AssertEq(limited.LeftQ8,0);AssertEq(limited.TopQ8,650);
+    const stuck=doc.PlanVisualCaretReveal(1,1,false,128,View(0,650,512,320,0,512,0,650));
+    Assert(stuck.Ok&&!stuck.Changed&&stuck.Clamped&&!stuck.FullyVisible);
+    // A viewport origin in a gap is just geometry, not a fabricated row.
+    const gap=doc.PlanVisualCaretReveal(1,1,false,128,View(-64,560,512,320,-128,512,0,900));
+    Assert(gap.Ok&&gap.FullyVisible);AssertEq(gap.LeftQ8,-64);AssertEq(gap.TopQ8,736);AssertEq(gap.Row,2);
+    AssertEq(doc.Span().AnchorByte,9);AssertEq(doc.Span().CaretByte,9);
+
+    // Soft-wrap ordinal at byte 3 / UTF-16 1; two different measured rows.
+    Assert(doc.SetCaretByte(1,3,false));
+    const small=View(0,0,256,256,0,500,0,500);
+    const wrapBefore=doc.PlanVisualCaretReveal(1,1,true,128,small);
+    const wrapAfter=doc.PlanVisualCaretReveal(1,1,false,128,small);
+    Assert(wrapBefore.Ok&&wrapBefore.FullyVisible&&wrapAfter.Ok&&wrapAfter.FullyVisible);
+    AssertEq(wrapBefore.Row,0);AssertEq(wrapBefore.LeftQ8,384);AssertEq(wrapBefore.TopQ8,0);
+    AssertEq(wrapAfter.Row,1);AssertEq(wrapAfter.LeftQ8,0);AssertEq(wrapAfter.TopQ8,300);
+    AssertEq(wrapBefore.ByteOffset,3);AssertEq(wrapAfter.ByteOffset,3);AssertEq(wrapAfter.Utf16Offset,1);
+    Assert(doc.SetCaretByte(1,9,true));
+    Assert(doc.PlanVisualCaretReveal(1,1,false,128,initial).Ok);
+    AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,9);
+    // Explicit oversized, reversed bounds, out-of-range origin/extent,
+    // impossible far edge and extreme int64 input are refusals.
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,127,320,0,500,0,900)).Code,"visual_caret_oversized");
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,512,255,0,500,0,900)).Code,"visual_caret_oversized");
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,512,320,1,0,0,900)).Code,"visual_viewport");
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(-1,0,512,320,0,500,0,900)).Code,"visual_viewport");
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,0,320,0,500,0,900)).Code,"visual_viewport");
+    AssertEq(doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,512,320,0,256000000,0,900)).Code,"visual_viewport");
+    const extreme=doc.PlanVisualCaretReveal(1,1,false,128,View(0,0,9223372036854775807,320,0,500,0,900));
+    Assert(!extreme.Ok&&!extreme.Changed&&!extreme.Clamped&&!extreme.FullyVisible);AssertEq(extreme.Code,"visual_viewport");AssertEq(extreme.Row,-1);
+    Assert(!doc.PlanVisualCaretReveal(1,1,false,0,initial).Ok);
+    Assert(!doc.PlanVisualCaretReveal(2,1,false,128,initial).Ok);
+    Assert(!doc.PlanVisualCaretReveal(1,2,false,128,initial).Ok);
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));
+    Assert(!doc.PlanVisualCaretReveal(1,1,false,128,initial).Ok);
+    Assert(doc.CancelPreedit(1,2));
+    Assert(doc.PlanEdit(1,3,"Replace","x",64).Ok);
+    Assert(!doc.PlanVisualCaretReveal(1,1,false,128,initial).Ok);
+    Assert(doc.AbortPlan(3));
+    Assert(doc.PlanVisualCaretReveal(1,1,false,128,initial).Ok);
+    AssertEq(doc.Span().AnchorByte,3);AssertEq(doc.Span().CaretByte,9);
+    // Accepted geometry remains readable, no published viewport/scroll state.
+    AssertEq(doc.VisualCaretRect(1,1,false,128).YQ8,800);
+}

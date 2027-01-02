@@ -680,6 +680,37 @@ fn BadVisualRect(code:string)->VisualRect{return new VisualRect{Ok:false,Code:co
 fn MakeVisualRect(v:VisualIndex,map:BoundaryMap,row:int32,start:int32,end:int32,width:int64)->VisualRect{
     const r=v.Rows.Get(row);return new VisualRect{Ok:true,Code:"",Row:row,StartByte:map.Offsets.Get(start),EndByte:map.Offsets.Get(end),StartUtf16:map.Utf16Offsets.Get(start),EndUtf16:map.Utf16Offsets.Get(end),XQ8:VisualX(v,row,start),YQ8:r.Top,WidthQ8:width,HeightQ8:r.Height};
 }
+// Caller-owned viewport origin and inclusive origin bounds in the same
+// physical Q8 coordinate space as the current measured caret. These are
+// not ScrollMotion positions or implicit OS/widget coordinate conversions.
+pub class VisualViewportInput{
+    readonly LeftQ8:int64;readonly TopQ8:int64;readonly WidthQ8:int64;readonly HeightQ8:int64;
+    readonly MinLeftQ8:int64;readonly MaxLeftQ8:int64;readonly MinTopQ8:int64;readonly MaxTopQ8:int64;
+}
+pub class VisualRevealPlan{
+    readonly Ok:bool;readonly Code:string;readonly Revision:int64;readonly LayoutRevision:int64;
+    readonly Row:int32;readonly ByteOffset:int32;readonly Utf16Offset:int32;
+    readonly LeftQ8:int64;readonly TopQ8:int64;readonly Changed:bool;readonly Clamped:bool;readonly FullyVisible:bool;
+}
+fn BadVisualReveal(code:string)->VisualRevealPlan{
+    return new VisualRevealPlan{Ok:false,Code:code,Revision:0,LayoutRevision:0,Row:-1,ByteOffset:0,Utf16Offset:0,
+        LeftQ8:0,TopQ8:0,Changed:false,Clamped:false,FullyVisible:false};
+}
+fn VisualViewportAxis(origin:int64,extent:int64,minimum:int64,maximum:int64)->bool{
+    // Bound operands before addition, so even arbitrary int64 caller inputs
+    // cannot overflow. Every admitted origin has an in-range far edge.
+    if(!VisualCoordinate(origin)||!VisualCoordinate(minimum)||!VisualCoordinate(maximum)||extent<=0||extent>512000000||
+        minimum>maximum||origin<minimum||origin>maximum){return false;}
+    return VisualCoordinate(maximum+extent);
+}
+fn RevealAxis(start:int64,end:int64,origin:int64,extent:int64)->int64{
+    if(start<origin){return start;}
+    if(end>origin+extent){return end-extent;}
+    return origin;
+}
+fn ClampReveal(value:int64,minimum:int64,maximum:int64)->int64{
+    if(value<minimum){return minimum;}if(value>maximum){return maximum;}return value;
+}
 pub class VisualSelectionPage{Ok:bool;Code:string;Offset:int32;TotalRows:int32;NextOffset:int32;Rects:List<VisualRect>;}
 fn BadVisualPage(code:string)->VisualSelectionPage{return new VisualSelectionPage{Ok:false,Code:code,Offset:0,TotalRows:0,NextOffset:-1,Rects:List.New()};}
 pub class TextDocument {
@@ -786,6 +817,25 @@ pub class TextDocument {
         const caret=self.State.AvailableCaretOrdinal(self.Map,revision);const row=VisualRowForOrdinal(self.Visual,caret,preferPrevious);
         if(row<0||!VisualCoordinate(VisualX(self.Visual,row,caret)+caretWidthQ8)){return BadVisualRect("caret_extent");}
         return MakeVisualRect(self.Visual,self.Map,row,caret,caret,caretWidthQ8);
+    }
+    // Read-only minimal reveal for a caller-measured caret rectangle. The
+    // caller owns the viewport, its bounds and any subsequent scroll/seek;
+    // this does not mutate selection, layout, history or scroll state.
+    // Refuse oversized carets (no implicit partial alignment policy).
+    pub fn PlanVisualCaretReveal(revision:int64,layoutRevision:int64,preferPrevious:bool,caretWidthQ8:int64,viewport:VisualViewportInput)->VisualRevealPlan{
+        const caret=self.VisualCaretRect(revision,layoutRevision,preferPrevious,caretWidthQ8);
+        if(!caret.Ok){return BadVisualReveal(caret.Code);}
+        if(!VisualViewportAxis(viewport.LeftQ8,viewport.WidthQ8,viewport.MinLeftQ8,viewport.MaxLeftQ8)||
+            !VisualViewportAxis(viewport.TopQ8,viewport.HeightQ8,viewport.MinTopQ8,viewport.MaxTopQ8)){return BadVisualReveal("visual_viewport");}
+        if(caret.WidthQ8>viewport.WidthQ8||caret.HeightQ8>viewport.HeightQ8){return BadVisualReveal("visual_caret_oversized");}
+        const right=caret.XQ8+caret.WidthQ8;const bottom=caret.YQ8+caret.HeightQ8;
+        const wantLeft=RevealAxis(caret.XQ8,right,viewport.LeftQ8,viewport.WidthQ8);
+        const wantTop=RevealAxis(caret.YQ8,bottom,viewport.TopQ8,viewport.HeightQ8);
+        const left=ClampReveal(wantLeft,viewport.MinLeftQ8,viewport.MaxLeftQ8);
+        const top=ClampReveal(wantTop,viewport.MinTopQ8,viewport.MaxTopQ8);
+        return new VisualRevealPlan{Ok:true,Code:"",Revision:revision,LayoutRevision:layoutRevision,Row:caret.Row,ByteOffset:caret.StartByte,Utf16Offset:caret.StartUtf16,
+            LeftQ8:left,TopQ8:top,Changed:left!=viewport.LeftQ8||top!=viewport.TopQ8,Clamped:left!=wantLeft||top!=wantTop,
+            FullyVisible:caret.XQ8>=left&&right<=left+viewport.WidthQ8&&caret.YQ8>=top&&bottom<=top+viewport.HeightQ8};
     }
     // Page by intersecting row ordinal, with at most 32 exact rectangles.
     // Zero advance remains a zero-width geometric interval, not fake ink.
