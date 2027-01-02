@@ -240,5 +240,33 @@ Stable publication validates complete input first, then compares the exact order
   font, physical input or other-platform evidence. No default export,
   standalone input dependency graph or package/lock migration.
 
+- Explicit app editing route (opt-in): import `src/TextFlowEditingRoute.wang`
+  directly and create `CreateEditingLayoutRoute()`. The caller supplies the
+  same exact already-bound `TextDocument` and `KeyboardInput` pair to each
+  operation exclusively; no Flow/document/reducer reference is retained and
+  stamps do not authenticate object identity. Reserve a higher layout
+  revision with `BeginLayout` before changing caller-measured geometry;
+  this retires the route immediately, even while the document retains
+  previous detached geometry. It cancels only the matching route-owned
+  reducer drag; actual host capture is the application's responsibility.
+  `PublishFlow` consumes the pending reservation once and installs the
+  exact LTR EGC bridge only with the current drained reducer. A failed new
+  reservation/publication stays retired; use a higher revision, not replay.
+  The publication sequence cutoff rejects pre-publication observations.
+  `DispatchPointer` and `DispatchNavigation` use existing reducer-owned
+  fresh observations and bound-document checks, not caller coordinates or
+  detached hits. Successful receipts establish exact row affinity and
+  selection; vertical preferred-X is carried only for vertical results.
+  Explicitly `BindCaretAffinity` after initial publication or unrelated
+  app selection changes, even at unchanged revisions. `PlanCaretReveal`
+  uses the matching current measured affinity and returns detached geometry;
+  it does not apply scroll. Recompute on selection/affinity/viewport change.
+  Scoped actual official Wang 1.1.0 Linux x64 CWANG=0: both strict ownership
+  checks passed and exact synthetic integration
+  `BoundTextFlowEditingRouteRetiresReflowAndObservation` passed Source and
+  Native 1/1 each, [run 53245762424](https://github.com/neko233-com/wang-gui/actions/runs/53245762424).
+  WBC was not run. No actual widget/renderer/font/physical input, IME,
+  complex shaping, package migration or default export claim.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
