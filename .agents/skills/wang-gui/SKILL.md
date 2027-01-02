@@ -206,5 +206,39 @@ Stable publication validates complete input first, then compares the exact order
   This does not qualify applied scroll or rendering, the old suite, other
   platforms or a package/lock migration; existing input sidecar remains 1.0.11.
 
+- Explicit TextFlow-to-editing bridge (opt-in): import
+  `src/TextFlowInput.wang` directly and call
+  `PrepareLeftToRightGraphemeLayout(document, owner, revision, segmentationRevision, layoutRevision, flow, rowGeometry, maxRows, maxStops)`.
+  The caller exclusively owns the current document, actual complete
+  unelided TextFlow and row geometry for this synchronous call. Restrict it
+  to logical LTR shaping with exactly one Flow cluster per editing EGC;
+  supply `LeftQ8, TopQ8, HeightQ8` per actual row and advances in that same
+  measured content Q8 frame. Validate exact owner/revisions and individual
+  EGC text against bounded document pages (64 KiB and 256 clusters/page);
+  a cluster exceeding the page cap or a mismatched partition refuses, even
+  with identical concatenated text/count. No inferred shaping or per-page
+  segmentation. Validate full actual Flow rows, monotone geometry, mutable
+  offsets, extents and row/stop caps before one existing layout Prepare.
+  Hard LF/CR/CRLF is invisible in Flow display text but is one editing EGC:
+  extend its preceding editing row with duplicate equal-X stops. Repeated
+  breaks produce a middle editing row covering a delimiter; only the actual
+  terminal blank is empty (or the ordinary empty-document row). At equal X
+  the existing hit tie selects the earliest stop; selection of the delimiter
+  has zero-width geometry and copy retains its exact original bytes. Logical
+  hard-line End excludes the delimiter, while measured row End includes it;
+  choose the intended API explicitly. A failed bridge leaves prior layout
+  and selection unchanged. Reprepare with a fresh layout revision when
+  current Flow geometry changes; no retained Flow reference or implicit
+  scroll/input/render operation.
+  Scoped actual official Wang 1.1.0 Linux x64 CWANG=0: strict bridge and
+  fixture ownership checks passed; two exact selected cases
+  `TextFlowEditingBridgeUsesActualHardAndSoftRows` and
+  `TextFlowEditingBridgeRefusesMismatchAndPaginates` passed Source 2/2 and
+  Native 2/2, [run 53243822718](https://github.com/neko233-com/wang-gui/actions/runs/53243822718).
+  WBC was not run. Actual caller-supplied Flow geometry is not authentic
+  renderer/layout, maximal wrapping, widget, bidi/complex shaping, glyph/
+  font, physical input or other-platform evidence. No default export,
+  standalone input dependency graph or package/lock migration.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
