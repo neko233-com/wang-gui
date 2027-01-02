@@ -1,0 +1,79 @@
+// Private actual measurement probe draft. Requires already-authorized exact
+// retained OFL font files and an official native stock0 font-capable package.
+// No renderer, texture, window, image or performance acceptance.
+import "../src/LabelMeasuredFlow.wang" as Measured;
+import "../src/TextFlow.wang" as TextFlow;
+import "../font-engine/src/FontEngine.wang" as FontEngine;
+import "../font-engine/src/LabelSegments.wang" as Segments;
+import "../input/src/Grapheme.wang" as Grapheme;
+
+fn CompareDirect(value:Measured.MeasuredLabelFlow,primary:FontEngine.Face,fallback:FontEngine.Face,pen:int64,baseline:int64,ppem:int32){
+    const label="A 骨";const segment=Segments.SegmentLabel(label,"zh-cn","en");Assert(segment.Ok);
+    Assert(value.Ok);AssertEq(value.Layout.PpemQuarter,ppem);AssertEq(value.TextBytes,5);AssertEq(value.ClusterCount,3);
+    AssertEq(value.LeftQ8,pen*4);AssertEq(value.BaselineQ8,baseline*4);AssertEq(value.Flow.count,1);
+    AssertEq(TextFlow.line_text(value.Flow,0),label);
+    var x=pen;var at:int32=0;
+    for i in 0..segment.Runs.Len(){
+        const r=segment.Runs[i];const script=FontEngine.ScriptTag(r.Script);
+        var run=primary.Shape(r.Text,ppem,FontEngine.DirectionLeftToRight(),script,r.Language,Bytes.New(0),FontEngine.HintNativeNormal());Assert(run.Ok);
+        var face:int32=0;
+        if(run.Missing>0){face=1;run=fallback.Shape(r.Text,ppem,FontEngine.DirectionLeftToRight(),script,r.Language,Bytes.New(0),FontEngine.HintNativeNormal());}
+        Assert(run.Ok&&run.Missing==0);AssertEq(run.InputBytes,r.End-r.Start);
+        for j in 0..run.Glyphs.Len(){
+            Assert(at<3);const measured=value.Layout.Glyphs[at];const actual=run.Glyphs[j];const cluster=value.Flow.clusters.Get(at);
+            const byteStarts:[int32]=[0,1,2];
+            AssertEq(measured.Glyph,actual.Glyph);AssertEq(measured.Face,face);
+            AssertEq(measured.Cluster,r.Start+actual.Cluster);AssertEq(measured.Cluster,byteStarts[at]);
+            AssertEq(measured.XAdvanceQ6,actual.XAdvanceQ6);AssertEq(measured.YAdvanceQ6,actual.YAdvanceQ6);
+            Assert(actual.XAdvanceQ6>=0);AssertEq(actual.YAdvanceQ6,0);
+            AssertEq(cluster.offset,(x-pen)*4);AssertEq(cluster.advance,(actual.XAdvanceQ6 as int64)*4);
+            Assert(TextFlow.caret(value.Flow,at as int64));AssertEq(value.Flow.x,(x-pen)*4);
+            Io.Println("MEASURE ppem="+ToString(ppem)+" ordinal="+ToString(at)+" cluster="+ToString(measured.Cluster)+
+                " glyph="+ToString(actual.Glyph)+" face="+ToString(face)+" x_advance_q6="+ToString(actual.XAdvanceQ6)+
+                " x_stop_q8="+ToString(value.LeftQ8+value.Flow.x));
+            x+=actual.XAdvanceQ6 as int64;at+=1;
+        }
+    }
+    AssertEq(at,3);AssertEq(at,value.Layout.Glyphs.Len());
+    AssertEq(value.Layout.EndPenXQ6,x);AssertEq(value.Layout.EndPenYQ6,baseline);
+    AssertEq(value.EndXQ8,x*4);AssertEq(value.Flow.extent,(x-pen)*4);
+    Assert(TextFlow.caret(value.Flow,3));AssertEq(value.Flow.x,value.EndXQ8-value.LeftQ8);
+    Io.Println("MEASURE_TOTAL ppem="+ToString(ppem)+" glyphs="+ToString(at)+" end_pen_q6="+ToString(x)+" end_pen_q8="+ToString(value.EndXQ8));
+}
+fn main(){
+    const sansPin="d45f67f0a7c0ca3f256950777ce6a61cc7ce5f9696d02900cbbaac25f8aa7d16";
+    const serifPin="c358a69de3df5f423a8946a7b03e3126fb6ba116f1130a463455b4e39e1f0742";
+    const sans=FontEngine.OpenCachedFont("fonts/NotoSansSC-Regular.ttf",sansPin,0,32,65536);
+    const serif=FontEngine.OpenCachedFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0,32,65536);Assert(sans.Ready()&&serif.Ready());
+    const g=Grapheme.Create();const label="A 骨";
+    const exact=g.SegmentText(label,8,8);Assert(exact.IsValid());AssertEq(exact.ClusterCount(),3);
+    AssertEq(exact.ByteAt(0),0);AssertEq(exact.ByteAt(1),1);AssertEq(exact.ByteAt(2),2);AssertEq(exact.ByteAt(3),5);AssertEq(exact.Utf16At(3),3);
+    const a=Measured.PrepareScaledLabelFlow(sans,serif,g,label,"zh-cn","en",768,125,100,785,3072,65536);
+    const b=Measured.PrepareScaledLabelFlow(sans,serif,g,label,"zh-cn","en",768,125,150,785,3072,65536);
+    Assert(a.Ok&&b.Ok);
+    // Actual admitted engine segmenter allows q+acute; prove direct glyph
+    // cardinality is not one EGC before accepting this refusal as evidence.
+    const markText="q\u{0301}";
+    const markSeg=g.SegmentText(markText,8,8);Assert(markSeg.IsValid());AssertEq(markSeg.ClusterCount(),1);
+    const mark=Measured.PrepareScaledLabelFlow(sans,serif,g,markText,"zh-cn","en",768,125,100,785,3072,65536);
+    Assert(!mark.Ok);Assert(mark.Code=="LabelEditingClusterCount"||mark.Code=="LabelEditingClusterShape");
+    Assert(!mark.Layout.Ok);AssertEq(mark.Flow.count,0);
+    const unsupported=Measured.PrepareScaledLabelFlow(sans,serif,g,"A\u{1F600}","zh-cn","en",768,125,100,785,3072,65536);
+    Assert(!unsupported.Ok);AssertEq(unsupported.Flow.count,0);
+    Assert(!Measured.PrepareScaledLabelFlow(sans,serif,g,label,"zh-cn","en",768,125,100,64000001,3072,65536).Ok);
+    const cs=FontEngine.CloseCache(sans);const cf=FontEngine.CloseCache(serif);
+    Assert(Result.UnwrapOr(cs,false)&&Result.UnwrapOr(cf,false));
+    // Independent direct uncached font shaping, same exact authorized pins.
+    // Retained paired measurement must still agree after cache closure.
+    const directSans=FontEngine.OpenFont("fonts/NotoSansSC-Regular.ttf",sansPin,0);
+    const directSerif=FontEngine.OpenFont("fonts/NotoSerifSC-Regular.ttf",serifPin,0);Assert(directSans.Ready()&&directSerif.Ready());
+    CompareDirect(a,directSans,directSerif,785,3072,60);
+    CompareDirect(b,directSans,directSerif,785,3072,90);
+    var directMark=directSans.Shape(markText,60,FontEngine.DirectionLeftToRight(),FontEngine.ScriptTag("Latn"),"en",Bytes.New(0),FontEngine.HintNativeNormal());Assert(directMark.Ok);
+    if(directMark.Missing>0){directMark=directSerif.Shape(markText,60,FontEngine.DirectionLeftToRight(),FontEngine.ScriptTag("Latn"),"en",Bytes.New(0),FontEngine.HintNativeNormal());}
+    Assert(directMark.Ok&&directMark.Missing==0);
+    Assert(directMark.Glyphs.Len()!=1||directMark.Glyphs[0].Cluster!=0||directMark.Glyphs[0].XAdvanceQ6<0||directMark.Glyphs[0].YAdvanceQ6!=0);
+    Io.Println("MEASURE_REFUSAL one_egc glyphs="+ToString(directMark.Glyphs.Len())+" code="+mark.Code);
+    const ds=FontEngine.Close(directSans);const df=FontEngine.Close(directSerif);Assert(Result.UnwrapOr(ds,false)&&Result.UnwrapOr(df,false));
+    Io.Println("MEASURE_PASS exact_one_line_ltr_provider_advances");
+}

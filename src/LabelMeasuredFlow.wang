@@ -1,0 +1,84 @@
+// Explicit one-line measured editing geometry from the existing fresh stock0
+// font label. Only a proved one-glyph-per-exact-EGC horizontal LTR subset;
+// no ligature splitting, inferred widths, renderer or font substitution.
+import "TextFlow.wang" as TextFlow;
+import "../font-engine/src/FontEngine.wang" as FontEngine;
+import "../font-engine/src/LabelLayout.wang" as LabelLayout;
+import "../input/src/Grapheme.wang" as Grapheme;
+
+pub class MeasuredLabelFlow {
+    readonly Ok:bool;readonly Code:string;readonly Layout:LabelLayout.LabelLayout;
+    // Caller-owned one-line Flow in physical Q8, corresponding to this
+    // exact fresh layout. Treat its geometry as sampled; do not reflow it
+    // independently of the actual label placement or change its clusters.
+    readonly Flow:TextFlow.Flow;
+    readonly LeftQ8:int64;readonly BaselineQ8:int64;readonly EndXQ8:int64;
+    readonly TextBytes:int32;readonly ClusterCount:int32;
+}
+fn Bad(code:string)->MeasuredLabelFlow{
+    const layout=new LabelLayout.LabelLayout{Ok:false,Code:code,PpemQuarter:0,EndPenXQ6:0,EndPenYQ6:0,PrimaryDigest:"",FallbackDigest:"",
+        PrimaryFaceIndex:0,FallbackFaceIndex:0,Glyphs:[],Masks:[],AlphaBytes:0};
+    return new MeasuredLabelFlow{Ok:false,Code:code,Layout:layout,Flow:TextFlow.create(),LeftQ8:0,BaselineQ8:0,EndXQ8:0,
+        TextBytes:0,ClusterCount:0};
+}
+// Q8 editing coordinates are admitted only in +/-256,000,000. Check Q6
+// before multiplying by four; no pixel rounding or physical-size fallback.
+fn EditingPenQ6(value:int64)->bool{return value>= -64000000&&value<=64000000;}
+// The caller owns both exact already-open CachedFont objects and segmenter
+// exclusively during this synchronous call. Use the existing checked
+// destination-scale label evaluator, including its original fallback,
+// hinting, mask and budget contracts. It may warm its independent caches on
+// failure; this publishes no partial Flow or layout. The paired accepted
+// layout is not rerasterized, moved, resampled or altered by this bridge.
+// The app supplies independently measured top/height for editing rows;
+// baseline and horizontal pen do not prove a line-box or actual widget.
+pub fn PrepareScaledLabelFlow(primary:FontEngine.CachedFont,fallback:FontEngine.CachedFont,segmenter:Grapheme.Segmenter,text:string,
+    hanLanguage:string,latinLanguage:string,logicalQ6:int32,dpiPercent:int32,zoomPercent:int32,
+    penXQ6:int64,baselineYQ6:int64,maxAlphaBytes:int64)->MeasuredLabelFlow{
+    if(text.Len()>4096||!EditingPenQ6(penXQ6)||!EditingPenQ6(baselineYQ6)){return Bad("LabelEditingInputLimit");}
+    const raw=text.AsBytes();if(raw.Len()>4096){return Bad("LabelEditingInputLimit");}
+    const segmentation=segmenter.SegmentBytes(raw,4096,1025);
+    if(!segmentation.IsValid()){return Bad(segmentation.Code());}
+    const ppem=FontEngine.DestinationPpemQuarter(logicalQ6,dpiPercent,zoomPercent);
+    if(ppem<32||ppem>256){return Bad("LabelEditingScale");}
+    const layout=LabelLayout.PrepareScaledLabel(primary,fallback,text,hanLanguage,latinLanguage,logicalQ6,dpiPercent,zoomPercent,penXQ6,baselineYQ6,maxAlphaBytes);
+    if(!layout.Ok){return Bad(layout.Code);}
+    if(layout.PpemQuarter!=ppem){return Bad("LabelEditingScale");}
+    // Keep the freshly produced Layout in this owning scope: a helper
+    // receiving it as a borrowed parameter cannot return that alias.
+    if(!segmentation.IsValid()||!EditingPenQ6(penXQ6)||!EditingPenQ6(baselineYQ6)||
+        !EditingPenQ6(layout.EndPenXQ6)||layout.EndPenYQ6!=baselineYQ6){return Bad("LabelEditingPen");}
+    const count=segmentation.ClusterCount();
+    if(count<0||count>1024||layout.Glyphs.Len()!=count||
+        segmentation.ByteAt(0)!=0||segmentation.ByteAt(count)!=raw.Len()){return Bad("LabelEditingClusterCount");}
+    var pen=penXQ6;
+    // Validate the complete fresh run before materializing any Flow.
+    // Absolute byte ordinal equality forbids a merged/missing/multiple
+    // glyph, reordered cluster, or guessed caret inside a shaped glyph.
+    for i in 0..count{
+        const glyph=layout.Glyphs[i];
+        const a=segmentation.ByteAt(i);const b=segmentation.ByteAt(i+1);
+        if(a<0||b<=a||b>raw.Len()||glyph.Cluster!=a||glyph.Glyph<1||glyph.Face<0||glyph.Face>1||
+            glyph.XAdvanceQ6<0||glyph.YAdvanceQ6!=0){return Bad("LabelEditingClusterShape");}
+        // The previous pen was bounded and advance is a nonnegative int32;
+        // addition cannot overflow int64. Reject outside Q8 editor range.
+        pen+=glyph.XAdvanceQ6 as int64;
+        if(!EditingPenQ6(pen)){return Bad("LabelEditingPen");}
+    }
+    if(pen!=layout.EndPenXQ6){return Bad("LabelEditingPenMismatch");}
+    const extent=(pen-penXQ6)*4;
+    const flow=TextFlow.create();
+    for i in 0..count{
+        const a=segmentation.ByteAt(i);const b=segmentation.ByteAt(i+1);
+        const clusterText=raw.Slice(a,b).AsString();
+        // SegmentLabel admits only its exact one-line Han/Latin scope;
+        // never normalize or turn a control into a measured glyph.
+        if(clusterText.Contains("\r")||clusterText.Contains("\n")||
+            !TextFlow.append_cluster(flow,clusterText,(layout.Glyphs[i].XAdvanceQ6 as int64)*4,false)){return Bad("LabelEditingFlow");}
+    }
+    if(flow.length!=count||flow.extent!=extent||!TextFlow.layout(flow,extent,0,"none","clip",0)||flow.truncated||flow.count!=1){return Bad("LabelEditingFlow");}
+    const line=flow.lines.Get(0);
+    if(line.first!=0||line.last!=count||line.left!=count||line.right!=count||line.marked||line.width!=extent||line.prefix!=extent){return Bad("LabelEditingFlow");}
+    return new MeasuredLabelFlow{Ok:true,Code:"",Layout:layout,Flow:flow,LeftQ8:penXQ6*4,BaselineQ8:baselineYQ6*4,EndXQ8:pen*4,
+        TextBytes:raw.Len(),ClusterCount:count};
+}
