@@ -1,0 +1,136 @@
+// Opt-in app-facing route for an exact bound document/reducer pair and
+// caller-measured LTR Flow. No root Gui export, OS capture, renderer, input
+// provider, shaping, implicit scrolling or IME handling is introduced.
+import "TextFlow.wang" as TextFlow;
+import "TextFlowInput.wang" as TextFlowInput;
+import "../input/src/Input.wang" as Input;
+import "../input/src/TextSelection.wang" as TextSelection;
+
+fn Bound(span:TextSelection.SelectionSpan,status:Input.KeyboardStatus,revision:int64,segmentationRevision:int64)->bool{
+    return span.Ok&&!span.PendingEdit&&!span.PreeditActive&&span.Owner>0&&span.Revision==revision&&
+        span.SegmentationRevision==segmentationRevision&&status.Valid&&!status.Closed&&status.Focused&&!status.Hidden&&
+        !status.ResetPending&&status.TextArmed&&!status.PreeditActive&&status.Target==span.Owner&&status.SurfaceHandle>0&&status.TargetRevision>0;
+}
+fn RefusedReveal(code:string)->TextSelection.VisualRevealPlan{
+    return new TextSelection.VisualRevealPlan{Ok:false,Code:code,Revision:0,LayoutRevision:0,Row:-1,ByteOffset:0,Utf16Offset:0,
+        LeftQ8:0,TopQ8:0,Changed:false,Clamped:false,FullyVisible:false};
+}
+pub class EditingLayoutRoute{
+    private HighWater:int64;private Pending:bool;private Active:bool;private Owner:int64;private Revision:int64;private SegmentationRevision:int64;
+    private Surface:int64;private Scope:int64;private TargetRevision:int64;private Cutoff:int64;
+    private Row:int32;private Anchor:int32;private Caret:int32;private Preferred:bool;private PreferredX:int64;private PointerSession:int64;
+    fn ClearAffinity(){self.Row= -1;self.Anchor= -1;self.Caret= -1;self.Preferred=false;self.PreferredX=0;}
+    fn Context(status:Input.KeyboardStatus,span:TextSelection.SelectionSpan)->bool{
+        return Bound(span,status,self.Revision,self.SegmentationRevision)&&span.Owner==self.Owner&&
+            status.SurfaceHandle==self.Surface&&status.Scope==self.Scope&&status.TargetRevision==self.TargetRevision;
+    }
+    fn Current(layoutRevision:int64,status:Input.KeyboardStatus,span:TextSelection.SelectionSpan)->bool{
+        return self.Active&&layoutRevision==self.HighWater&&self.Context(status,span);
+    }
+    fn Affinity(span:TextSelection.SelectionSpan)->bool{return self.Row>=0&&span.Anchor==self.Anchor&&span.Caret==self.Caret;}
+    fn Track(document:TextSelection.TextDocument,row:int32,byteOffset:int32,utf16Offset:int32){
+        const span=document.Span();
+        if(row<0||!span.Ok||span.Owner!=self.Owner||span.Revision!=self.Revision||span.SegmentationRevision!=self.SegmentationRevision||
+            span.CaretByte!=byteOffset||span.CaretUtf16!=utf16Offset){self.ClearAffinity();return;}
+        self.Row=row;self.Anchor=span.Anchor;self.Caret=span.Caret;
+    }
+    // Reserve the next monotone layout revision BEFORE changing caller
+    // measurement. A new reservation retires route geometry immediately,
+    // even if the document still holds its previous detached layout. A
+    // failed higher reservation remains blocked; no same-generation retry.
+    // Caller handles any real host capture separately. This cancels only a
+    // still-active reducer drag previously admitted through this route.
+    pub fn BeginLayout(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,revision:int64,segmentationRevision:int64,layoutRevision:int64)->bool{
+        if(layoutRevision<=self.HighWater||layoutRevision<=0){return false;}
+        self.HighWater=layoutRevision;self.Active=false;self.Pending=false;self.ClearAffinity();
+        const status=keyboard.Status();const span=document.Span();
+        if(!Bound(span,status,revision,segmentationRevision)){return false;}
+        const session=keyboard.ActiveVisualPointerSession();
+        if(session>0){
+            if(session!=self.PointerSession||status.SurfaceHandle!=self.Surface||status.Scope!=self.Scope||
+                status.TargetRevision!=self.TargetRevision||span.Owner!=self.Owner||!keyboard.CancelVisualPointer(session)){return false;}
+        }
+        self.PointerSession=0;self.Owner=span.Owner;self.Revision=revision;self.SegmentationRevision=segmentationRevision;
+        self.Surface=status.SurfaceHandle;self.Scope=status.Scope;self.TargetRevision=status.TargetRevision;
+        self.Cutoff=0;self.Pending=true;return true;
+    }
+    // Consume a reservation once. Only a drained current reducer and an
+    // exact Bridge installation activate it. Stale queued events cannot be
+    // reinterpreted against the newer geometry: dispatch requires a later
+    // delivered observation than this publication cutoff.
+    pub fn PublishFlow(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,layoutRevision:int64,flow:TextFlow.Flow,rows:ReadOnlyList<TextFlowInput.TextFlowRowGeometry>,maxRows:int32,maxStops:int32)->bool{
+        if(!self.Pending||layoutRevision!=self.HighWater){return false;}
+        self.Pending=false;
+        const status=keyboard.Status();const span=document.Span();
+        if(!self.Context(status,span)||status.LastDeliveredSequence!=status.LastSequence||
+            keyboard.ActiveVisualPointerSession()!=0){return false;}
+        if(!TextFlowInput.PrepareLeftToRightGraphemeLayout(document,self.Owner,self.Revision,self.SegmentationRevision,
+            layoutRevision,flow,rows,maxRows,maxStops)){return false;}
+        self.Cutoff=status.LastDeliveredSequence;self.Active=true;return true;
+    }
+    // Explicitly establish an initial/current caret affinity after publication
+    // or an unrelated app selection action. No cached caret or pointer is
+    // treated as input authority. The application owns affinity policy.
+    pub fn BindCaretAffinity(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,layoutRevision:int64,preferPrevious:bool)->bool{
+        const status=keyboard.Status();const span=document.Span();
+        if(!self.Current(layoutRevision,status,span)){return false;}
+        self.ClearAffinity();
+        const rect=document.VisualCaretRect(self.Revision,layoutRevision,preferPrevious,1);
+        if(!rect.Ok){return false;}
+        self.Track(document,rect.Row,rect.StartByte,rect.StartUtf16);return self.Row>=0;
+    }
+    fn RefusePointer(keyboard:Input.KeyboardInput,code:string)->Input.VisualPointerResult{
+        return new Input.VisualPointerResult{Ok:false,Code:code,Consumed:false,Dragging:keyboard.ActiveVisualPointerSession()>0,
+            Session:0,Hit:TextSelection.RefusedVisualHit(code)};
+    }
+    // Only the latest internally reduced observation is admitted by Input.
+    // CaptureOwned remains the existing trusted app assertion, not native
+    // capture. No caller coordinates, detached hit or old event are replayed.
+    pub fn DispatchPointer(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,layoutRevision:int64,serial:int64,session:int64,captureOwned:bool)->Input.VisualPointerResult{
+        const status=keyboard.Status();const span=document.Span();
+        if(!self.Current(layoutRevision,status,span)||status.LastDeliveredSequence<=self.Cutoff){return self.RefusePointer(keyboard,"editing_layout_unavailable");}
+        const active=keyboard.ActiveVisualPointerSession();
+        if(active>0&&active!=self.PointerSession){return self.RefusePointer(keyboard,"editing_pointer_not_owned");}
+        if(active==0){self.PointerSession=0;}
+        const result=keyboard.DispatchVisualPointer(document,self.Scope,self.Revision,layoutRevision,serial,session,captureOwned);
+        if(result.Ok){
+            self.PointerSession=keyboard.ActiveVisualPointerSession();
+            self.Preferred=false;self.PreferredX=0;self.Track(document,result.Hit.Row,result.Hit.ByteOffset,result.Hit.Utf16Offset);
+        }else if(keyboard.ActiveVisualPointerSession()==0){self.PointerSession=0;}
+        return result;
+    }
+    pub fn DispatchNavigation(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,layoutRevision:int64,serial:int64)->TextSelection.VisualKeyResult{
+        const status=keyboard.Status();const span=document.Span();
+        if(!self.Current(layoutRevision,status,span)||status.LastDeliveredSequence<=self.Cutoff||
+            !self.Affinity(span)||keyboard.ActiveVisualPointerSession()!=0){return TextSelection.RefusedVisualKey("editing_navigation_unavailable");}
+        self.PointerSession=0;
+        const result=keyboard.DispatchVisualNavigation(document,self.Scope,self.Revision,serial,layoutRevision,self.Row,self.Preferred,self.PreferredX);
+        if(result.Ok){
+            self.Track(document,result.Row,result.ByteOffset,result.Utf16Offset);
+            self.Preferred=self.Row>=0&&(result.Command=="VisualRowNext"||result.Command=="VisualRowPrevious");
+            self.PreferredX=0;if(self.Preferred){self.PreferredX=result.PreferredXQ8;}
+        }
+        return result;
+    }
+    // Detached plan only; even unchanged document/layout revision does not
+    // make a plan reusable after selection, affinity or viewport changes.
+    pub fn PlanCaretReveal(document:TextSelection.TextDocument,keyboard:Input.KeyboardInput,layoutRevision:int64,caretWidthQ8:int64,viewport:TextSelection.VisualViewportInput)->TextSelection.VisualRevealPlan{
+        const status=keyboard.Status();const span=document.Span();
+        if(!self.Current(layoutRevision,status,span)||!self.Affinity(span)){return RefusedReveal("editing_affinity_unavailable");}
+        const earlier=document.VisualCaretRect(self.Revision,layoutRevision,true,caretWidthQ8);
+        if(earlier.Ok&&earlier.Row==self.Row){return document.PlanVisualCaretReveal(self.Revision,layoutRevision,true,caretWidthQ8,viewport);}
+        const later=document.VisualCaretRect(self.Revision,layoutRevision,false,caretWidthQ8);
+        if(later.Ok&&later.Row==self.Row){return document.PlanVisualCaretReveal(self.Revision,layoutRevision,false,caretWidthQ8,viewport);}
+        return RefusedReveal("editing_caret_geometry_unavailable");
+    }
+}
+// Application already owns and binds this exact reducer/document pair; it
+// does not use a second route or direct dispatch concurrently. Reserve a new
+// revision before reflow, use fresh events after publication, rebind affinity
+// after unrelated app selection changes; route retains no Flow, document or
+// keyboard references. Stamps are not authentication of object identity:
+// caller supplies the same exact already-bound pair for each operation.
+pub fn CreateEditingLayoutRoute()->EditingLayoutRoute{
+    return new EditingLayoutRoute{HighWater:0,Pending:false,Active:false,
+        Owner:0,Revision:0,SegmentationRevision:0,Surface:0,Scope:0,TargetRevision:0,Cutoff:0,Row:-1,Anchor:-1,Caret:-1,Preferred:false,PreferredX:0,PointerSession:0};
+}
