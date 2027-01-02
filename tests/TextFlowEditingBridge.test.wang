@@ -1,0 +1,146 @@
+import "../src/TextFlow.wang" as TextFlow;
+import "../src/TextFlowInput.wang" as Bridge;
+import "../input/src/TextSelection.wang" as Selection;
+import "../input/src/Grapheme.wang" as Grapheme;
+
+fn Row(left:int64,top:int64,height:int64)->Bridge.TextFlowRowGeometry{
+    return new Bridge.TextFlowRowGeometry{LeftQ8:left,TopQ8:top,HeightQ8:height};
+}
+fn TwoRows()->List<Bridge.TextFlowRowGeometry>{
+    const rows:List<Bridge.TextFlowRowGeometry> = List.New();rows.Push(Row(100,0,256));rows.Push(Row(40,300,256));return rows;
+}
+fn HardFlow()->TextFlow.Flow{
+    const flow=TextFlow.create();Assert(TextFlow.append(flow,"汉",256));Assert(TextFlow.append(flow,"\u{1F600}",512));
+    // TextFlow itself converts an actual hard cluster to zero advance.
+    Assert(TextFlow.append(flow,"\r\n",777));Assert(TextFlow.layout(flow,1024,0,"cluster","clip",0));return flow;
+}
+@Test
+fn TextFlowEditingBridgeUsesActualHardAndSoftRows(){
+    const g=Grapheme.Create();
+    const flow=HardFlow();const doc=Selection.CreateDocument(g,201,1,1,"汉\u{1F600}\r\n",64,64,7);
+    const rows=TwoRows();
+    AssertEq(flow.count,2);AssertEq(flow.clusters.Get(2).advance,0);
+    AssertEq(flow.lines.Get(0).first,0);AssertEq(flow.lines.Get(0).last,2);
+    AssertEq(flow.lines.Get(1).first,3);AssertEq(flow.lines.Get(1).last,3);
+    AssertEq(TextFlow.line_text(flow,0),"汉\u{1F600}");AssertEq(TextFlow.line_text(flow,1),"");
+    // Display-derived byte endpoints [0,7] / [9,9] omit real CRLF.
+    // Even supplying the right total number of X stops cannot bridge that
+    // editing gap. The actual adapter uses the Flow and its doc, not these rows.
+    const rawRows:List<Selection.VisualRowInput> = List.New();
+    rawRows.Push(new Selection.VisualRowInput{StartByte:0,EndByte:7,TopQ8:0,HeightQ8:256});
+    rawRows.Push(new Selection.VisualRowInput{StartByte:9,EndByte:9,TopQ8:300,HeightQ8:256});
+    const rawStops:List<int64> = List.New();rawStops.Push(100);rawStops.Push(356);rawStops.Push(868);rawStops.Push(868);rawStops.Push(40);
+    Assert(!doc.PrepareVisualLayoutWithTerminalLine(1,1,rawRows,rawStops,2,5));
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(doc,201,1,1,1,flow,rows,2,5));
+    const tie=doc.HitVisualCaret(1,1,868,0);const past=doc.HitVisualCaret(1,1,869,0);
+    Assert(tie.Ok&&past.Ok);AssertEq(tie.ByteOffset,7);AssertEq(tie.Utf16Offset,3);AssertEq(past.ByteOffset,9);AssertEq(past.XQ8,868);
+    const tail=doc.HitVisualCaret(1,1,40,300);Assert(tail.Ok);AssertEq(tail.ByteOffset,9);AssertEq(tail.Utf16Offset,5);AssertEq(tail.Row,1);
+    Assert(!doc.SetCaretByte(1,8,false));Assert(doc.SetCaretFromVisualHit(1,1,868,0,false).Ok);
+    Assert(doc.MoveHardLineEdge(1,true,false));AssertEq(doc.Span().CaretByte,7);
+    const measured=doc.MoveVisualRowEdge(1,1,0,true,false);Assert(measured.Ok);AssertEq(measured.ByteOffset,9);
+    const earlier=doc.VisualCaretRect(1,1,true,128);const later=doc.VisualCaretRect(1,1,false,128);
+    Assert(earlier.Ok&&later.Ok);AssertEq(earlier.Row,0);AssertEq(earlier.XQ8,868);AssertEq(later.Row,1);AssertEq(later.XQ8,40);
+    const down=doc.MoveVisualRows(1,1,0,1,false,false,0);Assert(down.Ok);AssertEq(down.Row,1);AssertEq(down.ByteOffset,9);
+    const up=doc.MoveVisualRows(1,1,1,-1,false,true,down.PreferredXQ8);Assert(up.Ok);AssertEq(up.ByteOffset,7);
+    Assert(doc.SetCaretByte(1,9,true));
+    const selection=doc.VisualSelectionRects(1,1,0,32);
+    Assert(selection.Ok);AssertEq(selection.Rects.Len(),1);
+    AssertEq(selection.Rects.Get(0).StartByte,7);AssertEq(selection.Rects.Get(0).EndByte,9);AssertEq(selection.Rects.Get(0).WidthQ8,0);
+    AssertEq(doc.SelectedText(1,2).Text,"\r\n");
+    Assert(doc.SetCaretFromVisualHit(1,1,40,300,false).Ok);
+    AssertEq(doc.MoveVisualRowEdge(1,1,1,false,false).ByteOffset,9);
+    AssertEq(doc.MoveVisualRowEdge(1,1,1,true,false).ByteOffset,9);
+    AssertEq(TextFlow.line_text(flow,0),"汉\u{1F600}");AssertEq(TextFlow.line_text(flow,1),"");
+
+    // Actual repeated break flow has middle display-only empty row, which
+    // consumes the second CRLF in editing coordinates; only EOF is empty.
+    Assert(TextFlow.append(flow,"\r\n",0));Assert(TextFlow.layout(flow,1024,0,"cluster","clip",0));
+    AssertEq(flow.count,3);AssertEq(flow.lines.Get(1).first,3);AssertEq(flow.lines.Get(1).last,3);
+    AssertEq(flow.lines.Get(2).first,4);AssertEq(flow.lines.Get(2).last,4);
+    AssertEq(TextFlow.line_text(flow,1),"");AssertEq(TextFlow.line_text(flow,2),"");
+    const twice=Selection.CreateDocument(g,202,1,1,"汉\u{1F600}\r\n\r\n",64,64,9);
+    rows.Push(Row(70,600,256));
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(twice,202,1,1,1,flow,rows,3,7));
+    const middle=twice.HitVisualCaret(1,1,40,300);const after=twice.HitVisualCaret(1,1,41,300);
+    const eof=twice.HitVisualCaret(1,1,70,600);
+    Assert(middle.Ok&&after.Ok&&eof.Ok);AssertEq(middle.ByteOffset,9);AssertEq(middle.Utf16Offset,5);
+    AssertEq(after.ByteOffset,11);AssertEq(after.XQ8,40);AssertEq(eof.ByteOffset,11);AssertEq(eof.Utf16Offset,7);
+    Assert(twice.MoveHardLineEdge(1,true,false));AssertEq(twice.Span().CaretByte,9);
+    const end=twice.MoveVisualRowEdge(1,1,1,true,true);Assert(end.Ok);AssertEq(end.ByteOffset,11);
+    const copy=twice.SelectedText(1,2);Assert(copy.Ok);AssertEq(copy.Text,"\r\n");
+    const middleSelection=twice.VisualSelectionRects(1,1,0,32);
+    Assert(middleSelection.Ok);AssertEq(middleSelection.Rects.Len(),1);AssertEq(middleSelection.Rects.Get(0).Row,1);
+    AssertEq(middleSelection.Rects.Get(0).WidthQ8,0);
+    AssertEq(twice.VisualCaretRect(1,1,true,128).Row,1);AssertEq(twice.VisualCaretRect(1,1,false,128).Row,2);
+
+    // Soft wrap is a shared boundary without an editing hard-break gap.
+    const soft=TextFlow.create();Assert(TextFlow.append(soft,"汉",256));Assert(TextFlow.append(soft,"\u{1F600}",512));
+    Assert(TextFlow.layout(soft,512,0,"cluster","clip",0));AssertEq(soft.count,2);Assert(!soft.truncated);
+    AssertEq(soft.lines.Get(0).last,1);AssertEq(soft.lines.Get(1).first,1);
+    const sd=Selection.CreateDocument(g,203,1,1,"汉\u{1F600}",64,64,3);
+    const softRows=TwoRows();Assert(Bridge.PrepareLeftToRightGraphemeLayout(sd,203,1,1,1,soft,softRows,2,4));
+    const before=sd.VisualCaretRect(1,1,true,128);const following=sd.VisualCaretRect(1,1,false,128);
+    Assert(before.Ok&&following.Ok);AssertEq(before.Row,0);AssertEq(before.XQ8,356);AssertEq(following.Row,1);AssertEq(following.XQ8,40);
+    // Empty document uses ordinary one-row layout, not a fabricated break.
+    const empty=TextFlow.create();Assert(TextFlow.layout(empty,0,0,"none","clip",0));
+    const er:List<Bridge.TextFlowRowGeometry> = List.New();er.Push(Row(12,0,256));
+    const ed=Selection.CreateDocument(g,204,1,1,"",64,64,0);
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(ed,204,1,1,1,empty,er,1,1));
+    const emptyHit=ed.HitVisualCaret(1,1,12,0);Assert(emptyHit.Ok);AssertEq(emptyHit.ByteOffset,0);
+    const breaks:[string]=["\r","\n"];
+    for i in 0..breaks.Len(){
+        const one=TextFlow.create();Assert(TextFlow.append(one,"汉",256));Assert(TextFlow.append(one,breaks[i],0));Assert(TextFlow.layout(one,256,0,"none","clip",0));
+        const id=205+(i as int64);const bd=Selection.CreateDocument(g,id,1,1,"汉"+breaks[i],64,64,4);
+        Assert(Bridge.PrepareLeftToRightGraphemeLayout(bd,id,1,1,1,one,softRows,2,4));
+        const hit=bd.HitVisualCaret(1,1,40,300);Assert(hit.Ok);AssertEq(hit.ByteOffset,4);AssertEq(hit.Utf16Offset,2);
+    }
+}
+
+@Test
+fn TextFlowEditingBridgeRefusesMismatchAndPaginates(){
+    const g=Grapheme.Create();const flow=HardFlow();const rows=TwoRows();
+    const doc=Selection.CreateDocument(g,210,1,1,"汉\u{1F600}\r\n",64,64,9);
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,1,flow,rows,2,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,1,flow,rows,2,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,211,1,1,2,flow,rows,2,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,2,1,2,flow,rows,2,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,2,2,flow,rows,2,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,1,5));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,4));
+    const badRows=TwoRows();badRows.Set(1,Row(40,200,256));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,badRows,2,5));
+    badRows.Set(1,Row(40,300,9223372036854775807));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,badRows,2,5));
+    badRows.Set(0,Row(256000000,0,256));badRows.Set(1,Row(40,300,256));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,badRows,2,5));
+    flow.clusters.Get(0).text="文";Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));flow.clusters.Get(0).text="汉";
+    flow.clusters.Get(1).offset=0;Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));flow.clusters.Get(1).offset=256;
+    flow.clusters.Get(2).hard=false;Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));flow.clusters.Get(2).hard=true;
+    flow.lines.Get(0).last=3;Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));flow.lines.Get(0).last=2;
+    flow.lines.Get(0).marked=true;Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));flow.lines.Get(0).marked=false;
+    flow.count=1;const missing:List<Bridge.TextFlowRowGeometry> = List.New();missing.Push(Row(100,0,256));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,missing,1,4));flow.count=2;
+    Assert(TextFlow.layout(flow,200,0,"none","clip",0));Assert(flow.truncated);
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));
+    Assert(TextFlow.layout(flow,1024,0,"cluster","clip",0));Assert(!flow.truncated);
+    Assert(doc.UpdatePreedit(1,1,"拼",0,3,8));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));Assert(doc.CancelPreedit(1,2));
+    Assert(doc.PlanEdit(1,3,"Replace","x",64).Ok);
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));Assert(doc.AbortPlan(3));
+    Assert(doc.HitVisualCaret(1,1,40,300).Ok);Assert(!doc.HitVisualCaret(1,2,40,300).Ok);
+    AssertEq(doc.Span().CaretByte,9);Assert(Bridge.PrepareLeftToRightGraphemeLayout(doc,210,1,1,2,flow,rows,2,5));
+    // Same concatenation and cluster count, wrong EGC partition.
+    const wrong=TextFlow.create();Assert(TextFlow.append(wrong,"a",100));Assert(TextFlow.append(wrong,"\u{0301}b",100));
+    Assert(TextFlow.layout(wrong,200,0,"none","clip",0));
+    const wd=Selection.CreateDocument(g,212,1,1,"a\u{0301}b",64,64,0);
+    const single:List<Bridge.TextFlowRowGeometry> = List.New();single.Push(Row(0,0,256));
+    Assert(!Bridge.PrepareLeftToRightGraphemeLayout(wd,212,1,1,1,wrong,single,1,3));
+    // Tiny 257-byte page crossing; no giant data, verifies exact page cursor
+    // progress and full doc admission beyond the 256-cluster page cap.
+    const paged=TextFlow.create();var text="";
+    for i in 0..257{Assert(TextFlow.append(paged,"a",1));text+="a";}
+    Assert(TextFlow.layout(paged,257,0,"none","clip",0));
+    const pd=Selection.CreateDocument(g,213,1,1,text,512,512,257);
+    Assert(Bridge.PrepareLeftToRightGraphemeLayout(pd,213,1,1,1,paged,single,1,258));
+    const hit=pd.HitVisualCaret(1,1,257,0);Assert(hit.Ok);AssertEq(hit.ByteOffset,257);AssertEq(hit.Utf16Offset,257);
+}

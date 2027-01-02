@@ -1,0 +1,116 @@
+// Explicit opt-in bridge for caller-shaped LTR text, one Flow cluster per
+// exact current editing EGC. This validates logical geometry, not shaping,
+// glyphs, physical input, renderer output, or coordinate conversion.
+import "TextFlow.wang" as TextFlow;
+import "../input/src/TextSelection.wang" as TextSelection;
+
+pub class TextFlowRowGeometry {
+    readonly LeftQ8:int64;readonly TopQ8:int64;readonly HeightQ8:int64;
+}
+fn Coordinate(value:int64)->bool{return value>= -256000000&&value<=256000000;}
+fn OffsetAt(flow:TextFlow.Flow,index:int32,length:int32)->int64{
+    if(index==length){return flow.extent;}
+    return flow.clusters.Get(index).offset;
+}
+fn HardBreak(text:string)->bool{return text=="\r"||text=="\n"||text=="\r\n";}
+// Compare each cluster to exact document ordinal boundaries, never a
+// concatenation or per-page resegmentation. Pages copy at most 64 KiB/256
+// EGCs. An individual larger cluster fails closed via the existing page cap.
+fn MatchDocument(document:TextSelection.TextDocument,owner:int64,revision:int64,segmentationRevision:int64,flow:TextFlow.Flow,length:int32)->bool{
+    const start=document.LocateDocumentBoundary(revision,segmentationRevision,owner,"Ordinal",0,false);
+    if(!start.Ok||start.TotalClusters!=length||start.ByteOffset!=0||start.TotalBytes<0){return false;}
+    var ordinal:int32=0;var cursor:int32=0;var extent:int64=0;
+    while(ordinal<length){
+        const page=document.ReadDocumentPage(revision,segmentationRevision,owner,cursor,start.TotalBytes,65536,256);
+        if(!page.Ok||page.StartOrdinal!=ordinal||page.EndOrdinal<=ordinal||page.EndOrdinal>length||
+            page.EndOrdinal-ordinal>256||page.StartByte!=cursor||page.EndByte<=cursor||
+            page.EndByte>start.TotalBytes||page.EndByte-cursor>65536){return false;}
+        if(page.EndOrdinal==length){
+            if(page.NextByte!= -1||page.EndByte!=start.TotalBytes){return false;}
+        }else if(page.NextByte!=page.EndByte){return false;}
+        const raw=page.Text.AsBytes();if(raw.Len()!=page.EndByte-cursor){return false;}
+        var relative:int32=0;
+        for i in ordinal..page.EndOrdinal{
+            const boundary=document.LocateDocumentBoundary(revision,segmentationRevision,owner,"Ordinal",(i as int64)+1,false);
+            if(!boundary.Ok||boundary.Ordinal!=i+1||boundary.ByteOffset<=cursor+relative||boundary.ByteOffset>page.EndByte){return false;}
+            const end=boundary.ByteOffset-cursor;
+            // Slice only admitted document bytes; do not materialize foreign
+            // caller text or re-segment it. Equality also proves the exact text.
+            const text=raw.Slice(relative,end).AsString();const cluster=flow.clusters.Get(i);
+            if(cluster.text!=text||cluster.offset!=extent||cluster.advance<0||cluster.advance>1000000000){return false;}
+            const hard=HardBreak(text);
+            if(cluster.hard!=hard||(hard&&cluster.advance!=0)||(!hard&&(text.Contains("\r")||text.Contains("\n")))){return false;}
+            // length <= 1048576 and each advance <= 1e9, so the exact
+            // accumulated extent fits int64 without arbitrary-slot addition.
+            extent+=cluster.advance;relative=end;
+        }
+        if(relative!=raw.Len()){return false;}
+        ordinal=page.EndOrdinal;cursor=page.EndByte;
+    }
+    return cursor==start.TotalBytes&&extent==flow.extent;
+}
+fn GeometryValid(row:TextFlowRowGeometry,bottom:int64,width:int64)->bool{
+    if(!Coordinate(row.LeftQ8)||!Coordinate(row.TopQ8)||row.HeightQ8<=0||row.HeightQ8>512000000||
+        row.TopQ8<bottom||width<0||width>512000000){return false;}
+    return Coordinate(row.TopQ8+row.HeightQ8)&&Coordinate(row.LeftQ8+width);
+}
+// Caller owns Flow, rowGeometry and document exclusively throughout this
+// synchronous call. On failure no layout is published and old geometry,
+// selection, history and scroll state are untouched. Only one final Prepare
+// is attempted; no fallback, no implicit drawing or retained Flow reference.
+pub fn PrepareLeftToRightGraphemeLayout(document:TextSelection.TextDocument,owner:int64,revision:int64,segmentationRevision:int64,layoutRevision:int64,flow:TextFlow.Flow,rowGeometry:ReadOnlyList<TextFlowRowGeometry>,maxRows:int32,maxStops:int32)->bool{
+    if(layoutRevision<=0||maxRows<1||maxRows>65536||maxStops<1||maxStops>1114112||
+        flow.length<0||flow.length>1048576||flow.length>flow.clusters.Len()||
+        flow.count<1||flow.count>maxRows||flow.count>flow.lines.Len()||flow.count!=rowGeometry.Len()||
+        flow.length+flow.count>maxStops||flow.truncated||flow.width<0||flow.width>512000000||flow.marker<0||flow.marker>512000000||
+        flow.limit<0||(flow.limit>0&&flow.count>flow.limit)||
+        (flow.wrap!="none"&&flow.wrap!="word"&&flow.wrap!="cluster")||
+        (flow.mode!="clip"&&flow.mode!="start"&&flow.mode!="middle"&&flow.mode!="end")){return false;}
+    const length=flow.length as int32;const count=flow.count as int32;
+    if(!MatchDocument(document,owner,revision,segmentationRevision,flow,length)){return false;}
+    var terminal=false;
+    if(length>0){terminal=flow.clusters.Get(length-1).hard;}
+    // Verify actual raw display ranges and caller geometry before creating
+    // bounded intermediate rows/stops. Ignore mutable cached display strings.
+    var expected:int32=0;var bottom:int64= -256000000;
+    for i in 0..count{
+        const line=flow.lines.Get(i);const geometry=rowGeometry[i];
+        if(line.first!=expected||line.last<line.first||line.last>length||line.left!=line.last||
+            line.right!=line.last||line.marked){return false;}
+        const first=line.first as int32;const last=line.last as int32;
+        const width=OffsetAt(flow,last,length)-OffsetAt(flow,first,length);
+        if(line.prefix!=width||line.width!=width||width>flow.width||!GeometryValid(geometry,bottom,width)){return false;}
+        for j in first..last{if(flow.clusters.Get(j).hard){return false;}}
+        var hard=false;
+        if(last<length){hard=flow.clusters.Get(last).hard;}
+        if(i==count-1){
+            if(last!=length||hard||(terminal&&first!=length)||(!terminal&&length>0&&first==last)){return false;}
+        }else if(last==length||(first==last&&!hard)||(!hard&&flow.wrap=="none")){return false;}
+        // Hard break is zero-advance but occupies one editing EGC. Only
+        // the actual trailing blank row (or sole empty document) is empty.
+        expected=last;if(hard){expected+=1;}
+        bottom=geometry.TopQ8+geometry.HeightQ8;
+    }
+    if(expected!=length){return false;}
+    const rows:List<TextSelection.VisualRowInput> = List.New();const stops:List<int64> = List.New();
+    for i in 0..count{
+        const line=flow.lines.Get(i);const geometry=rowGeometry[i];
+        const first=line.first as int32;var last=line.last as int32;
+        if(last<length&&flow.clusters.Get(last).hard){last+=1;}
+        const a=document.LocateDocumentBoundary(revision,segmentationRevision,owner,"Ordinal",first as int64,false);
+        const b=document.LocateDocumentBoundary(revision,segmentationRevision,owner,"Ordinal",last as int64,false);
+        if(!a.Ok||!b.Ok||b.ByteOffset<a.ByteOffset){return false;}
+        rows.Push(new TextSelection.VisualRowInput{StartByte:a.ByteOffset,EndByte:b.ByteOffset,TopQ8:geometry.TopQ8,HeightQ8:geometry.HeightQ8});
+        const origin=OffsetAt(flow,first,length);
+        for j in first..(last+1){
+            const x=geometry.LeftQ8+OffsetAt(flow,j,length)-origin;
+            // After the delimiter OffsetAt is unchanged; both ends of the
+            // invisible EGC deliberately have the same measured X.
+            if(!Coordinate(x)||stops.Len()>=maxStops){return false;}
+            stops.Push(x);
+        }
+    }
+    if(stops.Len()!=length+count){return false;}
+    if(terminal){return document.PrepareVisualLayoutWithTerminalLine(revision,layoutRevision,rows,stops,maxRows,maxStops);}
+    return document.PrepareVisualLayout(revision,layoutRevision,rows,stops,maxRows,maxStops);
+}
