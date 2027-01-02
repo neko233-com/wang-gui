@@ -161,5 +161,26 @@ Stable publication validates complete input first, then compares the exact order
   no synthetic extra wheel momentum. For reproducibility use exact 1.0.11,
   no fallback; write `List<T> = ...` (space separates generic close/assignment).
 
+- Explicit measured terminal blank visual line (opt-in): call
+  `PrepareVisualLayoutWithTerminalLine(revision, layoutRevision, rows, stops, maxRows, maxStops)`
+  on the exact current `CreateTextDocument` owner. Use this entry only for a
+  nonempty document ending in a real LF, CR, or CRLF EGC: supply all original
+  nonempty measured rows plus exactly one final empty row at the exact UTF-8
+  EOF, with one caller-measured Q8 stop. It is a second visual affinity at
+  the same logical EGC, not an added editing position. Earlier/later
+  `VisualCaretRect` affinity selects the preceding/terminal row; the terminal
+  row supports hit, row movement and row edges, but contributes no selection
+  rectangle. Keep the existing exact document/layout revision, bounds and
+  edit/composition barriers. Ordinary `PrepareVisualLayout` keeps its original
+  strict behavior, including the single empty-document row. No implicit
+  layout creation or EOL normalization. Scoped actual official Wang 1.1.0
+  Linux x64 CWANG=0: the single new mixed Han/Emoji/CRLF (plus lone LF/CR)
+  case `ExplicitMeasuredTrailingHardLinePreservesEofAffinity` passed Source,
+  WBC and Native 1/1 each, two strict ownership checks zero;
+  [run 53239066646](https://github.com/neko233-com/wang-gui/actions/runs/53239066646).
+  No original suite rerun, physical input, rendering, font, provider,
+  package/lock migration or new sidecar qualification; the input package
+  retains its existing 1.0.11 declaration.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
