@@ -268,5 +268,35 @@ Stable publication validates complete input first, then compares the exact order
   WBC was not run. No actual widget/renderer/font/physical input, IME,
   complex shaping, package migration or default export claim.
 
+- Explicit measured label Flow (opt-in): import `src/LabelMeasuredFlow.wang`
+  directly and call `PrepareScaledLabelFlow` with the exact text, destination
+  scale, physical Q6 pen/baseline and caller-exclusive already-open
+  `CachedFont` pair and Grapheme segmenter. The entry obtains one fresh
+  `LabelLayout.PrepareScaledLabel` result itself; it does not admit a
+  detached or forged layout. Accept only the bounded horizontal LTR subset:
+  ≤4096 UTF-8 bytes/1024 exact editing EGCs, one positive glyph per ordered
+  EGC byte start, nonnegative X advances, zero Y advance, checked Q6 pen
+  and exact end-pen/baseline parity before ×4 to physical Q8. Empty masks
+  or zero X advance do not supply inferred widths. The result pairs the
+  original owned layout with one unwrapped, unelided measured Flow; do
+  not alter/reflow the geometry independently. Supply actual measured
+  line-box top and height separately for the editing bridge; recompute
+  from a fresh layout on text/scale/font/geometry change. Refusal returns
+  no accepted Flow or layout, though the existing font caches may warm.
+  No default export, provider/ABI/manifest or standalone dependency change.
+  Scoped actual official Wang 1.1.0 Mac ARM64 CWANG=0: strict module and
+  example ownership checks passed, and one direct native build/probe of
+  `examples/LabelMeasuredFlowProbe.wang` passed. Exact pinned OFL fonts
+  reopened uncached for comparison; the five-byte label `A 骨` at quarter
+  ppem 60/90 matched six actual primary-face glyph advances and Q8 stops,
+  including whitespace; UTF-16 endpoint 3. Q6 sums with pen 785 yielded
+  end Q8 10052/13892. Actual one-EGC q+acute shaped into two glyphs and
+  refused with `LabelEditingClusterCount`; emoji/range refusals and
+  cache/face closure were asserted. Both retained fonts were opened, but
+  fallback glyph routing was not exercised (all six face 0).
+  [Exact source/probe commit](https://github.com/neko233-com/wang-gui/commit/722e81c533d7f74d1b3fae28b8be9f4ed1362776).
+  Source execution/VM/WBC not run; no renderer, pixel/font-quality, complex
+  shaping, physical input, widget, performance or other-platform claim.
+
 ### Explicit checkbox toggle test sequences (scoped actual)
 Use the separate `toggle-test-sequence` command only in an owned synthetic Dev app, with both `--toggle-test-sequences` and exact app readiness acknowledgement `toggleTestSequences:true` on that generation. Explicit opposite checked/unchecked same-identity steps only (1–4). Existing stamped registered toggle capability remains authoritative; no sensitive/read-only/disabled/busy pre-state, raw values, arbitrary actions or OS input. Stop on any mismatch/unknown; never replay. Read the separately typed compact receipt, not activate-only suite aggregation. Scoped actual official Wang 1.1.0 Linux x64 cloud native synthetic two-instance app/CLI/shared handler, strict263/7/0 and exit0; exact receipts and limits in Dev README. Build-help excludes opt-in, Dev-help includes it. Ordinary Release imports unchanged; no packaged or installed Release qualification, Mac/Kiri or physical authority.
