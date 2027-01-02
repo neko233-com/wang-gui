@@ -579,17 +579,28 @@ fn VisualCoordinate(v:int64)->bool{return v>= -256000000&&v<=256000000;}
 fn VisualIndexMatches(v:VisualIndex,map:BoundaryMap,layoutRevision:int64)->bool{
     return v.Valid&&map.Valid&&v.Owner==map.Owner&&v.Revision==map.Revision&&v.SegmentationRevision==map.SegmentationRevision&&v.Identity==map.Identity&&v.LayoutRevision==layoutRevision;
 }
-fn BuildVisualIndex(map:BoundaryMap,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32)->VisualIndex{
+fn BuildVisualIndex(map:BoundaryMap,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32,terminalLine:bool)->VisualIndex{
     if(!map.Valid||map.Kind!="unicode17-default-egc"||map.Offsets.Len()<1||map.Offsets.Len()>1048577||layoutRevision<=0||
         maxRows<1||maxRows>65536||maxStops<1||maxStops>1114112||rows.Len()<1||rows.Len()>maxRows||stops.Len()<1||stops.Len()>maxStops){return EmptyVisualIndex();}
     const last=map.Offsets.Len()-1;
+    // The opt-in terminal row represents only a real trailing hard break.
+    // All preceding rows still cover nonempty intervals; the final stop is
+    // a second visual affinity at the exact EOF EGC, not an extra EGC.
+    if(terminalLine){
+        if(last<1||rows.Len()<2){return EmptyVisualIndex();}
+        const a=map.Offsets.Get(last-1);const b=map.Offsets.Get(last);const n=b-a;
+        if(!((n==1&&(map.Text[a]==10||map.Text[a]==13))||(n==2&&map.Text[a]==13&&map.Text[a+1]==10))){return EmptyVisualIndex();}
+        const tail=rows[rows.Len()-1];
+        if(tail.StartByte!=b||tail.EndByte!=b){return EmptyVisualIndex();}
+    }
     // Complete coverage, plus one duplicate wrap endpoint per row join.
     if(stops.Len()!=last+rows.Len()||(last==0&&rows.Len()!=1)){return EmptyVisualIndex();}
     // Validate the complete bounded plan before allocating retained row/stop lists.
     var ordinal:int32=0;var used:int32=0;var bottom:int64= -256000000;
     for i in 0..rows.Len(){
         const r=rows[i];const end=ResolveExact(map,r.EndByte);
-        if(r.StartByte!=map.Offsets.Get(ordinal)||end<ordinal||(end==ordinal&&last!=0)||
+        const emptyTerminal=terminalLine&&i==rows.Len()-1&&ordinal==last;
+        if(r.StartByte!=map.Offsets.Get(ordinal)||end<ordinal||(end==ordinal&&last!=0&&!emptyTerminal)||
             !VisualCoordinate(r.TopQ8)||r.HeightQ8<=0||r.HeightQ8>512000000||r.TopQ8<bottom||!VisualCoordinate(r.TopQ8+r.HeightQ8)){return EmptyVisualIndex();}
         const count=end-ordinal+1;if(count>stops.Len()-used){return EmptyVisualIndex();}
         var before:int64= -256000000;
@@ -697,7 +708,14 @@ pub class TextDocument {
     // after exact bounded validation. Old geometry survives a refusal.
     pub fn PrepareVisualLayout(revision:int64,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32)->bool{
         if(!self.State.Available(self.Map,revision)||layoutRevision<=self.VisualHighWater){return false;}
-        const next=BuildVisualIndex(self.Map,layoutRevision,rows,stops,maxRows,maxStops);if(!next.Valid){return false;}
+        const next=BuildVisualIndex(self.Map,layoutRevision,rows,stops,maxRows,maxStops,false);if(!next.Valid){return false;}
+        self.Visual=next;self.VisualHighWater=layoutRevision;return true;
+    }
+    // Explicit terminal blank visual line after a trailing LF/CR/CRLF.
+    // Ordinary PrepareVisualLayout retains its original strict contract.
+    pub fn PrepareVisualLayoutWithTerminalLine(revision:int64,layoutRevision:int64,rows:ReadOnlyList<VisualRowInput>,stops:ReadOnlyList<int64>,maxRows:int32,maxStops:int32)->bool{
+        if(!self.State.Available(self.Map,revision)||layoutRevision<=self.VisualHighWater){return false;}
+        const next=BuildVisualIndex(self.Map,layoutRevision,rows,stops,maxRows,maxStops,true);if(!next.Valid){return false;}
         self.Visual=next;self.VisualHighWater=layoutRevision;return true;
     }
     fn VisualAvailable(revision:int64,layoutRevision:int64)->bool{return self.State.Available(self.Map,revision)&&VisualIndexMatches(self.Visual,self.Map,layoutRevision);}
